@@ -1,6 +1,6 @@
 // Matrix vault: real links, structural folder spokes, and cached terminal art.
 import { toScreen, type Cam, type Graph } from "./model";
-import { overlaps, type Cluster, type LabelBox } from "./clusters";
+import { overlaps, placeLabel, type Cluster, type LabelBox } from "./clusters";
 import { rgba, typeColor, type GraphStyle, type RGB } from "./style";
 import type { MatrixArt } from "./art";
 
@@ -113,12 +113,16 @@ export function drawGraph(C: CanvasRenderingContext2D, s: DrawState, st: GraphSt
   for(const i of new Set([s.selected,s.cursor,s.hover])){
     const p=points.get(i);if(!p)continue;label(s.g.nodes[i].title,...[p[0],p[1]-noteRadius(s.g.nodes[i].index,s.deg[i],s.zoom)-12] as Point,true,"12px system-ui",col.text);
   }
+  // Folder names go above their island; one blocked there (right under the
+  // core) goes below it instead of silently disappearing.
   for(const group of groups){
-    const p=toScreen(s.cam,group.x,group.y-group.radius-24);
-    if(p[0]<0||p[0]>s.w||p[1]<10||p[1]>s.h)continue;
     const name=group.folder==="."?"Vault":group.folder.split("/").pop()!;
-    const count=group.nodes.filter(i=>s.shown.has(i)).length;
-    label(`${name} · ${count}`,p[0],p[1],false,"500 12px system-ui",col.text);
+    const count=group.nodes.filter(i=>s.shown.has(i)).length,text=`${name} · ${count}`;
+    C.font="500 12px system-ui";const width=C.measureText(text).width+10;
+    const spots=[group.y-group.radius-24,group.y+group.radius+34].map(y=>toScreen(s.cam,group.x,y))
+      .filter(p=>p[0]>=0&&p[0]<=s.w&&p[1]>=10&&p[1]<=s.h).map(([x,y])=>({x:x-width/2,y:y-13,w:width,h:19}));
+    const b=placeLabel(boxes,spots);if(!b)continue;
+    label(text,b.x+width/2,b.y+13,true,"500 12px system-ui",col.text);
   }
   for(const [i,p] of points){
     if(i===s.selected||i===s.cursor||i===s.hover)continue;

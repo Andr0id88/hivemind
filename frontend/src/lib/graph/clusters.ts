@@ -31,3 +31,8 @@ export interface LabelBox { x: number; y: number; w: number; h: number }
 export function overlaps(a: LabelBox, b: LabelBox): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
+/** First candidate spot that is free, so a label pushed out of its usual
+ * place (an island right under the core) moves rather than disappearing. */
+export function placeLabel(boxes: LabelBox[], candidates: LabelBox[]): LabelBox | null {
+  return candidates.find(b => !boxes.some(a => overlaps(a, b))) ?? null;
+}

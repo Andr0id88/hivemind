@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clusters } from '../src/lib/graph/clusters.ts';
+import { clusters, placeLabel } from '../src/lib/graph/clusters.ts';
 import { graphKey, Sim, Walk, fit, zoomAt, type Graph } from '../src/lib/graph/model.ts';
 const vault = (count: number): Graph => ({nodes:Array.from({length:count},(_,f)=>Array.from({length:f%19+2},(_,i)=>({path:`folder${f}/${i}`,folder:`folder${f}`,name:`note${i}`,title:`Note ${i}`,type:'project',index:i===0,problems:[]}))).flat(),edges:[],broken:[]});
 test('folder islands reserve the centre and never overlap, including multiple rings',()=>{
@@ -40,4 +40,13 @@ test('a large indexed folder keeps its spread instead of collapsing into a hub',
  assert.ok(Math.max(...distances)>c.radius*.8);
  assert.ok(distances.reduce((a,b)=>a+b,0)/distances.length>c.radius*.5);
  assert.ok(Math.hypot(s.pos[0]-c.x,s.pos[1]-c.y)<10);
+});
+
+test('a folder label blocked by the core moves below its island instead of vanishing',()=>{
+ const core={x:-90,y:-65,w:180,h:170};
+ // Island straight below the hub: its usual label spot sits inside the core box.
+ const above={x:-40,y:90,w:80,h:19},below={x:-40,y:400,w:80,h:19};
+ assert.deepEqual(placeLabel([core],[above,below]),below);
+ assert.deepEqual(placeLabel([],[above,below]),above);
+ assert.equal(placeLabel([core,below],[above,below]),null);
 });
