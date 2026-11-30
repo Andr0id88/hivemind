@@ -1,0 +1,8 @@
+{"timestamp":"2026-09-21T08:00:00Z","type":"session_meta","payload":{"id":"c1","cwd":"/home/u/repo"}}
+{"timestamp":"2026-09-21T08:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for /home/u/repo\nignore me"}]}}
+{"timestamp":"2026-09-21T08:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Why does kubectl hang on cluster-a?"}]}}
+{"timestamp":"2026-09-21T08:00:03Z","type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"hidden"}]}}
+{"timestamp":"2026-09-21T08:00:04Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"kubectl get nodes\"}","call_id":"k1"}}
+{"timestamp":"2026-09-21T08:00:09Z","type":"response_item","payload":{"type":"function_call_output","call_id":"k1","output":"Process exited with code 1\nOutput:\nUnable to connect to the server: dial tcp: i/o timeout"}}
+{"timestamp":"2026-09-21T08:00:10Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The API endpoint times out."}]}}
+{"timestamp":"2026-09-21T08:00:11Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<turn_aborted>"}]}}

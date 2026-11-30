@@ -1,0 +1,8 @@
+{"type":"user","sessionId":"sess1","cwd":"/home/u/proj","timestamp":"2026-09-30T10:00:00.000Z","message":{"role":"user","content":"hello"}}
+{"type":"assistant","sessionId":"sess1","cwd":"/home/u/proj","requestId":"req_A","timestamp":"2026-09-30T10:00:05.000Z","message":{"id":"msg_A","model":"claude-opus-5-5","role":"assistant","usage":{"input_tokens":3,"cache_creation_input_tokens":1000,"cache_read_input_tokens":20000,"output_tokens":5}}}
+{"type":"assistant","sessionId":"sess1","cwd":"/home/u/proj","requestId":"req_A","timestamp":"2026-09-30T10:00:06.000Z","message":{"id":"msg_A","model":"claude-opus-5-5","role":"assistant","usage":{"input_tokens":3,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":400,"ephemeral_1h_input_tokens":600},"cache_read_input_tokens":20000,"output_tokens":240,"output_tokens_details":{"thinking_tokens":90}}}}
+{"type":"assistant","sessionId":"sess1","cwd":"/home/u/proj","requestId":"req_B","timestamp":"2026-09-30T10:01:00.000Z","message":{"id":"msg_B","model":"<synthetic>","role":"assistant","usage":{"input_tokens":0,"output_tokens":0}}}
+{"type":"assistant","sessionId":"sess1","cwd":"/home/u/proj","timestamp":"2026-09-30T10:02:00.000Z","message":{"id":"msg_C","model":"claude-opus-5-5","role":"assistant"}}
+not json at all
+{"type":"ai-title","sessionId":"sess1","aiTitle":"Fixing a flaky test"}
+{"type":"custom-title","sessionId":"sess1","customTitle":"flaky-test hunt"}

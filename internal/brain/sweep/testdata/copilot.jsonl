@@ -1,0 +1,11 @@
+{"type":"session.start","timestamp":"2026-09-22T09:00:00Z","data":{}}
+{"type":"user.message","timestamp":"2026-09-22T09:00:01Z","data":{"content":"Rename the Ceph section"}}
+{"type":"assistant.message","timestamp":"2026-09-22T09:00:02Z","data":{"content":"I'll edit Ceph.jsx."}}
+{"type":"tool.execution_start","timestamp":"2026-09-22T09:00:03Z","data":{"toolCallId":"e1","toolName":"edit","arguments":{"path":"/home/u/web/Ceph.jsx"}}}
+{"type":"tool.execution_complete","timestamp":"2026-09-22T09:00:04Z","data":{"toolCallId":"e1","success":false,"error":{"message":"Error: Failed to find expected lines in /home/u/web/Ceph.jsx"}}}
+{"type":"permission.completed","timestamp":"2026-09-22T09:00:05Z","data":{"toolCallId":"e2","result":{"kind":"denied-interactively-by-user"}}}
+{"type":"tool.execution_start","timestamp":"2026-09-22T09:00:06Z","data":{"toolCallId":"b1","toolName":"bash","arguments":{"command":"git status"}}}
+{"type":"tool.execution_complete","timestamp":"2026-09-22T09:00:07Z","data":{"toolCallId":"b1","success":true,"shellExecution":{"exitCode":0},"result":{"content":"3 files changed"}}}
+{"type":"tool.execution_start","timestamp":"2026-09-22T09:00:08Z","data":{"toolCallId":"b2","toolName":"bash","arguments":{"command":"curl x"}}}
+{"type":"tool.execution_complete","timestamp":"2026-09-22T09:00:09Z","data":{"toolCallId":"b2","success":true,"shellExecution":{"exitCode":1},"result":{"content":"no such host"}}}
+{"type":"tool.execution_complete","timestamp":"2026-09-22T09:00:10Z","data":{"toolCallId":"b3","success":false,"error":{"message":""}}}

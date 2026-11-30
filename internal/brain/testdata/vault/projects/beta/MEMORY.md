@@ -1,0 +1,1 @@
+- [Beta agenda](agenda.md) — ⏰ ACTIVE until 2026-09-01: finish the migration

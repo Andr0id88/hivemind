@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 1024">
+  <!-- Device silhouette in the original artwork's coordinates. Keep the
+       dark metal intact while excluding the baked-in studio backdrop. -->
+  <path fill="white" d="M 218 205
+    L 1190 88 Q 1237 81 1256 121
+    L 1482 636 Q 1504 682 1482 711 Q 1474 725 1455 730
+    L 462 922 Q 392 942 358 914
+    L 124 645 Q 92 612 97 570
+    L 145 292 Q 157 230 218 205 Z"/>
+</svg>

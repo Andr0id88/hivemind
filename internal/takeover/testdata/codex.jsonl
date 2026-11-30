@@ -1,0 +1,8 @@
+{"timestamp":"2026-10-01T10:00:00Z","type":"session_meta","payload":{"id":"x","cwd":"/home/u/proj"}}
+{"timestamp":"2026-10-01T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"make the store faster"}]}}
+{"timestamp":"2026-10-01T10:00:02Z","type":"response_item","payload":{"type":"function_call","name":"update_plan","call_id":"c1","arguments":"{\"explanation\":\"x\",\"plan\":[{\"step\":\"Add an index\",\"status\":\"completed\"},{\"step\":\"Batch the writes\",\"status\":\"in_progress\"}]}"}}
+{"timestamp":"2026-10-01T10:00:03Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","call_id":"c2","input":"*** Begin Patch\n*** Update File: internal/store/store.go\n@@\n-a\n+b\n*** Add File: /home/u/proj/internal/store/index.go\n+package store\n*** Delete File: old.go\n*** End Patch"}}
+{"timestamp":"2026-10-01T10:00:04Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c2","output":"TOKEN=abc tool output"}}
+{"timestamp":"2026-10-01T10:00:05Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"c3","arguments":"{\"cmd\":\"export PASSWORD=hunter2\"}"}}
+{"timestamp":"2026-10-01T10:00:06Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The index is in; batching is next."}],"phase":"final_answer"}}
+{"timestamp":"2026-10-01T10:00:06Z","type":"event_msg","payload":{"type":"agent_message","message":"The index is in; batching is next."}}

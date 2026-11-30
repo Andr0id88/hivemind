@@ -1,0 +1,145 @@
+[
+ {
+  "text": "Review {{area}} for {{concern}}",
+  "values": {
+   "area": "auth",
+   "concern": "races"
+  },
+  "blanks": [
+   {
+    "name": "area",
+    "default": ""
+   },
+   {
+    "name": "concern",
+    "default": ""
+   }
+  ],
+  "out": "Review auth for races",
+  "empty": []
+ },
+ {
+  "text": "against {{base=main}}",
+  "values": {},
+  "blanks": [
+   {
+    "name": "base",
+    "default": "main"
+   }
+  ],
+  "out": "against main",
+  "empty": []
+ },
+ {
+  "text": "against {{base = main}}",
+  "values": {
+   "base": "dev"
+  },
+  "blanks": [
+   {
+    "name": "base",
+    "default": "main"
+   }
+  ],
+  "out": "against dev",
+  "empty": []
+ },
+ {
+  "text": "{{x}} and {{x=later}} and {{x}}",
+  "values": {},
+  "blanks": [
+   {
+    "name": "x",
+    "default": "later"
+   }
+  ],
+  "out": "later and later and later",
+  "empty": []
+ },
+ {
+  "text": "since {{when}}",
+  "values": {},
+  "blanks": [
+   {
+    "name": "when",
+    "default": ""
+   }
+  ],
+  "out": "since ",
+  "empty": [
+   "when"
+  ]
+ },
+ {
+  "text": "run: echo ${{ secrets.TOKEN }} and ${{x}}",
+  "values": {
+   "x": "no"
+  },
+  "blanks": [],
+  "out": "run: echo ${{ secrets.TOKEN }} and ${{x}}",
+  "empty": []
+ },
+ {
+  "text": "{{ }} {{a{b}} {x} {{a.b}} {{",
+  "values": {},
+  "blanks": [],
+  "out": "{{ }} {{a{b}} {x} {{a.b}} {{",
+  "empty": []
+ },
+ {
+  "text": "literal \\{{name}} but {{name}}",
+  "values": {
+   "name": "v"
+  },
+  "blanks": [
+   {
+    "name": "name",
+    "default": ""
+   }
+  ],
+  "out": "literal {{name}} but v",
+  "empty": []
+ },
+ {
+  "text": "{{My Area_2-x}}",
+  "values": {
+   "My Area_2-x": "ok"
+  },
+  "blanks": [
+   {
+    "name": "My Area_2-x",
+    "default": ""
+   }
+  ],
+  "out": "ok",
+  "empty": []
+ },
+ {
+  "text": "{{aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}",
+  "values": {},
+  "blanks": [],
+  "out": "{{aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}",
+  "empty": []
+ },
+ {
+  "text": "no blanks at all",
+  "values": {},
+  "blanks": [],
+  "out": "no blanks at all",
+  "empty": []
+ },
+ {
+  "text": "{{- if .Values.x }}\n  a\n{{- end }} {{ else }} {{ user }} {{ .Name }}",
+  "values": {},
+  "blanks": [],
+  "out": "{{- if .Values.x }}\n  a\n{{- end }} {{ else }} {{ user }} {{ .Name }}",
+  "empty": []
+ },
+ {
+  "text": "{{-x}} {{_x}} {{x }} {{ x}}",
+  "values": {},
+  "blanks": [],
+  "out": "{{-x}} {{_x}} {{x }} {{ x}}",
+  "empty": []
+ }
+]

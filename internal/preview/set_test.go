@@ -1,0 +1,123 @@
+package preview
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func pngFile(t *testing.T, dir, name string, w, h int) string {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for x := 0; x < w; x++ {
+		img.Set(x, 0, color.RGBA{200, 10, 10, 255})
+	}
+	var b bytes.Buffer
+	png.Encode(&b, img)
+	p := filepath.Join(dir, name)
+	os.WriteFile(p, b.Bytes(), 0o600)
+	return p
+}
+
+func TestASetKeepsItsItemsInOrder(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	md := filepath.Join(src, "result.md")
+	os.WriteFile(md, []byte("# Result\n"), 0o600)
+	s, err := PublishSet(dir, []string{md, pngFile(t, src, "a.png", 4, 4), pngFile(t, src, "b.png", 4, 4)}, "Backgrounds", true, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Items) != 3 || s.Items[0].Kind != KindDoc || s.Items[1].Kind != KindImage || s.Items[2].Source != filepath.Join(src, "b.png") || !s.Pick {
+		t.Errorf("set = %+v", s)
+	}
+	got, err := LatestSet(dir)
+	if err != nil || got == nil || got.ID != s.ID {
+		t.Fatalf("latest = %+v, %v", got, err)
+	}
+	b, err := ReadItem(dir, *got, 1)
+	if err != nil || !bytes.HasPrefix(b, []byte("\x89PNG")) {
+		t.Errorf("item 1: %v", err)
+	}
+	if _, err := ReadItem(dir, *got, 3); err == nil {
+		t.Error("an index past the set was read")
+	}
+}
+
+func TestSetLimits(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	big := filepath.Join(src, "big.md")
+	os.WriteFile(big, bytes.Repeat([]byte("a"), MaxDoc+1), 0o600)
+	txt := filepath.Join(src, "notes.txt")
+	os.WriteFile(txt, []byte("hello"), 0o600)
+	many := make([]string, MaxItems+1)
+	for i := range many {
+		many[i] = pngFile(t, src, "p"+strings.Repeat("x", i)+".png", 2, 2)
+	}
+	for name, srcs := range map[string][]string{"none": nil, "too many": many, "doc over 1 MiB": {big}, "not an image or .md": {txt}} {
+		if _, err := PublishSet(dir, srcs, "", false, time.Now()); err == nil {
+			t.Errorf("%s: published", name)
+		}
+	}
+}
+
+func TestLoadSetRefusesBadIDs(t *testing.T) {
+	for _, id := range []string{"../x", "set-1", "paste-20261003", ""} {
+		if _, err := LoadSet(t.TempDir(), id); err == nil {
+			t.Errorf("LoadSet(%q) accepted", id)
+		}
+	}
+}
+
+func TestPublishRefusesADocumentWithoutPublishing(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	first, err := Publish(dir, pngFile(t, src, "a.png", 3, 3), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := filepath.Join(src, "x.MD")
+	os.WriteFile(md, []byte("# X\n"), 0o600)
+	if _, err := Publish(dir, md, ""); err == nil {
+		t.Fatal("a document was published as an image")
+	}
+	s, err := LatestSet(dir)
+	if err != nil || s == nil || s.ID != first.ID {
+		t.Errorf("latest = %+v, %v; want %s", s, err, first.ID)
+	}
+}
+
+func TestReadItemStaysInsideThePreviewDirectory(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	s, err := PublishSet(dir, []string{pngFile(t, src, "a.png", 3, 3)}, "", false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := s
+	bad.ID = "../x"
+	if _, err := ReadItem(dir, bad, 0); err == nil {
+		t.Error("a set id outside the directory was read")
+	}
+	bad = s
+	bad.Items = []Item{s.Items[0]}
+	bad.Items[0].Name = "../set.json"
+	if _, err := ReadItem(dir, bad, 0); err == nil {
+		t.Error("an item name with a separator was read")
+	}
+}
+
+func TestOneImageIsStillAPreview(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	img, err := Publish(dir, pngFile(t, src, "shot.png", 3, 3), "")
+	if err != nil || img.Title != "shot.png" {
+		t.Fatalf("publish = %+v, %v", img, err)
+	}
+	s, _ := LatestSet(dir)
+	if s == nil || len(s.Items) != 1 || s.Pick {
+		t.Errorf("set = %+v; want one image, no picking", s)
+	}
+}

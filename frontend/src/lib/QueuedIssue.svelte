@@ -1,0 +1,17 @@
+<script lang="ts">
+ import {untrack} from 'svelte';import {startQueued,releaseQueued,setDependencies,retryPreparation,type BoardItem} from './api/board';import {errText} from './api/rpc';import {nav} from './nav.svelte';import Select from './ui/Select.svelte';import Button from './ui/Button.svelte';import Notice from './ui/Notice.svelte';
+ let {item,items,onchanged}:{item:BoardItem;items:BoardItem[];onchanged:()=>void}=$props();
+ let error=$state(''),busy=$state(false),dependencies=$state<string[]>([]),selection=$state('');
+ $effect(()=>{const id=item.id;const joined=(item.dependencies??[]).join(',');untrack(()=>{void id;void joined;dependencies=[...(item.dependencies??[])];error='';});});
+ async function action(kind:'start'|'release'|'dependencies'|'retry'){if(busy)return;busy=true;error='';try{if(kind==='start'){const result=await startQueued(item.id);if(result.note)error=result.note;if(result.taskId)nav.workTask=result.taskId;}else if(kind==='release')await releaseQueued(item.id);else if(kind==='retry')await retryPreparation(item.id);else await setDependencies(item.id,dependencies);onchanged();}catch(e){error=errText(e);}finally{busy=false;}}
+</script>
+<section class="queued" aria-label="Queued issue controls">
+ <p>{item.issueUrl} · Queued launch: {item.model||'configured model'}{item.codexReasoning?` · reasoning ${item.codexReasoning}`:''}. {item.taskId?'Current launch choices are in the linked task.':''}</p>
+ {#if error}<Notice>{error}</Notice>{/if}
+ {#if item.state==='queued'}
+ <p>{item.held?'Held: adding this issue did not start dispatching.':'Released: it may start when the queue is running and dependencies and capacity allow.'}</p>
+ <div class="actions"><Button onclick={()=>action('start')} disabled={busy}>Start this item</Button>{#if item.held}<Button onclick={()=>action('release')} disabled={busy}>Release to queue</Button>{/if}</div>
+ <details><summary>Dependencies</summary><label>Add prerequisite<Select aria-label="Queue prerequisite" bind:value={selection} onchange={value=>{if(value&&!dependencies.includes(value))dependencies=[...dependencies,value];selection='';}} options={[{value:'',label:'Choose queued work'},...items.filter(it=>it.id!==item.id&&!dependencies.includes(it.id)).map(it=>({value:it.id,label:it.title||it.prompt.slice(0,80)}))]}/></label>{#each dependencies as id}<div class="dependency"><span>{items.find(it=>it.id===id)?.title||`Missing prerequisite ${id}`}</span><Button size="sm" onclick={()=>dependencies=dependencies.filter(d=>d!==id)}>Remove prerequisite {id}</Button></div>{/each}<Button onclick={()=>action('dependencies')} disabled={busy}>Save dependencies</Button></details>
+ {:else if item.state==='failed'&&!item.taskId}<p>Preparation failed before a task was recorded. Inspect the error before retrying. A saved task is resumed separately.</p><Button onclick={()=>action('retry')} disabled={busy}>Retry preparation</Button>{/if}
+</section>
+<style>.queued{display:grid;gap:var(--sp-4);min-width:0}p{font-size:var(--fs-xs);color:var(--text-dim);overflow-wrap:anywhere;line-height:1.6;margin:0}.actions,.dependency{display:flex;gap:var(--sp-3);flex-wrap:wrap;align-items:center}details{border:1px solid var(--border);padding:var(--sp-4);border-radius:var(--r-md)}summary{cursor:pointer;font-size:var(--fs-sm)}label{display:grid;gap:var(--sp-3);padding:var(--sp-4) 0;font-size:var(--fs-sm)}.dependency{padding:var(--sp-3) 0;font-size:var(--fs-xs)}</style>

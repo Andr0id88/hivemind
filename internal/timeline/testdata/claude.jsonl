@@ -1,0 +1,16 @@
+{"type":"user","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"make the store faster"}}
+{"type":"assistant","timestamp":"2026-10-01T10:00:05Z","requestId":"r1","message":{"id":"m1","model":"claude-opus-5-5","role":"assistant","content":[{"type":"thinking","thinking":"secret thoughts"}],"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0}}}
+{"type":"assistant","timestamp":"2026-10-01T10:00:06Z","requestId":"r1","message":{"id":"m1","model":"claude-opus-5-5","role":"assistant","content":[{"type":"text","text":"Let me look at the store."},{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/home/u/proj/internal/store/store.go","old_string":"a","new_string":"b"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"go test ./internal/store/"}}],"usage":{"input_tokens":10,"output_tokens":200,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0}}}
+{"type":"user","timestamp":"2026-10-01T10:00:07Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"The file was edited."}]}}
+{"type":"user","timestamp":"2026-10-01T10:00:09Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"FAIL store_test.go:12\nline 2\nline 3\nline 4 PASSWORD=hunter2"}]}}
+{"type":"user","timestamp":"2026-10-01T10:00:10Z","isMeta":true,"message":{"role":"user","content":"<system-reminder>meta</system-reminder>"}}
+{"type":"user","timestamp":"2026-10-01T10:00:11Z","message":{"role":"user","content":"<command-name>/clear</command-name>"}}
+{"type":"assistant","timestamp":"2026-10-01T10:00:12Z","isSidechain":true,"message":{"id":"s1","model":"claude-haiku-4-5","role":"assistant","content":[{"type":"text","text":"sub"}],"usage":{"input_tokens":1,"output_tokens":1}}}
+{"type":"assistant","timestamp":"2026-10-01T10:00:13Z","requestId":"r2","message":{"id":"m2","model":"claude-opus-5-5","role":"assistant","content":[{"type":"text","text":"The test fails on line 12."}],"usage":{"input_tokens":20,"output_tokens":30,"cache_read_input_tokens":2000,"cache_creation_input_tokens":500}}}
+{"type":"user","timestamp":"2026-10-01T10:00:20Z","message":{"role":"user","content":[{"type":"text","text":"fix it"}]}}
+{"type":"user","timestamp":"2026-10-01T10:00:21Z","origin":{"kind":"peer"},"message":{"role":"user","content":"a message from another session"}}
+{"type":"user","timestamp":"2026-10-01T10:00:22Z","message":{"role":"user","content":"<task-notification>done</task-notification>"}}
+{"type":"attachment","timestamp":"2026-10-01T10:00:23Z","attachment":{"type":"queued_command","commandMode":"prompt","prompt":"and add a test","origin":{"kind":"human"}}}
+{"type":"attachment","timestamp":"2026-10-01T10:00:24Z","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"background task finished"}}
+{"type":"assistant","timestamp":"2026-10-01T10:00:25Z","requestId":"r3","message":{"id":"m3","model":"claude-opus-5-5","role":"assistant","content":[{"type":"tool_use","id":"t9","name":"Read","input":{"file_path":"/home/u/proj/.env"}}],"usage":{"input_tokens":1,"output_tokens":1}}}
+{"type":"user","timestamp":"2026-10-01T10:00:26Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t9","content":"API_KEY=sk-secret"}]}}

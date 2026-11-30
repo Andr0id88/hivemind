@@ -1,0 +1,14 @@
+{"type":"user.message","data":{"content":"make the store faster"},"timestamp":"2026-10-01T10:00:00Z"}
+{"type":"model.model_call_success","data":{"callId":"m1","modelCall":{"model":"gpt-6"},"responseUsage":{"completion_tokens":50,"prompt_tokens":4000,"prompt_tokens_details":{"cached_tokens":3000}}},"timestamp":"2026-10-01T10:00:01Z"}
+{"type":"assistant.message","data":{"content":"Looking.","toolRequests":[]},"timestamp":"2026-10-01T10:00:01Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"a","toolName":"apply_patch","arguments":"*** Begin Patch\n*** Update File: /home/u/proj/internal/store/store.go\n*** End Patch"},"timestamp":"2026-10-01T10:00:02Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"a","success":true,"result":{"content":"ok"}},"timestamp":"2026-10-01T10:00:03Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"b","toolName":"bash","arguments":{"command":"go test ./..."}},"timestamp":"2026-10-01T10:00:04Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"b","success":true,"shellExecution":{"exitCode":1},"result":{"content":"FAIL\nline 2\nline 3\nSECRET=x"}},"timestamp":"2026-10-01T10:00:05Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"v","toolName":"view","arguments":{"path":"/home/u/proj/.env"}},"timestamp":"2026-10-01T10:00:05Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"v","success":true,"result":{"content":"API_KEY=sk-secret"}},"timestamp":"2026-10-01T10:00:05Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"e","toolName":"bash","arguments":{"command":"make"}},"timestamp":"2026-10-01T10:00:06Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"e","success":false,"error":{"code":"x","message":"command not found: make"}},"timestamp":"2026-10-01T10:00:06Z"}
+{"type":"model.model_call_success","data":{"callId":"","responseUsage":{"completion_tokens":999,"prompt_tokens":999}},"timestamp":"2026-10-01T10:00:06Z"}
+{"type":"assistant.message","data":{"content":"","toolRequests":[{"toolCallId":"d","name":"view"}]},"timestamp":"2026-10-01T10:00:06Z"}
+{"type":"assistant.message","data":{"content":"It fails.","toolRequests":[]},"timestamp":"2026-10-01T10:00:07Z"}

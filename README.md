@@ -1,0 +1,245 @@
+# Hivemind
+
+A Linux desktop workspace for the AI coding agents already on your machine:
+Claude Code, Codex, Copilot CLI and Gemini, each running in a real terminal,
+with one view of what they are all doing.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/terminals-live-hive.webp">
+  <img src="docs/screenshots/live-hive.gif" alt="Hivemind's Terminals view: a Claude Code session on the left, and the live hive background on the right with one node per running agent and light running along the cables of the ones that are working.">
+</picture>
+
+<sub>The live hive behind the terminals: one node per running agent, with light in
+its cables while it works. Shown with Background opacity 0.55 and Background
+animation set to Lively (the defaults are 0.35 and Calm).</sub>
+
+> [!NOTE]
+> Hivemind is built for its author's own daily workflow and shared as-is.
+> Issues and ideas are welcome, but there is no promise of support, fixes or
+> a stable interface between releases.
+
+## What it does
+
+Hivemind hosts your agents in its own tmux server and reads the files they
+already write. Nothing is proxied: each agent is its own CLI, signed in with
+its own account.
+
+- **Overview**: live sessions and who is waiting for you, each account's
+  remaining quota, when it resets and whether your pace runs out first, plus
+  usage history and where the tokens went.
+- **Terminals**: agent and shell panes with named windows, the live hive
+  background, an inbox of agents that need you, and workspace recovery after
+  a restart.
+- **Work**: tasks in their own git worktrees, required checks before merge,
+  reviews by a second agent, multi-agent teams and GitHub issues.
+- **Sessions**: search every agent's past conversations, resume one, or export
+  it as masked Markdown.
+- **Knowledge**: one place to edit the instructions, skills, prompts and
+  memories you share with all agents, with reviewed sync, backups and a
+  memory map of your notes vault.
+- **Previews**: agents show you images and Markdown in an in-app viewer with
+  `hive preview`.
+- **The `hive` CLI**: the same data in the terminal and for scripts. See
+  [docs/cli.md](docs/cli.md).
+
+![Overview in Focus mode: six live Claude and Codex sessions with their states, a waiting permission request, a live terminal preview and the 5-hour and 7-day account quotas.](docs/screenshots/overview-live-sessions.webp)
+
+![Knowledge: the memory map of a notes vault, grouped by project around the Hivemind hub, with memory health and learning status.](docs/screenshots/knowledge-memory-map.webp)
+
+Where it is going: [docs/roadmap.md](docs/roadmap.md).
+
+## Supported agents
+
+| Agent | Command | Reads from |
+|---|---|---|
+| Claude Code | `claude` | `~/.claude` (or `CLAUDE_CONFIG_DIR`) |
+| Codex | `codex` | `~/.codex` (or `CODEX_HOME`) |
+| Copilot CLI | `copilot` | `~/.copilot` (or `COPILOT_HOME`) |
+| Gemini | `agy` (Antigravity CLI) | `~/.gemini/antigravity-cli` |
+
+Usage, quota and session history come from each agent's own transcripts and
+session files. Claude Code reports its plan limits only to its statusline, so
+Claude quota needs the optional statusline tap (`hive tap enable`, see
+[docs/cli.md](docs/cli.md#claude-codes-quota)).
+
+**Privacy.** Hivemind has no telemetry and never calls a vendor API for usage
+data. It reads local files. Release builds check GitHub Releases for a newer
+version about once a day (Settings → About turns it off); development builds
+never do. Features that run an agent (reviews, councils, teams) use that agent's
+own CLI and quota.
+
+## Requirements
+
+- Linux, amd64 or arm64. Other platforms are not supported.
+- tmux.
+- At least one supported agent CLI on your `PATH`.
+- For the desktop window: GTK 4 and WebKitGTK 6. Without them, use
+  `hivemind-server`, the same app in your browser on a loopback address.
+- Optional: `gh` for GitHub issues and pull requests, `fzf` for `hive pick`
+  and project folder search, `notify-send` for desktop notifications,
+  `wl-paste` or `xclip` for pasting images, and `ffmpeg`, `pactl` and
+  whisper.cpp for local voice typing (`bash contrib/voice/setup.sh`, see
+  [docs/agent-development.md](docs/agent-development.md#local-voice-typing)).
+
+## Install
+
+### From a release
+
+Download `hivemind-VERSION-linux-ARCH.tar.gz` and `checksums.txt` from the
+[Releases](https://github.com/Andr0id88/hivemind/releases) page, verify, and
+unpack into a directory on your `PATH`:
+
+```sh
+sha256sum --check --ignore-missing checksums.txt
+tar -xzf hivemind-*-linux-*.tar.gz -C ~/.local/bin hive hivemind hivemind-server
+```
+
+The archive holds `hivemind` (the desktop app), `hivemind-server` (the
+browser version) and `hive` (the CLI). Keep the ones you want.
+
+### From source
+
+Needs Go 1.26+ and Node 22+.
+
+```sh
+make install    # into ~/.local/bin, no sudo; PREFIX=... to change
+```
+
+This always installs `hive` and `hivemind-server`, and also the desktop app
+when the GTK 4 and WebKitGTK 6 development packages are present: on Fedora
+`gtk4-devel webkitgtk6.0-devel libsoup3-devel`, on Debian or Ubuntu
+`libgtk-4-dev libwebkitgtk-6.0-dev`.
+
+### Updating
+
+```sh
+hive update --check    # is there a newer release?
+hive update            # download, verify against checksums.txt, replace
+```
+
+`hivemind update` does the same from the app binary. In the app, the version
+at the bottom of the sidebar opens **Build & updates**; Settings → About →
+**Check for updates daily** turns the daily background check off (a manual
+check still works). No sign-in is needed: requests are anonymous, and only
+when GitHub answers with a rate limit is the request repeated once with a
+token from `GH_TOKEN`, `GITHUB_TOKEN` or `gh auth token`, if there is one. A
+development build is replaced only with `--force`.
+
+## Quick start
+
+```sh
+hivemind                  # the desktop app
+hivemind-server --open    # or the same app in your browser
+hive status               # quota and today's usage in the terminal
+```
+
+Open **Terminals** and start an agent. Hivemind is keyboard first: press and
+release **Ctrl Space** for the leader menu, from anywhere, including inside a
+terminal. Then:
+
+| Key | Action |
+|---|---|
+| `n` | New terminal: agent, placement and repository |
+| `t` | Switch terminals |
+| `s` | Find and open a session |
+| `j` | Jump to the next agent that needs you |
+| `a` | Agent menu: second opinion, review, pair, council, take over |
+| `m` | Go to any view |
+| `Space` | Search all commands |
+
+Press `?` for the active bindings. The leader key and every binding can be
+changed; the full reference is [docs/keyboard.md](docs/keyboard.md).
+
+## Server mode
+
+`hivemind-server` serves the app to your browser on port 7431 (`--port` or
+`HIVEMIND_PORT` to change) and prints a URL with an access key.
+
+It is meant for your own machine. It listens only on a loopback address (a
+random `127.x.y.z` per run unless you pass `--host`), and every request,
+including its WebSockets, must come from the Hivemind page itself and carry a
+session cookie that you get by opening the URL printed at startup. **Treat
+that URL as a password**: anyone who has it can drive your terminals and run
+commands as you, so do not paste it into chats, screenshots or shared logs.
+`--open` hands the browser a one-time link instead, so the key never appears
+in a process list. `--host 127.0.0.1` gives a fixed address that also accepts
+`localhost`, for ssh port forwarding; non-loopback addresses are refused. On a
+machine shared with other users, prefer the desktop app, since other local
+accounts can still reach loopback ports and see when Hivemind is active.
+
+## Configuration
+
+Most options live in **Settings**, which can search, reset and copy any
+setting as TOML. See [docs/settings.md](docs/settings.md).
+
+Hand-written configuration goes in `~/.config/hivemind/config.toml`. Hivemind
+reads it and never writes it; a value set there locks the matching setting in
+the app:
+
+```toml
+[keys]
+"sessions.open" = "leader s"
+
+[notify]
+waiting = true    # an agent asks permission or finished its turn
+
+[brain]
+vault = "~/notes/agent-memory"    # the shared memory vault, default ~/claude-memory
+```
+
+| File | What it is |
+|---|---|
+| `~/.config/hivemind/config.toml` | Hand-written settings; read only, and wins over the app |
+| `~/.local/share/hivemind/prefs.json` | Settings changed in the app; safe to delete, which resets them |
+| `~/.local/share/hivemind/cache.db` | Parsed usage; rebuilt from the agents' files if you delete it |
+
+## Documentation
+
+| Topic | |
+|---|---|
+| [Keyboard](docs/keyboard.md) | every shortcut and the leader menu |
+| [The `hive` CLI](docs/cli.md) | all commands, generated from the command table |
+| [Settings](docs/settings.md) | the Settings view and config.toml |
+| [Overview](docs/overview.md), [Running-session context](docs/context-window.md) | quota, usage, data sources and their limits |
+| [Workspace recovery](docs/workspace-recovery.md), [Named terminals](docs/editor-and-terminal-names.md) | terminals that survive a restart |
+| [Work](docs/workspace.md), [Task checks](docs/task-checks.md), [Task archiving](docs/task-archiving.md) | tasks in worktrees and what must pass before merge |
+| [Teams](docs/team-workflow.md), [Routing](docs/routing-record.md) | multi-agent teams and choosing an agent |
+| [GitHub issues](docs/git-issues.md), [Issue publication](docs/issue-publication.md) | issue work and reviewed publishing |
+| [Session search and export](docs/session-search-and-export.md) | finding, resuming and exporting conversations |
+| [Knowledge](docs/knowledge-workspace.md) | shared instructions, skills, prompts and memories |
+| [Previews](docs/previews.md) | the in-app image and Markdown viewer |
+| [Budgets](docs/budgets.md), [Digest](docs/digest.md) | weekly repository budgets and usage summaries |
+| [Claude notifications](docs/claude-notifications.md) | reported permission requests through a Claude hook |
+| [Failure states](docs/failure-states.md), [Format diagnostics](docs/format-diagnostics.md) | what happens when a read fails or a format changes |
+| [Local development](docs/agent-development.md) | Rebuild & reload, approvals and voice typing |
+| [Roadmap](docs/roadmap.md) | where it is going |
+
+## Building and testing
+
+```sh
+make            # tests, the hive CLI and the browser version
+make desktop    # bin/hivemind (needs the GTK 4 and WebKitGTK 6 headers)
+make run        # build and open the browser version
+make test       # Go tests and vet, Svelte checks, theme and contrast checks, frontend unit tests
+```
+
+Only the desktop window needs cgo. Packages that import Wails are tested with
+`CGO_ENABLED=0 go test -tags server ./...`. After changing a `hive` command,
+run `make cli-docs`. Contributor rules, including test isolation, are in
+[AGENTS.md](AGENTS.md).
+
+## Maintainers
+
+Pushing a `v*` tag runs `.github/workflows/release.yml`: `make test`, builds
+for linux/amd64 and linux/arm64, and publishes the archives with
+`checksums.txt`, which the updater requires. A tag with a suffix
+(`v1.2.3-rc.1`) becomes a pre-release. If GitHub drops the tag event, run the
+Release workflow by hand with the tag as input.
+
+`contrib/skills/git-integrate-release` is an optional agent skill for
+collecting work from parallel worktrees, verifying it and cutting a release.
+Share it with your agents from Knowledge, Skills.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

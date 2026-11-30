@@ -1,0 +1,213 @@
+package preview
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Andr0id88/hivemind/internal/paste"
+)
+
+type Kind string
+
+const (
+	KindImage Kind = "image"
+	KindDoc   Kind = "doc"
+)
+
+const (
+	MaxDoc   = 1 << 20
+	MaxItems = 24
+)
+
+var SetID = regexp.MustCompile(`^set-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`)
+
+type Item struct {
+	Name   string `json:"name"`
+	Title  string `json:"title"`
+	Source string `json:"source"`
+	MIME   string `json:"mime"`
+	Kind   Kind   `json:"kind"`
+}
+
+type Set struct {
+	ID      string    `json:"id"`
+	Title   string    `json:"title"`
+	Created time.Time `json:"created"`
+	Pick    bool      `json:"pick"`
+	Items   []Item    `json:"items"`
+}
+
+func imageMIME(m string) bool {
+	return m == "image/png" || m == "image/jpeg" || m == "image/gif" || m == "image/webp"
+}
+
+// item reads one source and says what it is.
+func item(source string) (Item, []byte, error) {
+	source, err := filepath.Abs(source)
+	if err != nil {
+		return Item{}, nil, err
+	}
+	st, err := os.Stat(source)
+	if err != nil {
+		return Item{}, nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return Item{}, nil, fmt.Errorf("%s is not a regular file", source)
+	}
+	it := Item{Source: source, Title: filepath.Base(source)}
+	if strings.EqualFold(filepath.Ext(source), ".md") {
+		b, err := readBounded(source, MaxDoc)
+		if err != nil {
+			return Item{}, nil, err
+		}
+		it.Kind, it.MIME = KindDoc, "text/markdown"
+		if t := docTitle(b); t != "" {
+			it.Title = t
+		}
+		return it, b, nil
+	}
+	b, err := readBounded(source, paste.MaxBytes)
+	if err != nil {
+		return Item{}, nil, err
+	}
+	it.Kind, it.MIME = KindImage, http.DetectContentType(b)
+	if !imageMIME(it.MIME) {
+		return Item{}, nil, fmt.Errorf("%s is neither an image (PNG, JPEG, GIF, WebP) nor a .md document", source)
+	}
+	return it, b, nil
+}
+
+// docTitle is a document's first heading.
+func docTitle(b []byte) string {
+	for _, line := range strings.SplitN(string(b), "\n", 40) {
+		if strings.HasPrefix(line, "#") {
+			return strings.TrimSpace(strings.TrimLeft(line, "#"))
+		}
+	}
+	return ""
+}
+
+func PublishSet(dir string, sources []string, title string, pick bool, now time.Time) (Set, error) {
+	if len(sources) == 0 || len(sources) > MaxItems {
+		return Set{}, fmt.Errorf("a preview is 1 to %d files", MaxItems)
+	}
+	type loaded struct {
+		it Item
+		b  []byte
+	}
+	var all []loaded
+	for _, s := range sources {
+		it, b, err := item(s)
+		if err != nil {
+			return Set{}, err
+		}
+		all = append(all, loaded{it, b})
+	}
+	var rb [4]byte
+	rand.Read(rb[:])
+	s := Set{ID: "set-" + now.Format("20060102-150405") + "-" + hex.EncodeToString(rb[:]), Created: now, Pick: pick}
+	sd := filepath.Join(dir, s.ID)
+	if err := os.MkdirAll(sd, 0o700); err != nil {
+		return Set{}, err
+	}
+	for i, l := range all {
+		ext := ".md"
+		if l.it.Kind == KindImage {
+			ext = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[l.it.MIME]
+		}
+		l.it.Name = strconv.Itoa(i) + ext
+		if err := os.WriteFile(filepath.Join(sd, l.it.Name), l.b, 0o600); err != nil {
+			os.RemoveAll(sd)
+			return Set{}, err
+		}
+		s.Items = append(s.Items, l.it)
+	}
+	s.Title = strings.TrimSpace(title)
+	if s.Title == "" {
+		s.Title = s.Items[0].Title
+		if len(s.Items) > 1 {
+			s.Title = fmt.Sprintf("%s and %d more", s.Items[0].Title, len(s.Items)-1)
+		}
+	}
+	m, _ := json.Marshal(s)
+	if err := os.WriteFile(filepath.Join(sd, "set.json"), m, 0o600); err != nil {
+		os.RemoveAll(sd)
+		return Set{}, err
+	}
+	if err := announceFile(dir, "latest-set.json", []byte(s.ID)); err != nil {
+		os.RemoveAll(sd)
+		return Set{}, err
+	}
+	// Published sets are saved review material. A new publication must not
+	// expire older sets using the short lifetime of clipboard attachments.
+	return s, nil
+}
+
+func LoadSet(dir, id string) (Set, error) {
+	if !SetID.MatchString(id) {
+		return Set{}, fmt.Errorf("%q is not a preview set", id)
+	}
+	b, err := readBounded(filepath.Join(dir, id, "set.json"), 64<<10)
+	if err != nil {
+		return Set{}, err
+	}
+	var s Set
+	if err := json.Unmarshal(b, &s); err != nil {
+		return Set{}, err
+	}
+	if s.ID != id {
+		return Set{}, errors.New("preview set does not match its directory")
+	}
+	return s, nil
+}
+
+// LatestSet is nil before any set has been published.
+func LatestSet(dir string) (*Set, error) {
+	b, err := readBounded(filepath.Join(dir, "latest-set.json"), 128)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s, err := LoadSet(dir, strings.TrimSpace(string(b)))
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+func ReadItem(dir string, s Set, i int) ([]byte, error) {
+	if !SetID.MatchString(s.ID) {
+		return nil, errors.New("invalid preview set")
+	}
+	if i < 0 || i >= len(s.Items) {
+		return nil, fmt.Errorf("no item %d in this preview", i)
+	}
+	it := s.Items[i]
+	if it.Name != filepath.Base(it.Name) {
+		return nil, errors.New("invalid preview item")
+	}
+	limit := int64(paste.MaxBytes)
+	if it.Kind == KindDoc {
+		limit = MaxDoc
+	}
+	b, err := readBounded(filepath.Join(dir, s.ID, it.Name), limit)
+	if err != nil {
+		return nil, err
+	}
+	if it.Kind == KindImage && !imageMIME(http.DetectContentType(b)) {
+		return nil, errors.New("preview is no longer a supported image")
+	}
+	return b, nil
+}

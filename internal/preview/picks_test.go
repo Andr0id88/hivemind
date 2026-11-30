@@ -1,0 +1,73 @@
+package preview
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func pickSet(t *testing.T) (string, Set) {
+	t.Helper()
+	src, dir := t.TempDir(), t.TempDir()
+	md := filepath.Join(src, "r.md")
+	os.WriteFile(md, []byte("# r"), 0o600)
+	s, err := PublishSet(dir, []string{md, pngFile(t, src, "a.png", 2, 2), pngFile(t, src, "b.png", 2, 2)}, "", true, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, s
+}
+
+func TestPickAndWait(t *testing.T) {
+	dir, s := pickSet(t)
+	if _, err := SetPick(dir, s, 2, true); err != nil {
+		t.Fatal(err)
+	}
+	CloseSet(dir, s)
+	got, closed := WaitPicks(context.Background(), dir, s, time.Millisecond)
+	if !closed || len(got) != 1 || got[0] != s.Items[2].Source {
+		t.Errorf("picks %v closed %v", got, closed)
+	}
+}
+
+func TestADocumentIsNeverPicked(t *testing.T) {
+	dir, s := pickSet(t)
+	if _, err := SetPick(dir, s, 0, true); err == nil {
+		t.Error("a document was picked")
+	}
+}
+
+func TestNoPickingWithoutPick(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	s, _ := PublishSet(dir, []string{pngFile(t, src, "a.png", 2, 2)}, "", false, time.Now())
+	if _, err := SetPick(dir, s, 0, true); err == nil {
+		t.Error("picked in a set that does not ask for picks")
+	}
+}
+
+func TestPicksSurviveReopen(t *testing.T) {
+	dir, s := pickSet(t)
+	SetPick(dir, s, 1, true)
+	SetPick(dir, s, 2, true)
+	SetPick(dir, s, 1, false)
+	if p := Picks(dir, s); len(p) != 1 || p[0] != 2 {
+		t.Errorf("picks %v; want [2]", p)
+	}
+	CloseSet(dir, s)
+	CloseSet(dir, s) // closed twice (reopened with Leader v, closed again)
+	if got, _ := WaitPicks(context.Background(), dir, s, time.Millisecond); len(got) != 1 {
+		t.Errorf("picks after a second close: %v", got)
+	}
+}
+
+func TestWaitPicksTimesOut(t *testing.T) {
+	dir, s := pickSet(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	got, closed := WaitPicks(ctx, dir, s, time.Millisecond)
+	if closed || got == nil {
+		t.Errorf("closed %v, picks %v; want not closed and an empty list", closed, got)
+	}
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="56" viewBox="0 0 256 56" fill="none">
+  <defs>
+    <linearGradient id="metal" x1="0" y1="18" x2="0" y2="42" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#99b3bf"/><stop offset=".4" stop-color="#647f8d"/><stop offset=".55" stop-color="#455e6c"/><stop offset="1" stop-color="#78939f"/>
+    </linearGradient>
+  </defs>
+  <!-- A branching signal echoes the neural core without repeating its casing. -->
+  <path d="M96 7h22l10 7 10-7h22M128 14V3" stroke="#344f5e" stroke-width="1"/>
+  <circle cx="128" cy="3" r="2" fill="#8acbdc"/>
+  <circle cx="96" cy="7" r="1.5" fill="#557989"/><circle cx="160" cy="7" r="1.5" fill="#557989"/>
+  <!-- Bespoke outlines keep the wordmark crisp and independent of fonts. -->
+  <g stroke="url(#metal)" stroke-width="3" stroke-linejoin="miter" stroke-linecap="square">
+    <path d="M10 23v22m18-22v22M10 34h18"/>
+    <path d="M42 23v22"/>
+    <path d="m56 23 10 22h2l10-22"/>
+    <path d="M107 23H91v22h16M91 34h13"/>
+    <path d="M122 45V23l11 13 11-13v22"/>
+    <path d="M159 23v22"/>
+    <path d="M174 45V23l20 22V23"/>
+    <path d="M210 23h15l10 8v6l-10 8h-15V23Z"/>
+  </g>
+  <path d="M74 54h108" stroke="#263d49" stroke-width="1"/>
+</svg>

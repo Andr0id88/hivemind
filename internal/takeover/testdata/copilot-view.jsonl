@@ -1,0 +1,3 @@
+{"type":"tool.execution_start","data":{"toolCallId":"a","toolName":"str_replace_editor","arguments":{"command":"view","path":"/home/u/proj/README.md"}},"timestamp":"2026-10-01T10:00:01Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"b","toolName":"apply_patch","arguments":{"input":"*** Begin Patch\n*** Update File: e.go\n*** End Patch"}},"timestamp":"2026-10-01T10:00:02Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"c","toolName":"str_replace_editor","arguments":{"command":"str_replace","path":"/home/u/proj/f.go"}},"timestamp":"2026-10-01T10:00:03Z"}

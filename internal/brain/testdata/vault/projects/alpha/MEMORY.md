@@ -1,0 +1,3 @@
+- [Deploy order](deploy-order.md) — hub first, then the agents
+- [Cache rules](cache-rules.md) — the cache is disposable
+- [Gone note](gone-note.md) — this file was deleted

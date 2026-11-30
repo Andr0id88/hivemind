@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module">
+// Synthetic RPC and output only; the actual Terminals, LiveHive, SettingRow
+// and xterm renderer are mounted. No real terminal/backend is contacted.
+const values={};let seq=0;window.fixtureCalls=[];
+const defs=[{key:'terminal.hive_wordmark',group:'Terminals',label:'Hivemind wordmark',kind:'enum',default:'pulse',toml:'',choices:[{value:'pulse',label:'Pulse'},{value:'matrix',label:'Matrix reveal'},{value:'current',label:'Classic (below the hub)'}]}];
+window.fetch=async(input,init)=>{
+ if(!String(input).includes('/wails/runtime'))throw Error('Unexpected fixture request: '+input);
+ const b=JSON.parse(init?.body||'{}'),method=(b.args?.methodName||'').split('.').slice(-2).join('.'),a=b.args?.args||[];window.fixtureCalls.push(method);let result=null;
+ if(method==='SettingsService.All')result={values,problems:[],path:'/fixture/config.toml'};
+ if(method==='SettingsService.Schema')result=defs;
+ if(method==='SettingsService.Set')values[a[0]]={value:a[1],source:'ui'};
+ if(method==='SettingsService.Reset')delete values[a[0]];
+ if(method==='UserConfigService.Get')result={keys:{},path:'/fixture/config.toml'};
+ if(method==='TerminalService.WorkspacePanes')result=[];
+ if(method==='TerminalService.Output'){
+  const surface=document.querySelector('.terminal-fixture'),cols=Math.max(20,Math.floor((surface?.clientWidth||1200)/7.23)-3),rows=window.fixtureSparse?7:Math.max(8,Math.floor((surface?.clientHeight||700)/17)-2);
+  let data='\x1b[2J\x1b[H';
+  for(let i=0;i<rows;i++){
+   const colour=['32','34','0','31','2'][i%5];const phrase=String(i+1).padStart(3,'0')+'  fixture output  context=local  checks=passed  state=idle  duration=0.18s  ';
+   let line=phrase.repeat(5).slice(0,window.fixtureSparse?Math.min(82,cols):cols);
+   if(window.fixtureSplit){const mid=Math.floor(cols/2);line=i===Math.floor(rows/2)?'─'.repeat(cols):line.slice(0,mid)+'│'+line.slice(mid+1);}
+   data+='\x1b['+colour+'m'+(i%9===7?'\x1b[48;2;22;40;50m':'')+line+'\x1b[0m\r\n';
+  }
+  data+=window.fixtureSparse?'\x1b[9;1H':'\x1b[12;'+Math.max(2,Math.floor(cols*.7))+'H';
+  result={entries:[{seq:++seq,data:btoa(data.replaceAll('─','-').replaceAll('│','|')),done:false,error:''}],missed:false};
+ }
+ return new Response(JSON.stringify(result),{headers:{'Content-Type':'application/json'}});
+};
+const {mount}=await import('svelte');const {default:Fixture}=await import('./hive-wordmark.svelte');await import('../../src/styles/tokens.css');await import('../../src/app.css');mount(Fixture,{target:document.getElementById('app')});
+</script></body></html>

@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: var(--fs-md)/1.45 var(--font); }
+#app { height: 100%; }
+kbd { font: var(--fs-2xs)/1.6 var(--mono); color: var(--text-dim); background: var(--bg-raised); border: 1px solid var(--border-soft); border-radius: var(--r-sm); padding: 0 var(--sp-2); white-space: nowrap; }
+
+/* One look for every form control; a view only sets widths. :where() keeps
+   these at zero specificity, so any view's own rule wins. */
+:where(input:not([type="checkbox"]):not([type="radio"]), textarea) {
+  font: inherit; font-size: var(--fs-sm); color: var(--text); background: var(--bg-input); border: 1px solid var(--border-input);
+  border-radius: var(--r-md); padding: var(--sp-3) var(--sp-5); min-width: 0; min-height: var(--control-h);
+}
+:where(input, textarea):focus { outline: none; border-color: var(--accent); }
+:where(textarea) { resize: vertical; }
+:where(input, textarea)::placeholder { color: var(--text-faint); }
+:where(input, textarea):disabled { opacity: 0.55; }
+:where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--accent-fill); }
+/* Focus is always visible from the keyboard, never on a mouse click. */
+:where(button, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mono { font-family: var(--mono); font-size: var(--fs-sm); }
+
+/* Reduce motion (the setting, or the desktop's): nothing slides or fades. */
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
+  transition: none !important; animation: none !important; scroll-behavior: auto !important;
+}

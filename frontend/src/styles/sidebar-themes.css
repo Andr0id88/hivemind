@@ -1,0 +1,68 @@
+/* Each preset composes the same controls into its own material and lighting.
+   All decoration remains behind focusable controls, including in compact mode. */
+.side[data-sidebar-theme][data-sidebar-material],
+.rail[data-sidebar-theme][data-sidebar-material] {
+  background:var(--sidebar-shell);border-color:var(--sidebar-theme-rim);
+  box-shadow:var(--shadow-sidebar-theme);
+}
+.side[data-sidebar-theme][data-sidebar-material] .brand {
+  padding:var(--sp-5) var(--sp-3) var(--sp-8);margin-bottom:var(--sp-4);
+}
+.side[data-sidebar-theme][data-sidebar-material] .brand svg {filter:brightness(1.65) contrast(.85)}
+.side[data-sidebar-theme][data-sidebar-material] .brand.joined {padding-top:var(--sidebar-hub-height)}
+.side[data-sidebar-theme][data-sidebar-material] .provider-section {
+  position:relative;background:var(--sidebar-panel-fill);border:1px solid var(--sidebar-theme-rim);
+  border-radius:var(--r-lg);box-shadow:var(--shadow-sidebar-card);padding:var(--sp-2) 0 var(--sp-5);
+}
+.side[data-sidebar-theme][data-sidebar-material] .agents-heading {color:var(--text-dim);letter-spacing:.06em;padding-bottom:var(--sp-4)}
+.side[data-sidebar-theme][data-sidebar-material] .provider .casing {stroke-opacity:.35;fill:var(--sidebar-theme-black)}
+.side[data-sidebar-theme][data-sidebar-material] .quota-bar {height:calc(3px * var(--ui-scale));background:var(--track);border-radius:var(--r-pill)}
+.side[data-sidebar-theme][data-sidebar-material] .quota-bar i {background:var(--sidebar-meter)}
+.side[data-sidebar-theme][data-sidebar-material] .navigation-stage {isolation:isolate}
+.side[data-sidebar-theme][data-sidebar-material] .views {padding:var(--sp-4) 0;gap:var(--sp-3)}
+.side[data-sidebar-theme][data-sidebar-material] .view-divider {display:none}
+.side[data-sidebar-theme][data-sidebar-material] .views .item {position:relative;color:var(--sidebar-theme-white);border-radius:var(--r-lg);transition:background .18s,box-shadow .18s}
+.side[data-sidebar-theme][data-sidebar-material] .views .item:not(.active) {background:var(--sidebar-label-scrim)}
+.side[data-sidebar-theme][data-sidebar-material] .views .item:hover {background:var(--sidebar-theme-soft);box-shadow:var(--shadow-sidebar-card)}
+.side[data-sidebar-theme][data-sidebar-material] .item.active,
+.rail[data-sidebar-theme][data-sidebar-material] .ri.active {
+  background:var(--sidebar-theme-fill);box-shadow:var(--shadow-sidebar-choice);color:var(--sidebar-theme-white);
+}
+.side[data-sidebar-theme][data-sidebar-material] .views .active .icon {color:var(--sidebar-theme-white);filter:drop-shadow(0 0 var(--sp-3) var(--sidebar-theme-line))}
+.side[data-sidebar-theme][data-sidebar-material] .sidebar-needs,
+.side[data-sidebar-theme][data-sidebar-material] .sidebar-utilities>.item {
+  position:relative;border:1px solid var(--sidebar-theme-rim);background:var(--sidebar-panel-fill);border-radius:var(--r-lg);
+  margin-top:var(--sp-3);box-shadow:var(--shadow-sidebar-card);color:var(--sidebar-theme-white);
+}
+.side[data-sidebar-theme][data-sidebar-material] .sidebar-needs.waiting {border-color:var(--sidebar-attention-border);background:var(--sidebar-attention-bg)}
+.side[data-sidebar-theme][data-sidebar-material] .sidebar-utilities {position:relative;border:0;padding-top:0}
+.side[data-sidebar-theme][data-sidebar-material] .update-footer {border:1px solid var(--sidebar-theme-rim);border-radius:var(--r-lg);background:var(--sidebar-panel-fill);padding-top:0;margin-top:var(--sp-5);box-shadow:var(--shadow-sidebar-card)}
+
+/* Orion: almost black, angular cyan enclosure, inset navigation surface. */
+.side[data-sidebar-theme][data-sidebar-theme="orion"] .navigation-stage {border:1px solid var(--sidebar-theme-soft);border-bottom:0;border-radius:var(--r-lg);margin-top:var(--sp-5)}
+.side[data-sidebar-theme][data-sidebar-theme="orion"] .views {padding-inline:var(--sp-2)}
+.side[data-sidebar-theme][data-sidebar-theme="orion"] .views .icon .casing {stroke-opacity:.45}
+
+/* Aurora keeps the frame thin, with cooler highlights inside the violet light. */
+.side[data-sidebar-theme][data-sidebar-theme="aurora"] .provider-section {border-radius:var(--r-lg);border-top-color:var(--sidebar-theme-line)}
+.side[data-sidebar-theme][data-sidebar-theme="aurora"] .views .item {border-radius:var(--r-lg)}
+.side[data-sidebar-theme][data-sidebar-theme="aurora"] .views .active {border-bottom:1px solid var(--sidebar-secondary)}
+
+.side[data-sidebar-theme="leaves"][data-sidebar-glow="subtle"] .neural-light {opacity:.55}
+.side[data-sidebar-theme="leaves"][data-sidebar-glow="vivid"] .neural-light {filter:brightness(1.6)}
+[data-motion="reduce"] .side[data-sidebar-theme] .views .item {transition:none}
+
+/* Hive scenes: one full-height picture behind the plain Glass Leaves styling.
+   Isolation keeps the picture above the sidebar surface and below every row;
+   the edge has no line, so the sidebar runs into the terminal. */
+.side[data-sidebar-theme][data-sidebar-scene] {isolation:isolate;border-right-color:transparent}
+
+/* Living materials share the existing menu geometry and attention colours. */
+.side:is([data-sidebar-theme="living"],[data-sidebar-theme="iris"],[data-sidebar-theme="vault"],[data-sidebar-theme="tidal"],[data-sidebar-theme="scale"]) .views .item.active {
+  background:var(--sidebar-living-selection);
+  box-shadow:var(--shadow-sidebar-living);
+}
+.side[data-sidebar-theme="iris"] .views .item {border-radius:var(--r-sm)}
+.side:is([data-sidebar-theme="living"],[data-sidebar-theme="iris"],[data-sidebar-theme="vault"],[data-sidebar-theme="tidal"],[data-sidebar-theme="scale"]) .views .item:focus-visible {
+  outline:2px solid var(--accent);outline-offset:-2px;
+}

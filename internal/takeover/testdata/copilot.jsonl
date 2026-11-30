@@ -1,0 +1,8 @@
+{"type":"user.message","data":{"content":"make the store faster"},"timestamp":"2026-10-01T10:00:00Z"}
+{"type":"assistant.message","data":{"content":"Looking at the store.","toolRequests":[]},"timestamp":"2026-10-01T10:00:01Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"a","toolName":"apply_patch","arguments":"*** Begin Patch\n*** Update File: /home/u/proj/internal/store/store.go\n@@\n-a\n+b\n*** End Patch"},"timestamp":"2026-10-01T10:00:02Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"b","toolName":"edit","arguments":{"path":"/home/u/proj/README.md","old_str":"x","new_str":"y"}},"timestamp":"2026-10-01T10:00:03Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"c","toolName":"bash","arguments":{"command":"echo SECRET"}},"timestamp":"2026-10-01T10:00:04Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"c","result":{"content":"SECRET output"}},"timestamp":"2026-10-01T10:00:05Z"}
+{"type":"assistant.message","data":{"content":"Batched the writes; benchmarks still to run.","toolRequests":[]},"timestamp":"2026-10-01T10:00:06Z"}
+{"type":"assistant.message","data":{"content":"","toolRequests":[{"toolCallId":"d","name":"view"}]},"timestamp":"2026-10-01T10:00:07Z"}

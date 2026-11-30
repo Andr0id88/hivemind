@@ -1,0 +1,5 @@
+{"timestamp":"2026-10-01T10:00:01Z","type":"response_item","payload":{"type":"local_shell_call","call_id":"s1","action":{"type":"exec","command":["apply_patch","*** Begin Patch\n*** Update File: a.go\n*** End Patch"]}}}
+{"timestamp":"2026-10-01T10:00:02Z","type":"response_item","payload":{"type":"function_call","name":"shell","call_id":"s2","arguments":"{\"command\":[\"apply_patch\",\"*** Begin Patch\\n*** Add File: b.go\\n*** End Patch\"]}"}}
+{"timestamp":"2026-10-01T10:00:03Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"s3","arguments":"{\"cmd\":\"apply_patch <<'EOF'\\n*** Begin Patch\\n*** Update File: c.go\\n*** End Patch\\nEOF\"}"}}
+{"timestamp":"2026-10-01T10:00:04Z","type":"response_item","payload":{"type":"function_call","name":"apply_patch","call_id":"s4","arguments":"{\"input\":\"*** Begin Patch\\n*** Delete File: d.go\\n*** End Patch\"}"}}
+{"timestamp":"2026-10-01T10:00:05Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"s5","arguments":"{\"cmd\":\"echo '*** Update File: not-a-patch.go'\"}"}}

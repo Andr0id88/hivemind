@@ -1,0 +1,32 @@
+/* Shared reading surfaces; the hive artwork owns the ambient animation. */
+.popup-surface {
+  background: var(--surface-dialog);
+  border-color: var(--border-dialog);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-dialog);
+  animation: popup-enter 120ms ease-out;
+}
+.popup-surface::before {
+  content: ""; position: absolute; top: 0; left: var(--sp-12); right: var(--sp-12);
+  height: 1px; background: var(--dialog-edge); pointer-events: none;
+}
+.popup-surface kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: calc(22px * var(--ui-scale)); min-height: calc(21px * var(--ui-scale));
+  background: var(--bg-keycap); border-color: var(--border-keycap); color: var(--text-keycap);
+  box-shadow: var(--shadow-keycap); font: var(--fs-xs)/1.3 var(--mono); padding: 1px var(--sp-2);
+}
+.popup-surface input:not([type="checkbox"]):not([type="radio"]) {
+  min-height: var(--menu-row-h); font-size: var(--fs-lg); border-color: var(--border-input-dialog);
+}
+.popup-surface input:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.popup-surface .menu-row:is(.active, .on, [aria-selected="true"], :focus-visible),
+.popup-surface li.on .menu-row {
+  background: var(--surface-menu-selected); box-shadow: var(--shadow-menu-selected); color: var(--text);
+}
+.popup-surface .menu-row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.popup-surface .menu-row:hover:not(:disabled):not(.active):not(.on):not([aria-selected="true"]):not(:focus-visible) { background: var(--bg-menu-hover); }
+.popup-surface li.on .menu-row:hover { background: var(--surface-menu-selected); }
+.popup-surface :is(footer, .foot) { border-color: var(--border-dialog-divider); }
+@keyframes popup-enter { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .popup-surface { animation: none; } }

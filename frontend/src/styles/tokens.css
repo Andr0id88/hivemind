@@ -1,0 +1,175 @@
+/* Hivemind's single signature palette: polished black, etched metal and
+   restrained ice-blue light. Every component uses these shared tokens. */
+:root {
+  color-scheme: dark; /* native controls (dropdown lists, scrollbars) follow the theme */
+  /* accent is for text and borders; accent-fill is behind on-accent text (buttons, the on segment) */
+  --ok: #5fd39b; --warn: #efb567; --error: #f4787f;
+  --ok-soft: rgba(95, 211, 155, 0.08); --warn-soft: rgba(239, 181, 103, 0.1); --error-soft: rgba(244, 120, 127, 0.1);
+  --chart-grid: rgba(255, 255, 255, 0.1);
+  --agent-claude: #d95926; --agent-codex: #199e70; --agent-copilot: #9085e9; --agent-gemini: #4285f4;
+  --stripe: rgba(0, 0, 0, 0.35);
+  --scrim: rgba(0, 0, 0, 0.64);
+  --mask-opaque: #000000;
+  --doc-heading-margin: 1.4em 0 0.5em; --doc-title-top: 0.2em; --doc-code-padding: 0.1em 0.35em;
+  --shadow-selected-tile: 0 0 0 2px var(--accent-soft);
+  --shadow-pop: inset 0 1px 0 rgba(175,220,238,.08), 0 20px 60px rgba(0, 0, 0, 0.5);
+  /* terminal: background, foreground, cursor, selection, the 16 ANSI colours */
+  --term-clear: rgba(0, 0, 0, 0); --term-art-filter: none;
+  /* the live hive (lib/hive): the picture's own colours for what the app draws into it */
+  --hive-led: #7fb2ff; --hive-bg-centre: #080c12; --hive-bg-edge: #040506; --hive-vignette: rgba(0, 0, 0, 0.6);
+  --hive-tube-shadow: #030507; --hive-tube: #2a313b; --hive-tube-light: #435165; --hive-tube-shine: #7c8da2;
+  --hive-backdrop: #000000; --hive-sheen: #0b1116;
+  --hive-metal-depth: 2.25;
+  --hive-rain: #559e8c; --hive-rain-head: #b0d8ce;
+  /* RGB channels shared by the rubber shading and its transparent plug joins. */
+  --hive-rubber-1: 16, 21, 25; --hive-rubber-2: 22, 28, 33; --hive-rubber-3: 28, 36, 42;
+  --hive-rubber-4: 35, 44, 51; --hive-rubber-5: 41, 50, 58; --hive-rubber-6: 48, 57, 65; --hive-rubber-7: 55, 64, 72;
+  --hive-text: #c9d4e2; --hive-head: rgba(255, 255, 255, 0.9); --hive-shine: rgba(235, 242, 255, 0.95);
+  --ansi-1: #f4787f; --ansi-2: #5fd39b; --ansi-3: #efb567;  --ansi-5: #c792ea; --ansi-6: #66d9e8;
+  --ansi-9: #f4787f; --ansi-10: #5fd39b; --ansi-11: #efb567;  --ansi-13: #c792ea; --ansi-14: #66d9e8;
+    /* scale and density: set from the settings (lib/appearance.svelte.ts) */
+  --ui-scale: 1; --density: 1;
+  /* type: a few sizes, not one per view */
+  --font: -apple-system, "Inter", "Segoe UI", sans-serif;
+  --mono: "Hack Nerd Font", "Hack Nerd Font Mono", "Hack", ui-monospace, "JetBrains Mono", monospace;
+  --fs-2xs: calc(10.5px * var(--ui-scale));  /* badges, section labels */
+  --fs-xs: calc(11.5px * var(--ui-scale));   /* meta lines, hints, table headers */
+  --fs-sm: calc(13px * var(--ui-scale));   /* secondary text, controls, table cells */
+  --fs-md: calc(13px * var(--ui-scale));     /* body */
+  --fs-prose: calc(16px * var(--ui-scale)); /* sustained reading in document editors */
+  --fs-lg: calc(14px * var(--ui-scale));     /* panel and card titles */
+  --fs-num: calc(18px * var(--ui-scale));    /* a gauge's number */
+  --fs-display: calc(26px * var(--ui-scale)); /* a headline number */
+  /* spacing, on a 2px grid */
+  --sp-1: calc(2px * var(--ui-scale) * var(--density)); --sp-2: calc(4px * var(--ui-scale) * var(--density)); --sp-3: calc(6px * var(--ui-scale) * var(--density)); --sp-4: calc(8px * var(--ui-scale) * var(--density)); --sp-5: calc(10px * var(--ui-scale) * var(--density)); --sp-6: calc(12px * var(--ui-scale) * var(--density)); --sp-7: calc(14px * var(--ui-scale) * var(--density)); --sp-8: calc(16px * var(--ui-scale) * var(--density)); --sp-9: calc(18px * var(--ui-scale) * var(--density));
+  --sp-10: calc(20px * var(--ui-scale) * var(--density)); --sp-12: calc(24px * var(--ui-scale) * var(--density)); --sp-15: calc(30px * var(--ui-scale) * var(--density)); --sp-20: calc(40px * var(--ui-scale) * var(--density));
+  --control-h: calc(32px * var(--ui-scale)); --control-h-sm: calc(26px * var(--ui-scale));
+  --r-sm: 4px; --r-md: 6px; --r-lg: 10px;   --r-pill: 999px;
+  /* Signature surfaces and typography. */
+
+  --bg:#000000;--bg-sidebar:#020304;--bg-panel:#090b0e;--bg-raised:#12161a;
+  --border:#344651;--border-soft:rgba(139,177,204,.12);--track:#1c2c36;
+  --text:#e4edf3;--text-dim:#a9bac5;--text-faint:#8195a2;
+  --accent:#9cc6d5;--accent-fill:#344c59;--on-accent:#ffffff;--accent-soft:rgba(156,198,213,.08);
+  --bg-hover:rgba(134,194,218,.07);--bg-active:rgba(134,194,218,.11);
+  --shadow-panel:inset 0 1px 0 rgba(181,219,236,.045),0 12px 32px rgba(0,0,0,.22);
+  --r-lg:7px;--r-xl:10px;
+  --ansi-0:#000000;--ansi-4:#78c9e6;--ansi-12:#78c9e6;--ansi-7:#a6b9c7;--ansi-8:#839baa;--ansi-15:#e4edf3;
+  --term-bg:#000000;--term-fg:#e4edf3;--term-cursor:#78c9e6;--term-selection:rgba(120,201,230,.20);
+  --sidebar-bg-top:#090d10; --sidebar-bg-bottom:#05080a;
+  --surface-sidebar:linear-gradient(115deg,var(--sidebar-bg-top),var(--sidebar-bg-bottom) 55%,#070b0e);
+  --surface-rail:linear-gradient(90deg,#040608,#080c0f 64%,#05080a);
+  --sidebar-border:#24323b; --sidebar-icon-surface:#090e12; --sidebar-icon-border:#2c3d47;
+  --sidebar-icon-active:#6c9caf; --sidebar-icon-light:#bbddea;
+  --sidebar-icon-glow:drop-shadow(0 0 2px #83b7cc);
+  --sidebar-selected-start:#192c37; --sidebar-selected-end:#0c1820;
+  --surface-sidebar-selected:linear-gradient(105deg,var(--sidebar-selected-start),var(--sidebar-selected-end));
+  --shadow-sidebar-marker:0 0 7px rgba(123,199,230,.7),0 0 18px rgba(104,172,209,.25);
+  --sidebar-attention:#d2b27d; --sidebar-attention-bg:#2b241b; --sidebar-attention-border:#72603b;
+  --sidebar-rail-width:calc(48px * var(--ui-scale));
+  --sidebar-hub-width:calc(40px * var(--ui-scale));
+  --sidebar-hub-height:calc(38.6667px * var(--ui-scale));
+  --sidebar-lockup-width:calc(215.4444px * var(--ui-scale));
+  --bg-dialog:#080d11;
+  --surface-dialog:linear-gradient(145deg,rgba(134,184,211,.055),transparent 50%),var(--bg-dialog);
+  --border-dialog:#3c505d; --border-dialog-divider:#263742;
+  --dialog-edge:linear-gradient(90deg,transparent,rgba(140,185,206,.53),transparent);
+  --shadow-dialog:inset 0 1px 0 rgba(189,224,242,.09),0 24px 80px rgba(0,0,0,.8);
+  --bg-keycap:#111b23; --border-keycap:#2c3f4b; --text-keycap:#bad0dc;
+  --shadow-keycap:0 1px 0 #000000;
+  --border-input-dialog:#365568;
+  --menu-selected-start:#162b38; --menu-selected-end:#101c24;
+  --bg-menu-hover:#131e25;
+  --surface-menu-selected:linear-gradient(90deg,var(--menu-selected-start),var(--menu-selected-end));
+  --shadow-menu-selected:inset 2px 0 #93c5dc;
+  --menu-row-h:calc(44px * var(--ui-scale) * var(--density));
+  --fs-dialog-title:calc(19px * var(--ui-scale));
+  --hive-reading-mask:linear-gradient(90deg,transparent 5%,rgba(0,0,0,.13) 32%,rgba(0,0,0,.73) 57%,#000000 77%);
+  --hive-focus-x:68%; --hive-focus-y:48%;
+  --hive-scene-stops:#000000 35%,rgba(0,0,0,.8) 80%,rgba(0,0,0,.67) 130%;
+  --surface-panel:linear-gradient(150deg,rgba(206,219,231,.045),transparent 45%),var(--bg-panel);
+  --text-section:#c1cdd5;
+  --surface-stat:linear-gradient(120deg,rgba(196,215,229,.055),transparent 65%),var(--bg-panel);
+  --surface-workspace:var(--workspace-reflection);
+  --surface-selected:linear-gradient(100deg,rgba(156,198,213,.11),rgba(156,198,213,.025));
+  --panel-border:rgba(123,165,190,.16);--header-border:rgba(111,170,197,.16);
+  --bg-input:#030608;--border-input:#2b3a44;
+  --shadow-selected:inset 0 0 0 1px rgba(126,197,221,.15),inset 0 1px 0 rgba(175,220,238,.05);
+  --border-choice:rgba(156,198,213,.45);--shadow-choice:inset 0 0 0 1px var(--border-choice);
+  --surface-button:linear-gradient(180deg,rgba(180,220,239,.035),transparent),#0b1116;
+  --surface-primary:linear-gradient(160deg,rgba(206,225,239,.10),transparent),#344c59;
+  --shadow-control:inset 0 1px 0 rgba(180,220,239,.04);
+  --surface-brand:radial-gradient(ellipse at center,rgba(85,184,225,.07),transparent 70%);
+  --shadow-brand:0 0 20px rgba(78,161,197,.035);
+  --workspace-reflection:linear-gradient(125deg,transparent 30%,rgba(87,139,167,.028) 49%,transparent 62%),radial-gradient(ellipse at 95% 12%,rgba(52,112,142,.045),transparent 55%);
+  --fs-xl:calc(23px * var(--ui-scale));
+  --heading-height: calc(32px * var(--ui-scale));
+  --heading-metal-top: #e0ecf3; --heading-metal-mid: #94bfd3; --heading-metal-low: #849eae;
+  --art-metal-top: #263943; --art-metal-mid: #091116; --art-metal-edge: #527383;
+  --select-chevron: linear-gradient(45deg,transparent 50%,var(--text-dim) 50%),linear-gradient(135deg,var(--text-dim) 50%,transparent 50%);
+  --art-glass: #081a23; --art-line: #355361; --art-light: #82cfe9;
+}
+
+/* The Brain's Matrix canvas is an intentionally dark surface in every theme.
+   Its UI text, focus and signal colours must remain legible on that surface. */
+.brain-matrix {
+  --graph-bg: #020605; --graph-signal: #70f5ac; --graph-text: #d5ebde;
+  --graph-muted: #91b29e; --graph-panel: #09150f; --graph-border: #294331;
+  --graph-soft: rgba(112,245,172,.08); --graph-scrim: rgba(0,0,0,.48);
+}
+
+/* Sidebar-only palettes. Semantic attention and provider colours are untouched. */
+:root {
+ --sidebar-tone-ice:#bbddea; --sidebar-tone-cyan:#27dbea; --sidebar-tone-gold:#f3bd57;
+ --sidebar-tone-violet:#aa8afa; --sidebar-tone-green:#8cdeb1;
+ --sidebar-theme-black:#020608; --sidebar-theme-panel:#0a141a; --sidebar-theme-white:#edf6fa;
+ --sidebar-meter:#27dbea;
+}
+[data-sidebar-theme] {
+ --sidebar-tint:var(--sidebar-tone-ice); --sidebar-secondary:var(--sidebar-tone-cyan); --sidebar-art-opacity:.85; --sidebar-glow-size:9px;
+ --sidebar-shell:linear-gradient(110deg,var(--sidebar-theme-panel),var(--sidebar-theme-black) 30%,var(--sidebar-theme-black) 78%,var(--sidebar-theme-panel));
+ --sidebar-panel-fill:linear-gradient(145deg,color-mix(in srgb,var(--sidebar-tint) 4%,var(--sidebar-theme-panel)),var(--sidebar-theme-black) 45%,color-mix(in srgb,var(--sidebar-tint) 3%,var(--sidebar-theme-black)));
+ --sidebar-theme-rim:color-mix(in srgb,var(--sidebar-tint) 26%,transparent);
+ --sidebar-theme-line:color-mix(in srgb,var(--sidebar-tint) 52%,transparent);
+ --sidebar-theme-soft:color-mix(in srgb,var(--sidebar-tint) 12%,transparent);
+ --sidebar-theme-aura:color-mix(in srgb,var(--sidebar-tint) 22%,transparent);
+ --sidebar-theme-fill:linear-gradient(180deg,color-mix(in srgb,var(--sidebar-tint) 22%,var(--sidebar-theme-black)),var(--sidebar-theme-black) 48%,color-mix(in srgb,var(--sidebar-tint) 16%,var(--sidebar-theme-black)));
+ --shadow-sidebar-theme:inset 0 0 0 1px var(--sidebar-theme-rim),inset 0 1px 0 var(--sidebar-theme-line);
+ --shadow-sidebar-choice:inset 0 0 0 1px var(--sidebar-tint),inset 0 0 9px var(--sidebar-theme-aura),inset -4px 0 7px var(--sidebar-theme-line),0 0 var(--sidebar-glow-size) var(--sidebar-theme-aura);
+ --shadow-sidebar-card:inset 0 1px 0 var(--sidebar-theme-rim),inset 0 -1px 0 var(--sidebar-theme-soft);
+ --sidebar-label-scrim:linear-gradient(90deg,transparent,color-mix(in srgb,var(--sidebar-theme-black) 75%,transparent) 25%,transparent);
+ --sidebar-icon-light:var(--sidebar-tint);
+ --sidebar-living-selection:linear-gradient(100deg,var(--accent-soft),var(--bg));
+ --shadow-sidebar-living:inset 0 1px var(--border),inset 0 -1px var(--border-soft);
+}
+[data-sidebar-theme="orion"],[data-sidebar-theme="motion"],[data-sidebar-theme="spine"],[data-sidebar-theme="wall"] {--sidebar-tint:var(--sidebar-tone-cyan)}
+[data-sidebar-theme="aurora"] {--sidebar-tint:var(--sidebar-tone-violet);--sidebar-theme-black:#060611;--sidebar-theme-panel:#101022}
+[data-sidebar-accent="ice"] {--sidebar-tint:var(--sidebar-tone-ice)}
+[data-sidebar-accent="cyan"] {--sidebar-tint:var(--sidebar-tone-cyan)}
+[data-sidebar-accent="gold"] {--sidebar-tint:var(--sidebar-tone-gold)}
+[data-sidebar-accent="violet"] {--sidebar-tint:var(--sidebar-tone-violet)}
+[data-sidebar-accent="green"] {--sidebar-tint:var(--sidebar-tone-green)}
+[data-sidebar-glow="subtle"] {--sidebar-art-opacity:.34;--sidebar-glow-size:2px}
+[data-sidebar-glow="vivid"] {--sidebar-art-opacity:.92;--sidebar-glow-size:12px}
+[data-sidebar-theme][data-sidebar-material],[data-sidebar-theme]:where(:not([data-sidebar-material]))[data-sidebar-accent]:not([data-sidebar-accent="theme"]) {
+ --accent:var(--sidebar-tint); --accent-soft:var(--sidebar-theme-soft);
+ --sidebar-icon-active:var(--sidebar-tint); --sidebar-icon-border:var(--sidebar-theme-rim);
+ --sidebar-border:var(--sidebar-theme-rim); --surface-sidebar-selected:var(--sidebar-theme-fill);
+ --shadow-sidebar-marker:0 0 var(--sidebar-glow-size) var(--sidebar-tint);
+}
+
+/* Shared surfaces for the Overview and Settings control pages. */
+:root {
+ --control-title:calc(34px * var(--ui-scale));
+ --control-accent:#32d7df;
+ --control-border:#18383e;
+ --control-surface:linear-gradient(120deg,#0b181d,#030809 65%);
+ --control-selection:linear-gradient(180deg,#0a393e,#031316 65%,#07262b);
+ --shadow-control:inset 0 1px 0 rgba(141,232,238,.045),0 8px 24px rgba(0,0,0,.12);
+}
+.control-center {--accent:var(--control-accent);--panel-border:var(--control-border);--surface-panel:var(--control-surface);--shadow-panel:var(--shadow-control)}
+[data-sidebar-accent="ice"]{--sidebar-art-filter:grayscale(1) sepia(.25) hue-rotate(155deg)}
+[data-sidebar-accent="cyan"]{--sidebar-art-filter:grayscale(1) sepia(1) saturate(3) hue-rotate(130deg)}
+[data-sidebar-accent="gold"]{--sidebar-art-filter:grayscale(1) sepia(1) saturate(3)}
+[data-sidebar-accent="violet"]{--sidebar-art-filter:grayscale(1) sepia(1) saturate(3) hue-rotate(205deg)}
+[data-sidebar-accent="green"]{--sidebar-art-filter:grayscale(1) sepia(1) saturate(3) hue-rotate(75deg)}

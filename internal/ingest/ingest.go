@@ -1,0 +1,461 @@
+// Package ingest reads the adapters' files into the store, incrementally.
+//
+// Each file is remembered by inode, size and the offset read up to. A file
+// that grew is read from that offset; one that shrank or was replaced has its
+// rows dropped and is read again from the start. Reading stops at the last
+// newline, so a line the agent is still writing waits for the next scan.
+package ingest
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/Andr0id88/hivemind/internal/agent"
+	"github.com/Andr0id88/hivemind/internal/store"
+)
+
+// maxLine bounds one JSONL line. Transcripts embed whole tool results, so
+// lines of several megabytes are ordinary; a longer one is skipped.
+const maxLine = 64 << 20
+
+// Scanner runs the adapters against the store.
+type Scanner struct {
+	store    *store.Store
+	adapters []agent.Adapter
+	maxLine  int
+	batch    int           // bytes of lines parsed together in a large file
+	slots    chan struct{} // batches being parsed, across every file at once
+	mu       sync.Mutex    // one scan at a time
+
+	progress sync.Mutex
+	started  time.Time
+	done     atomic.Int64
+	total    int
+}
+
+// Progress is how far the running scan is: files examined of those listed.
+// A scan that reads little ends before anyone looks; a first scan of a
+// large history is what this is for.
+type Progress struct {
+	Running bool      `json:"running"`
+	Started time.Time `json:"started"`
+	Done    int       `json:"done"`
+	Total   int       `json:"total"`
+}
+
+func (s *Scanner) Progress() Progress {
+	s.progress.Lock()
+	defer s.progress.Unlock()
+	return Progress{Running: !s.started.IsZero(), Started: s.started, Done: int(s.done.Load()), Total: s.total}
+}
+
+// batchBytes is how much of a large file one worker parses at a time.
+const batchBytes = 4 << 20
+
+func New(st *store.Store, adapters ...agent.Adapter) *Scanner {
+	return &Scanner{store: st, adapters: adapters, maxLine: maxLine, batch: batchBytes,
+		slots: make(chan struct{}, runtime.GOMAXPROCS(0))}
+}
+
+// Adapters returns the adapters in the order they were given.
+func (s *Scanner) Adapters() []agent.Adapter { return s.adapters }
+
+// AgentReport is one agent's part of a scan.
+type AgentReport struct {
+	ID      string
+	Files   int // files examined
+	Read    int // files that had anything new
+	Skipped int // malformed lines
+	Err     string
+}
+
+// Report is one scan. Removed counts files gone since the last scan whose
+// rows were dropped: a deleted transcript changes what the Overview shows
+// though nothing was read.
+type Report struct {
+	Agents  []AgentReport
+	Removed int
+}
+
+// Scan reads whatever is new. One agent's failure does not stop the others.
+func (s *Scanner) Scan(ctx context.Context) Report {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var r Report
+	listed := map[string]bool{}
+	// Every adapter's files are listed first, so progress has its total.
+	type listing struct {
+		srcs []agent.Source
+		err  error
+	}
+	lists := make([]listing, len(s.adapters))
+	total := 0
+	for i, a := range s.adapters {
+		srcs, err := a.Sources()
+		lists[i] = listing{srcs, err}
+		total += len(srcs)
+		for _, src := range srcs {
+			listed[src.Path] = true
+		}
+	}
+	s.progress.Lock()
+	s.started, s.total = time.Now(), total
+	s.done.Store(0)
+	s.progress.Unlock()
+	defer func() {
+		s.progress.Lock()
+		s.started = time.Time{}
+		s.progress.Unlock()
+	}()
+	for i, a := range s.adapters {
+		ar := AgentReport{ID: a.ID()}
+		srcs, err := lists[i].srcs, lists[i].err
+		if err != nil {
+			ar.Err = err.Error()
+		}
+		// Files are read and parsed in parallel: parsing is the cost, and
+		// each file has its own parser. The store has one connection, so
+		// its calls still run one at a time. Results keep the list order,
+		// so the report reads as a serial scan's would.
+		type result struct {
+			done    bool
+			read    bool
+			skipped int
+			err     error
+		}
+		results := make([]result, len(srcs))
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		for range min(runtime.GOMAXPROCS(0), max(len(srcs), 1)) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					read, skipped, err := s.fileAgent(srcs[i], a.ID())
+					results[i] = result{true, read, skipped, err}
+					s.done.Add(1)
+				}
+			}()
+		}
+	feed:
+		for i := range srcs {
+			if ctx.Err() != nil { // a select may still pick the send
+				break
+			}
+			select {
+			case jobs <- i:
+			case <-ctx.Done():
+				break feed
+			}
+		}
+		close(jobs)
+		wg.Wait()
+		for i, res := range results {
+			if !res.done {
+				continue
+			}
+			ar.Files++
+			if res.err != nil && ar.Err == "" {
+				ar.Err = srcs[i].Path + ": " + res.err.Error()
+			}
+			if res.read {
+				ar.Read++
+			}
+			ar.Skipped += res.skipped
+		}
+		r.Agents = append(r.Agents, ar)
+	}
+	// Files no adapter lists any more and that are gone: a deleted
+	// transcript, which the adapters' directory walks simply stop finding.
+	if known, err := s.store.Files(); err == nil {
+		for _, path := range known {
+			if listed[path] {
+				continue
+			}
+			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) && s.store.ResetFile(path) == nil {
+				r.Removed++
+			}
+		}
+	}
+	return r
+}
+
+func (s *Scanner) file(src agent.Source) (bool, int, error) { return s.fileAgent(src, "") }
+func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skipped int, err error) {
+	if src.Read != nil {
+		return s.whole(src, agentID)
+	}
+	f, err := os.Open(src.Path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			// Listed but gone: forget it, and count it as a change if it
+			// was known.
+			_, known, _ := s.store.File(src.Path)
+			if err := s.store.ResetFile(src.Path); err != nil {
+				return false, 0, err
+			}
+			return known, 0, nil
+		}
+		return false, 0, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return false, 0, err
+	}
+	var inode uint64
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		inode = st.Ino
+	}
+	prev, known, err := s.store.File(src.Path)
+	if err != nil {
+		return false, 0, err
+	}
+	size := info.Size()
+	reindex := known && prev.ParserRevision != agent.ParserRevision
+	if known && !reindex && prev.Inode == inode && prev.Size == size && prev.Modified == info.ModTime().UnixNano() {
+		return false, 0, nil
+	}
+	offset := int64(0)
+	replace := known && (reindex || prev.Inode != inode || size < prev.Offset || src.Stateful || (size == prev.Size && prev.Modified != info.ModTime().UnixNano()))
+	if known && !replace {
+		offset = prev.Offset
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return false, 0, err
+	}
+
+	events, pos, skipped, diagnostics, parseErr := s.parseFormat(f, offset, src.Stateful, src.NewParser)
+	if parseErr != nil {
+		return false, skipped, parseErr
+	}
+	diagnostics.Agent = agentID
+	if known && !replace {
+		diagnostics.Add(prev.Diagnostics)
+	}
+	diagnostics.HadActivity = prev.Diagnostics.HadActivity || prev.Diagnostics.Parsed > 0 || diagnostics.Parsed > 0
+	diagnostics.MissingAccounting = diagnostics.SupplementaryRecords > 0 && diagnostics.UsageRecords == 0
+	diagnostics.ZeroAfterPrior = diagnostics.HadActivity && diagnostics.Parsed == 0 && diagnostics.Lines > 0
+
+	if err := s.store.Apply(src.Path, store.FileState{Inode: inode, Size: size, Offset: pos, Modified: info.ModTime().UnixNano(), ParserRevision: agent.ParserRevision, Diagnostics: diagnostics, Replace: replace}, events); err != nil {
+		return false, skipped, err
+	}
+	return true, skipped, nil
+}
+
+// whole reads a source that is not lines, all at once. Its file and the
+// files it names in Also together decide whether it changed: the summed
+// size and the latest modification, so a database whose write-ahead log
+// grew is read again though the database file itself did not change. A
+// source none of whose files exist is forgotten.
+func (s *Scanner) whole(src agent.Source, agentID string) (read bool, skipped int, err error) {
+	var inode uint64
+	var size, modified int64
+	exists := false
+	for i, p := range append([]string{src.Path}, src.Also...) {
+		info, err := os.Stat(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return false, 0, err
+		}
+		exists = true
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && i == 0 {
+			inode = st.Ino
+		}
+		size += info.Size()
+		modified = max(modified, info.ModTime().UnixNano())
+	}
+	prev, known, err := s.store.File(src.Path)
+	if err != nil {
+		return false, 0, err
+	}
+	if !exists {
+		if err := s.store.ResetFile(src.Path); err != nil {
+			return false, 0, err
+		}
+		return known, 0, nil
+	}
+	if known && prev.ParserRevision == agent.ParserRevision && prev.Inode == inode && prev.Size == size && prev.Modified == modified {
+		return false, 0, nil
+	}
+	events, diagnostics, readErr := src.Read()
+	if errors.Is(readErr, agent.ErrRetry) {
+		// Nothing is applied, so the stored state still differs from the
+		// files and the next scan reads again.
+		return false, 0, nil
+	}
+	diagnostics.Agent = agentID
+	diagnostics.HadActivity = prev.Diagnostics.HadActivity || prev.Diagnostics.Parsed > 0 || diagnostics.Parsed > 0
+	diagnostics.MissingAccounting = diagnostics.SupplementaryRecords > 0 && diagnostics.UsageRecords == 0
+	diagnostics.ZeroAfterPrior = diagnostics.HadActivity && diagnostics.Parsed == 0 && diagnostics.Lines > 0
+	skipped = int(diagnostics.Malformed)
+	if readErr != nil {
+		// Read again next scan, so the error is reported while it lasts
+		// and a read that raced the agent's own write is retried.
+		modified = 0
+	}
+	if err := s.store.Apply(src.Path, store.FileState{Inode: inode, Size: size, Offset: size, Modified: modified, ParserRevision: agent.ParserRevision, Diagnostics: diagnostics, Replace: known}, events); err != nil {
+		return false, skipped, err
+	}
+	return true, skipped, readErr
+}
+
+// parse reads lines from offset to the last newline and parses them: the
+// events in line order, the offset after the last complete line, and the
+// lines skipped. A stateful parser reads every line in turn. Any other
+// parser may start at any line, so a large file is cut into batches that
+// workers parse at once, each with its own parser, and the events are put
+// back in line order: which line's row a key keeps is the same as when
+// read in turn.
+func (s *Scanner) parse(r io.Reader, offset int64, stateful bool, newParser func() agent.Parser) ([]agent.Event, int64, int) {
+	events, pos, skipped, _, _ := s.parseFormat(r, offset, stateful, newParser)
+	return events, pos, skipped
+}
+func (s *Scanner) parseFormat(r io.Reader, offset int64, stateful bool, newParser func() agent.Parser) ([]agent.Event, int64, int, agent.FormatStats, error) {
+	br := bufio.NewReaderSize(r, min(1<<20, s.maxLine))
+	pos, skipped := offset, 0
+	diagnostics := agent.FormatStats{}
+	var readErr error
+	type batch struct {
+		lines       [][]byte
+		events      []agent.Event
+		skipped     int
+		diagnostics agent.FormatStats
+	}
+	run := func(b *batch, p agent.Parser) {
+		for _, l := range b.lines {
+			evs, err := p.Line(l)
+			d := agent.InspectFormat(p, l, evs, err)
+			b.diagnostics.Add(d)
+			if d.Malformed > 0 {
+				b.skipped++
+			}
+			if err != nil {
+				continue
+			}
+
+			b.events = append(b.events, evs...)
+		}
+		b.lines = nil
+	}
+	var (
+		stream  = newParser() // a stateful file, read line by line
+		batches []*batch
+		cur     = &batch{}
+		size    int
+		wg      sync.WaitGroup
+	)
+	// The parsing limit is the scanner's, not the file's: however many files
+	// are read at once, one batch per core is parsed at a time. Each file
+	// also holds the batch it is filling and its events until they are
+	// written, so memory is a few batches per core, not one.
+	flush := func() {
+		b := cur
+		batches = append(batches, b)
+		cur, size = &batch{}, 0
+		s.slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-s.slots; wg.Done() }()
+			run(b, newParser())
+		}()
+	}
+	for {
+		line, n, oversized, err := readLine(br, s.maxLine)
+		if err != nil {
+			// io.EOF with a partial line: leave it for the next scan.
+			if !errors.Is(err, io.EOF) {
+				readErr = err
+			}
+			break
+		}
+		pos += n
+		if oversized {
+			diagnostics.Lines++
+			diagnostics.Oversized++
+			skipped++
+			continue
+		}
+		body := bytes.TrimSpace(line)
+		if len(body) == 0 {
+			continue
+		}
+		if stateful {
+			evs, err := stream.Line(body)
+			d := agent.InspectFormat(stream, body, evs, err)
+			cur.diagnostics.Add(d)
+			if d.Malformed > 0 {
+				skipped++
+			}
+			if err != nil {
+				continue
+			}
+
+			cur.events = append(cur.events, evs...)
+			continue
+		}
+		// The reader reuses its buffer: a line kept for later is copied.
+		cur.lines = append(cur.lines, bytes.Clone(body))
+		if size += len(body); size >= s.batch {
+			flush()
+		}
+	}
+	switch {
+	case stateful:
+		batches = append(batches, cur)
+	case len(batches) == 0: // a small file: parsed here, in turn
+		run(cur, stream)
+		batches = append(batches, cur)
+	case len(cur.lines) > 0:
+		flush()
+	}
+	wg.Wait()
+	var events []agent.Event
+	for _, b := range batches {
+		events = append(events, b.events...)
+		skipped += b.skipped
+		diagnostics.Add(b.diagnostics)
+	}
+	return events, pos, skipped, diagnostics, readErr
+}
+
+// readLine returns the next complete line and its length in bytes. A line
+// longer than limit is consumed and reported as oversized rather than
+// returned, so the offset still moves past it. An error means no complete
+// line was left.
+func readLine(br *bufio.Reader, limit int) (line []byte, n int64, oversized bool, err error) {
+	chunk, err := br.ReadSlice('\n')
+	if err == nil {
+		return chunk, int64(len(chunk)), false, nil
+	}
+	if !errors.Is(err, bufio.ErrBufferFull) {
+		return nil, 0, false, err
+	}
+	buf := append([]byte(nil), chunk...)
+	n = int64(len(chunk))
+	for errors.Is(err, bufio.ErrBufferFull) {
+		chunk, err = br.ReadSlice('\n')
+		n += int64(len(chunk))
+		if !oversized {
+			buf = append(buf, chunk...)
+			if len(buf) > limit {
+				oversized, buf = true, nil
+			}
+		}
+	}
+	if err != nil {
+		return nil, 0, false, err
+	}
+	return buf, n, oversized, nil
+}

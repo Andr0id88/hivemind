@@ -1,0 +1,180 @@
+// The live hive's life, without a canvas: a node for each running session,
+// rising in and sinking away; light along its cables while it works, a
+// heartbeat in the hive's own blue, bursts, flashes. render.ts draws it.
+import type { Pulse } from "../activity.ts";
+import { SLOTS, lengthOf, tubes } from "./layout.ts";
+import { busy } from "./screen.ts";
+
+export type Level = "off" | "calm" | "normal" | "lively";
+
+/** Per level: frames a second, light brightness, halo size and strength,
+ *  screen flicker, seconds between heartbeats and between a working
+ *  session's pulses, seconds between logo shines and how strong one is, and
+ *  pulse speed. Off still has a brightness: it draws one still frame. */
+export interface LevelParams { fps: number; glow: number; halo: number; flicker: number; beat: number; flow: number; shine: [number, number]; shineA: number; speed: number }
+export const LEVELS: Record<Level, LevelParams> = {
+  off: { fps: 0, glow: 0.5, halo: 0.35, flicker: 0, beat: Infinity, flow: Infinity, shine: [Infinity, Infinity], shineA: 0, speed: 0 },
+  calm: { fps: 12, glow: 0.5, halo: 0.35, flicker: 0, beat: 9, flow: 3.4, shine: [22, 30], shineA: 0.35, speed: 0.8 },
+  normal: { fps: 20, glow: 0.8, halo: 0.7, flicker: 0.5, beat: 4, flow: 1.6, shine: [10, 14], shineA: 0.7, speed: 1 },
+  lively: { fps: 30, glow: 1, halo: 1, flicker: 1, beat: 2, flow: 0.7, shine: [6, 9], shineA: 1, speed: 1.15 },
+};
+
+export interface Session { session: string; agent: string; project: string; state: string }
+/** spawn: 0 under the floor to 1 standing; flash: 1 just flashed, fading. */
+export interface HiveNode extends Session { slot: number; spawn: number; leaving: boolean; flash: number; flashAgent: string }
+/** Light on its way along a tube, d of len picture pixels; agent "" is the hive's own blue. */
+export interface Light { slot: number; tube: number; d: number; len: number; speed: number; agent: string; strength: number }
+
+/** Lights at once, at most: a burst of activity stays light. */
+export const MAX_LIGHTS = 48;
+
+export class Hive {
+  level: Level = "calm";
+  heartbeat = true;
+  nodes: HiveNode[] = [];
+  lights: Light[] = [];
+  /** Sessions beyond the twelve slots: the hub shows +N. */
+  overflow = 0;
+  /** Lights sent, for the tests. */
+  sent = 0;
+  /** The logo's shine: 0..1 while one sweeps, -1 between. */
+  shine = -1;
+  private rng: () => number;
+  private beatIn: number;
+  private shineIn = 2;
+  private due = new Map<string, number>();
+  /** Slots of sessions that left, kept for them a minute: one that drops out
+   *  of an inbox read and comes back stands where it stood. */
+  private away = new Map<string, { slot: number; for: number }>();
+
+  constructor(rng: () => number = Math.random) {
+    this.rng = rng;
+    this.beatIn = 1 + rng() * 2;
+  }
+
+  /** Off, or Reduce motion: nodes come and go at once, nothing moves. */
+  get still(): boolean { return this.level === "off"; }
+
+  /** Whether anything moves, so a frame of light is worth drawing: light in
+   *  flight, the logo's shine, a node rising, sinking, flashing or waiting,
+   *  connected worker displays, or the core's enabled heartbeat. */
+  get animating(): boolean {
+    if (this.still) return false;
+    return this.heartbeat || this.lights.length > 0 || this.shine >= 0 || this.nodes.length > 0;
+  }
+
+  /** Takes the running sessions. True when something drawn changed. */
+  sync(sessions: Session[]): boolean {
+    let changed = false;
+    const live = new Map(sessions.map((s) => [s.session, s]));
+    for (const n of this.nodes) {
+      const s = live.get(n.session);
+      if (!s) { if (!n.leaving) { n.leaving = true; changed = true; } continue; }
+      if (n.leaving) { n.leaving = false; changed = true; } // it flapped: it keeps its node
+      if (n.state !== s.state || n.project !== s.project || n.agent !== s.agent) changed = true;
+      n.state = s.state; n.project = s.project; n.agent = s.agent;
+    }
+    if (this.still) changed = this.settle() || changed;
+    const used = new Set(this.nodes.map((n) => n.slot));
+    const previousOverflow = this.overflow;
+    this.overflow = 0;
+    for (const s of sessions) {
+      if (this.nodes.some((n) => n.session === s.session)) continue;
+      const kept = this.away.get(s.session);
+      this.away.delete(s.session);
+      // Its own slot if it still has one; else the lowest free one not kept
+      // for another; else any free one.
+      const reserved = new Set([...this.away.values()].map((a) => a.slot));
+      const free = (skip: Set<number>) => { let i = 0; while (i < SLOTS.length && (used.has(i) || skip.has(i))) i++; return i; };
+      let slot = kept && !used.has(kept.slot) ? kept.slot : free(reserved);
+      if (slot >= SLOTS.length) slot = free(new Set());
+      if (slot >= SLOTS.length) { this.overflow++; continue; }
+      used.add(slot);
+      this.nodes.push({ ...s, slot, spawn: this.still ? 1 : 0, leaving: false, flash: 0, flashAgent: "" });
+      changed = true;
+    }
+    return changed || previousOverflow !== this.overflow;
+  }
+
+  // Still: leaving nodes go, rising ones stand, nothing glows from before.
+  private settle(): boolean {
+    const before = this.nodes.length, rising = this.nodes.some((n) => n.spawn < 1 && !n.leaving);
+    for (const n of this.nodes) if (n.leaving) this.away.set(n.session, { slot: n.slot, for: 0 });
+    this.nodes = this.nodes.filter((n) => !n.leaving);
+    for (const n of this.nodes) { n.spawn = 1; n.flash = 0; }
+    this.lights = [];
+    this.shine = -1;
+    return before !== this.nodes.length || rising;
+  }
+
+  /** Activity: a token jump bursts along one of that agent's cables; a
+   *  finished turn flashes its node. Waits come with the session's state. */
+  apply(p: Pulse) {
+    if (this.still) return;
+    if (p.kind === "spark") {
+      const mine = this.nodes.filter((n) => n.agent === p.agent && !n.leaving && n.spawn >= 1);
+      if (!mine.length) return;
+      const n = mine[Math.floor(this.rng() * mine.length)];
+      this.send(n.slot, p.agent, p.strength, 320 * LEVELS[this.level].speed * (1.4 + p.strength * 0.6));
+    } else if (p.kind === "ring") {
+      const n = this.nodes.find((x) => x.session === p.session);
+      if (n) { n.flash = 1; n.flashAgent = p.agent; }
+    }
+  }
+
+  private send(slot: number, agent: string, strength: number, speed: number) {
+    if (this.lights.length >= MAX_LIGHTS) return;
+    const tube = Math.floor(this.rng() * 4);
+    this.lights.push({ slot, tube, d: 0, len: lengthOf(tubes(slot)[tube]), speed, agent, strength });
+    this.sent++;
+  }
+
+  /** Advances dt seconds. True when the layout moved (draw the scene again). */
+  step(dt: number): boolean {
+    if (this.still) return this.settle();
+    const L = LEVELS[this.level], r = this.rng;
+    let moved = false;
+    for (const n of this.nodes) {
+      if (n.leaving) { n.spawn -= dt / 0.9; moved = true; }
+      else if (n.spawn < 1) { n.spawn = Math.min(1, n.spawn + dt / 1.2); moved = true; }
+    }
+    for (const [k, a] of this.away) { a.for += dt; if (a.for > 60) this.away.delete(k); }
+    if (this.nodes.some((n) => n.leaving && n.spawn <= 0)) {
+      for (const n of this.nodes) if (n.leaving && n.spawn <= 0) this.away.set(n.session, { slot: n.slot, for: 0 });
+      this.nodes = this.nodes.filter((n) => !(n.leaving && n.spawn <= 0));
+      for (const k of [...this.due.keys()]) if (!this.nodes.some((n) => n.session === k)) this.due.delete(k);
+    }
+    // Light only runs in the cables of a standing node.
+    const standing = new Set(this.nodes.filter((n) => !n.leaving).map((n) => n.slot));
+    this.lights = this.lights.filter((l) => standing.has(l.slot));
+    const ready = this.nodes.filter((n) => !n.leaving && n.spawn >= 1);
+    if (this.heartbeat && ready.length) {
+      this.beatIn -= dt;
+      if (this.beatIn <= 0) {
+        this.beatIn = L.beat * (0.6 + r() * 0.8);
+        this.send(ready[Math.floor(r() * ready.length)].slot, "", 0.5, 260 * L.speed);
+      }
+    }
+    for (const n of ready) {
+      if (!busy(n.state)) continue;
+      const left = (this.due.get(n.session) ?? r() * L.flow) - dt;
+      if (left <= 0) this.send(n.slot, n.agent, 0.7, 320 * L.speed);
+      this.due.set(n.session, left <= 0 ? L.flow * (0.7 + r() * 0.6) : left);
+    }
+    for (const l of this.lights) {
+      l.d += l.speed * dt;
+      if (l.d >= l.len) {
+        const n = this.nodes.find((x) => x.slot === l.slot && !x.leaving);
+        if (n && n.flash < 0.7) { n.flash = 0.7; n.flashAgent = l.agent; }
+      }
+    }
+    this.lights = this.lights.filter((l) => l.d < l.len);
+    for (const n of this.nodes) n.flash = Math.max(0, n.flash - dt * 1.6);
+    this.shineIn -= dt;
+    if (this.shineIn <= 0) {
+      this.shine = Math.min(1, -this.shineIn / 1.4);
+      if (this.shineIn < -1.4) { this.shineIn = L.shine[0] + r() * (L.shine[1] - L.shine[0]); this.shine = -1; }
+    }
+    return moved;
+  }
+}

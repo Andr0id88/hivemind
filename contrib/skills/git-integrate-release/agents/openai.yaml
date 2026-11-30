@@ -1,0 +1,4 @@
+interface:
+  display_name: "Integrate work and release"
+  short_description: "Collect parallel Git work, release and clean up safely"
+  default_prompt: "Use $git-integrate-release to account for all parallel work in this repository, verify the integration, and complete the release and cleanup steps I authorize."

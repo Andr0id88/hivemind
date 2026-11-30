@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep Hivemind shared agent instructions in sync
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/hive sync --watch
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

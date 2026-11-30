@@ -1,0 +1,13 @@
+# Project-only conveniences for a trusted Hivemind checkout. Build/test commands
+# execute repository code; they are not universally harmless. No arbitrary
+# shell/interpreter, push, delete, deploy, install, or credential approvals.
+# These are command-prefix rules, not an argument sandbox. Keep this project
+# trusted and review its scripts. More restrictive host rules still apply.
+
+prefix_rule(pattern=["git", "status"], decision="allow", justification="Inspect the working tree", match=["git status --short"], not_match=["git push"])
+prefix_rule(pattern=["git", "ls-files"], decision="allow", justification="List tracked files", match=["git ls-files"], not_match=["git clean"])
+prefix_rule(pattern=["rg", "--files"], decision="allow", justification="List project files", match=["rg --files frontend/src"], not_match=["rg --pre bash"])
+prefix_rule(pattern=["go", ["test", "vet"]], decision="allow", justification="Run checks in this trusted Go project", match=["go test -tags server ./...", "go vet -tags server ./..."], not_match=["go run script.go"])
+prefix_rule(pattern=["make", ["test", "desktop", "server", "hive"]], decision="allow", justification="Run Hivemind tests or local builds", match=["make test", "make desktop", "make server", "make hive"], not_match=["make install", "make clean"])
+prefix_rule(pattern=["npm", "run", ["check", "build", "dev"]], decision="allow", justification="Check, build, or preview this trusted frontend", match=["npm run check", "npm run build", "npm run dev"], not_match=["npm install", "npm exec anything"])
+prefix_rule(pattern=["codex", "execpolicy", "check"], decision="allow", justification="Inspect approval policy without executing the checked command", match=["codex execpolicy check --rules policy.rules git status"], not_match=["codex exec command"])
