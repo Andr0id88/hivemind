@@ -19,8 +19,9 @@ export interface Def {
   placeholder?: string;
 }
 export type Source = "default" | "ui" | "toml";
-export interface Val { value: unknown; source: Source }
-interface State { values: Record<string, Val>; problems: string[]; path: string }
+export interface Val { value: unknown; source: Source; invalid?: boolean }
+interface State { values: Record<string, Val>; problems: string[]; path: string; configError?: string }
+interface WriteResult { ok: boolean; before?: Val; after?: Val }
 
 const S = service("SettingsService");
 const CACHE = "hivemind.settings";
@@ -68,8 +69,16 @@ class Settings {
 
   /** A run can send code upstream. Never select its provider from the display cache. */
   async bugHuntModel(): Promise<string> {
+    const key = "bug_hunt.model";
+    while (this.pending.has(key)) {
+      await this.pending.get(key);
+      if (!this.pending.has(key) && this.errors[key]) throw new Error(this.errors[key]);
+    }
     const state = await S<State>("All");
-    const value = state.values["bug_hunt.model"]?.value;
+    if (state.configError) throw new Error(state.configError);
+    const model = state.values[key];
+    if (model?.invalid) throw new Error("Choose a valid Bug hunt model in Settings.");
+    const value = model?.value;
     if (typeof value !== "string") throw new Error("Model preference is missing.");
     const problem = state.problems?.find(p => p.startsWith("bug_hunt.model:"));
     if (problem) throw new Error(problem);
@@ -86,7 +95,11 @@ class Settings {
       const st = await S<State>("All");
       if (request < this.applied) return;
       this.applied = request;
-      this.values = st.values;
+      const visible = { ...st.values };
+      for (const key of this.pending.keys()) {
+        if (this.values[key]) visible[key] = this.values[key];
+      }
+      this.values = visible;
       this.loadError = "";
       this.problems = st.problems ?? [];
       this.path = st.path;
@@ -118,38 +131,60 @@ class Settings {
   /** The last change made in Settings that undo can take back; only saved changes are recorded. */
   lastChange = $state<{ key: string; kind: "set" | "reset"; before: Val | undefined; extra?: [string, Val][]; at: number } | null>(null);
 
-  /** Saves a value; it shows at once and is taken back if the save fails. */
-  async set(key: string, value: unknown, opts: { record?: boolean } = {}) {
-    const before = this.values[key];
-    this.values = { ...this.values, [key]: { value, source: "ui" } };
-    for (const f of this.listeners) f();
-    try {
-      await S("Set", key, value);
-      delete this.errors[key];
-      if (opts.record) this.lastChange = { key, kind: "set", before, at: Date.now() };
-    } catch (e) {
-      this.errors[key] = errText(e);
-      if (before) this.values = { ...this.values, [key]: before };
-      else delete this.values[key];
+  // Serialize changes to each key. The next save and Undo need the last
+  // confirmed value, which may differ from the choice already on screen.
+  private pending = new Map<string, Promise<WriteResult>>();
+  private write(key: string, next: Val | undefined, record = false): Promise<WriteResult> {
+    const initial = this.values[key];
+    const previous = this.pending.get(key);
+    const task: Promise<WriteResult> = Promise.resolve(previous).then(async last => {
+      const before = last ? last.after : initial;
+      let ok = false;
+      try {
+        if (next) await S("Set", key, next.value);
+        else await S("Reset", key);
+        ok = true;
+        delete this.errors[key];
+        if (record) this.lastChange = { key, kind: next ? "set" : "reset", before, at: Date.now() };
+      } catch (e) { this.errors[key] = errText(e); }
+      const after = ok ? next : before;
+      if (this.pending.get(key) === task) {
+        this.pending.delete(key);
+        // Invalidate reads started before the write finished, including
+        // the event sent by the service just before it returns.
+        this.applied = ++this.requested;
+        if (!ok) {
+          if (before) this.values = { ...this.values, [key]: before };
+          else delete this.values[key];
+          for (const f of this.listeners) f();
+        }
+        await this.load();
+      }
+      return { ok, before, after };
+    });
+    this.pending.set(key, task);
+    if (next) {
+      this.values = { ...this.values, [key]: next };
       for (const f of this.listeners) f();
     }
+    return task;
+  }
+
+  async set(key: string, value: unknown, opts: { record?: boolean } = {}) {
+    await this.write(key, { value, source: "ui" }, opts.record);
   }
 
   async reset(key: string, opts: { record?: boolean } = {}): Promise<boolean> {
-    const before = this.values[key];
-    let ok = true;
-    try { await S("Reset", key); delete this.errors[key]; } catch (e) { this.errors[key] = errText(e); ok = false; }
-    if (ok && opts.record) this.lastChange = { key, kind: "reset", before, at: Date.now() };
-    await this.load();
-    return ok;
+    return (await this.write(key, undefined, opts.record)).ok;
   }
 
   /** Views combines two independently pinned values. Undo only successful resets. */
   async resetRow(def: Def) {
     const saved: [string, Val][] = [];
     for (const key of rowKeys(def)) {
-      const before = this.values[key];
-      if (before?.source === "ui" && await this.reset(key)) saved.push([key, before]);
+      if (this.source(key) !== "ui") continue;
+      const { ok, before } = await this.write(key, undefined);
+      if (ok && before?.source === "ui") saved.push([key, before]);
     }
     if (saved.length) {
       const [[key, before], ...extra] = saved;

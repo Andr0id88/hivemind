@@ -1,33 +1,21 @@
 package workspace
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Andr0id88/hivemind/internal/tmuxtest"
 )
 
 // testWS is a workspace on a throwaway socket with no config, so the test
 // neither touches the user's tmux server nor depends on their ~/.tmux.conf.
 func testWS(t *testing.T) *Workspace {
 	t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
-	}
-	w := &Workspace{Socket: fmt.Sprintf("hivemind-test-%d-%d", os.Getpid(), time.Now().UnixNano()), Config: "/dev/null", Session: "hivemind"}
-	t.Cleanup(func() {
-		exec.Command("tmux", "-L", w.Socket, "kill-server").Run()
-		// kill-server leaves the socket file behind.
-		dir := os.Getenv("TMUX_TMPDIR")
-		if dir == "" {
-			dir = "/tmp"
-		}
-		os.Remove(filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()), w.Socket))
-	})
-	return w
+	return &Workspace{Socket: tmuxtest.Socket(t), Config: "/dev/null", Session: "hivemind"}
 }
 
 func TestAttachArgvUsesOwnSocket(t *testing.T) {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/Andr0id88/hivemind/internal/launch"
 	"github.com/Andr0id88/hivemind/internal/pairs"
+	"github.com/Andr0id88/hivemind/internal/tmuxtest"
 	"github.com/Andr0id88/hivemind/internal/workspace"
 )
 
@@ -86,12 +86,8 @@ func request(dir string) Request {
 
 func fixture(t *testing.T) Launcher {
 	t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux unavailable")
-	}
 	data := t.TempDir()
-	ws := &workspace.Workspace{Socket: fmt.Sprintf("hive-team-test-%d-%d", os.Getpid(), time.Now().UnixNano()), Config: "/dev/null", Session: "hivemind"}
-	t.Cleanup(func() { _ = exec.Command("tmux", "-L", ws.Socket, "kill-server").Run() })
+	ws := &workspace.Workspace{Socket: tmuxtest.Socket(t), Config: "/dev/null", Session: "hivemind"}
 	// A test shell accepts binary checks, but never starts a real paid agent.
 	// It records the command that would run, then keeps its pane alive.
 	fake := filepath.Join(data, "sh")

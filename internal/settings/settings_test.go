@@ -487,6 +487,66 @@ func TestSidebarAppearancePersistsIndependently(t *testing.T) {
 	}
 }
 
+func TestBugHuntModelReadFailures(t *testing.T) {
+	const key = "bug_hunt.model"
+	// Exercise the wire format. An explicit automatic choice and an unreadable
+	// preference both have the value "", but only one authorizes a default.
+	check := func(t *testing.T, s *Store, badConfig, badPreference bool) {
+		t.Helper()
+		b, err := json.Marshal(s.State())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st struct {
+			ConfigError string
+			Values      map[string]struct{ Invalid bool }
+		}
+		if err := json.Unmarshal(b, &st); err != nil {
+			t.Fatal(err)
+		}
+		if (st.ConfigError != "") != badConfig || st.Values[key].Invalid != badPreference {
+			t.Errorf("config error %q, invalid preference %v, want %v, %v", st.ConfigError, st.Values[key].Invalid, badConfig, badPreference)
+		}
+	}
+	s, p, config := store(t, "[bug_hunt\nmodel = \"local/first\"")
+	check(t, s, true, false)
+	check(t, New(p, filepath.Dir(config)), true, false)
+	if err := os.WriteFile(config, []byte("[ui]\nscale = \"invalid\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(t, s, false, false)
+	for _, raw := range []string{"{", "\"bad model\"", "null"} {
+		if err := p.Set(prefix+key, raw); err != nil {
+			t.Fatal(err)
+		}
+		check(t, s, false, true)
+	}
+	_, _, pin := store(t, "[bug_hunt]\nmodel = \"local/first\"")
+	check(t, New(p, pin), false, false)
+	if err := s.Set(key, ""); err != nil {
+		t.Fatal(err)
+	}
+	check(t, s, false, false)
+	// Corrupt prefs.json is also different from first launch, even if the
+	// app saves its current view before the user opens Bug hunt.
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	broken := prefs.Open(path)
+	s = New(broken, config)
+	check(t, s, false, true)
+	if err := broken.Set("set.startup.last", "\"sessions\""); err != nil {
+		t.Fatal(err)
+	}
+	check(t, s, false, true)
+	check(t, New(broken, pin), false, false)
+	if err := s.Set(key, "local/second"); err != nil {
+		t.Fatal(err)
+	}
+	check(t, s, false, false)
+}
+
 func TestBugHuntModelPreference(t *testing.T) {
 	s, _, _ := store(t, "")
 	const key = "bug_hunt.model"

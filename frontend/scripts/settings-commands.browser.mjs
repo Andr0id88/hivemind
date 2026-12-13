@@ -23,6 +23,14 @@ let models = ['local/first','local/second'];
 let delayRead = false, captured, release;
 const reading = new Promise(resolve => { captured = resolve; });
 const resume = new Promise(resolve => { release = resolve; });
+let heldSave, rejectModel;
+function pauseModelSave() {
+  let acknowledge, release;
+  const started = new Promise(resolve => { acknowledge = resolve; });
+  const allowed = new Promise(resolve => { release = resolve; });
+  heldSave = async () => { acknowledge(); await allowed; };
+  return { started, release };
+}
 page.on('pageerror', e => errors.push(e.message));
 await page.route('**/wails/custom.js', r => r.fulfill({ contentType: 'text/javascript', body: '' }));
 await page.route('**/wails/runtime', async r => {
@@ -38,6 +46,12 @@ await page.route('**/wails/runtime', async r => {
     case 'SettingsService.Schema': result = schema;break;
     case 'SettingsService.Set': case 'SettingsService.Reset':
       writes.push([method,...args]);
+      if (args[0] === 'bug_hunt.model') {
+        const pause = heldSave;
+        heldSave = undefined;
+        if (pause) await pause();
+        if (rejectModel && args[1] === rejectModel) return r.fulfill({status:500,body:'Model save failed'});
+      }
       values[args[0]] = method.endsWith('.Set') ? {value:args[1],source:'ui'} : {value:schema.find(d=>d.key===args[0]).default,source:'default'};
       break;
     case 'UserConfigService.Get': result = { path: '/fixture/config', keys: {} }; break;
@@ -216,7 +230,59 @@ try {
       ['SettingsService.Reset','views.order'],['SettingsService.Reset','views.hidden'],
       ['SettingsService.Set','views.order',['sessions','overview']],['SettingsService.Set','views.hidden',['analytics']],
     ]);
-    console.log('PASS Commands and Settings, direct navigation, search, prompts, keyboard, partial errors, preferred model and missing model.');
+    // A second choice must survive a focus refresh while the first save is in flight.
+    models=['local/first','local/second','local/third'];
+    await open();await input.fill('bug_hunt.model');await press('Enter');
+    const firstSave = pauseModelSave();
+    await selector.click();await page.getByRole('option',{name:'local/first'}).click();
+    await firstSave.started;
+    await selector.click();await page.getByRole('option',{name:'local/third'}).click();
+    const refresh = page.waitForResponse(r => r.request().postDataJSON()?.args?.methodName?.endsWith('SettingsService.All'));
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await (await refresh).finished();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.match(await selector.innerText(), /local\/third/);
+    assert.equal(actualWrites().at(-1)[2], 'local/first', 'a later save overtook the first');
+    const lastSave = page.waitForResponse(r => r.request().postDataJSON()?.args?.args?.[1] === 'local/third');
+    firstSave.release();
+    await (await lastSave).finished();
+    assert.equal(values['bug_hunt.model'].value,'local/third');
+    await page.getByRole('button',{name:'Undo',exact:true}).click();
+    await page.locator('.undo-toast').getByText(/Undid Bug hunt model/).waitFor();
+    assert.equal(values['bug_hunt.model'].value,'local/first');
+    // A rejected intermediate choice is never the Undo target. Opening
+    // Bug hunt while the write is outstanding must wait for the final save.
+    const failedSave = pauseModelSave();
+    rejectModel = 'local/second';
+    await selector.click();await page.getByRole('option',{name:'local/second'}).click();
+    await failedSave.started;
+    await selector.click();await page.getByRole('option',{name:'local/third'}).click();
+    await main.focus();await press('Control+Space');await press('b');
+    const hunt=page.getByRole('dialog',{name:'Bug hunt'});
+    await hunt.getByText(/Reading models/).waitFor();
+    failedSave.release();
+    await hunt.getByRole('combobox',{name:'Model',exact:true}).filter({hasText:'local/third'}).waitFor();
+    await press('Escape');
+    await page.getByRole('button',{name:'Undo',exact:true}).click();
+    await page.locator('.undo-toast').getByText(/Undid Bug hunt model/).waitFor();
+    assert.equal(values['bug_hunt.model'].value,'local/first');
+    // A failed final choice must roll the control back to the saved value.
+    await selector.click();await page.getByRole('option',{name:'local/second'}).click();
+    await page.locator('[data-setting="bug_hunt.model"]').getByText(/Not saved/).waitFor();
+    assert.match(await selector.innerText(), /local\/first/);
+    rejectModel = undefined;
+    // Corrupt preferences require an explicit choice, including when
+    // confirming the automatic option already displayed on the row.
+    values['bug_hunt.model']={value:'',source:'default',invalid:true};
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    const warning = page.getByText(/The saved model could not be read/);
+    await warning.waitFor();
+    await page.locator('[data-setting="bug_hunt.model"]').screenshot({path:out+'/invalid-model.png'});
+    await selector.click();await page.getByRole('option',{name:'First available local model'}).click();
+    await warning.waitFor({state:'detached'});
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('hivemind.settings'))?.['bug_hunt.model']?.source==='ui');
+    assert.deepEqual(values['bug_hunt.model'],{value:'',source:'ui'});
+    console.log('PASS Commands and Settings, direct navigation, search, prompts, keyboard, partial errors, preferred model, missing model and overlapping saves.');
   }
   assert.deepEqual(errors,[]);
 } catch(e) {

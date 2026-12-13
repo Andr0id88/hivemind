@@ -3,7 +3,6 @@ package services
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"github.com/Andr0id88/hivemind/internal/launch"
 	"github.com/Andr0id88/hivemind/internal/launchpermissions"
 	"github.com/Andr0id88/hivemind/internal/tasks"
+	"github.com/Andr0id88/hivemind/internal/tmuxtest"
 	"github.com/Andr0id88/hivemind/internal/workspace"
 )
 
@@ -142,9 +142,6 @@ func TestIssueLaunchFreezesSavedModeAndObservedModel(t *testing.T) {
 // Production BoardService dispatches through a private tmux socket and an argv-
 // recording fake Codex. This tests the real shell/launch path without an agent.
 func TestReviewedIssuePermissionsReachIsolatedDispatchAndSurviveRestart(t *testing.T) {
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux unavailable")
-	}
 	s, p, _, config := issueReviewFixture(t)
 	reasoningCache(t, "fixture-model", "high")
 	p.CodexReasoning = "high"
@@ -162,14 +159,7 @@ func TestReviewedIssuePermissionsReachIsolatedDispatchAndSurviveRestart(t *testi
 	t.Setenv("SHELL", fakeShell)
 	t.Setenv("ISSUE_BIN", tmp)
 	t.Setenv("ISSUE_CAPTURE", capture)
-	socketRoot, err := os.MkdirTemp("", "hm-issue-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(socketRoot) })
-	t.Setenv("TMUX_TMPDIR", socketRoot)
-	ws := &workspace.Workspace{Socket: fmt.Sprintf("hivemind-issue-review-%d-%d", os.Getpid(), time.Now().UnixNano()), Config: "/dev/null", Session: "fixture"}
-	t.Cleanup(func() { exec.Command("tmux", "-L", ws.Socket, "kill-server").Run() })
+	ws := &workspace.Workspace{Socket: tmuxtest.Socket(t), Config: "/dev/null", Session: "fixture"}
 	terms := s.boards.terminals
 	s.boards = NewBoardService(hub, nil, nil, nil, ws, terms)
 	s.tasks = tasks.Open(hub.Paths.Data)

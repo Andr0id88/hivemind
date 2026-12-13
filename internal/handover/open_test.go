@@ -1,7 +1,6 @@
 package handover
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/Andr0id88/hivemind/internal/launch"
 	"github.com/Andr0id88/hivemind/internal/pairs"
+	"github.com/Andr0id88/hivemind/internal/tmuxtest"
 	"github.com/Andr0id88/hivemind/internal/workspace"
 )
 
@@ -26,12 +26,8 @@ type openFixture struct {
 
 func openEnv(t *testing.T) openFixture {
 	t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
-	}
 	data := t.TempDir()
-	ws := &workspace.Workspace{Socket: fmt.Sprintf("hivemind-test-%d-%d", os.Getpid(), time.Now().UnixNano()), Config: "/dev/null", Session: "hivemind"}
-	t.Cleanup(func() { exec.Command("tmux", "-L", ws.Socket, "kill-server").Run() })
+	ws := &workspace.Workspace{Socket: tmuxtest.Socket(t), Config: "/dev/null", Session: "hivemind"}
 	if out, err := exec.Command("tmux", "-L", ws.Socket, "-f", "/dev/null", "new-session", "-d", "-s", "hivemind", "-c", data, "sleep 600").CombinedOutput(); err != nil {
 		t.Fatalf("tmux: %v %s", err, out)
 	}
@@ -162,7 +158,7 @@ func TestOpenSpillsALongBriefAndStillPassesItWhole(t *testing.T) {
 }
 
 func TestPaneAliveIsUnknownWhenTmuxFails(t *testing.T) {
-	ws := &workspace.Workspace{Socket: fmt.Sprintf("hivemind-test-none-%d", time.Now().UnixNano()), Config: "/dev/null", Session: "hivemind"}
+	ws := &workspace.Workspace{Socket: tmuxtest.Socket(t), Config: "/dev/null", Session: "hivemind"}
 	if _, err := PaneAlive(ws, "%1")(); err == nil {
 		t.Error("no tmux server, yet the pane was reported as known")
 	}

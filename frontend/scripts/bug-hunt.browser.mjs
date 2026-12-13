@@ -13,6 +13,7 @@ const errors = [], requests = [], runs = [];
 const repo = '/work/weather-service';
 const models = ['goophy/coder', 'local/small'];
 let reject = false, empty = false, settingsUnavailable = false;
+let configError = '', invalidPreference = false, modelLists = 0;
 let releaseHistory;
 const firstHistory = new Promise(resolve => { releaseHistory = resolve; });
 let holdHistory = true;
@@ -26,7 +27,9 @@ await page.route('**/wails/runtime', async r => {
     case 'SettingsService.All': {
       if (settingsUnavailable) return r.fulfill({status:500,body:'Settings unavailable'});
       const values = { 'startup.view': 'sessions', 'ui.theme': 'obsidian', 'sidebar.mode': 'pinned', 'ui.scale': 1, 'terminal.background': 'none', 'bug_hunt.model': '' };
-      result = { values: Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value, source: 'ui' }])), problems: [], path: '/fixture/settings' };
+      result = { values: Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value, source: 'ui' }])),
+        configError, problems: [configError || 'ui.scale: invalid scale'], path: '/fixture/settings' };
+      if (invalidPreference) result.values['bug_hunt.model'] = {value:'',source:'default',invalid:true};
       break;
     }
     case 'UserConfigService.Get': result = { path: '/fixture/config', keys: {} }; break;
@@ -40,7 +43,7 @@ await page.route('**/wails/runtime', async r => {
     case 'RecoveryService.State': result = { revision: 'fixture', items: [], decided: true, invalid: false, problem: '', ui: {tabs:[]} }; break;
     case 'RecoveryService.Current': result = { tabs: [], ui: {tabs:[]} }; break;
     case 'ModelService.GoophyHealth': result = 'ready'; break;
-    case 'HiveService.BugHuntModels': result = empty ? [] : models; break;
+    case 'HiveService.BugHuntModels': modelLists++; result = empty ? [] : models; break;
     case 'HiveService.Route': result = { agent: '', why: 'No automatic choice', candidates: [] }; break;
     case 'HiveService.List':
       result = runs.slice();
@@ -111,6 +114,22 @@ try {
   await page.keyboard.press('Control+Enter');
   assert.equal(requests.length,0);
   settingsUnavailable = false;
+  // A failed TOML read still returns a successful Settings response with fallback values.
+  const previousLists = modelLists;
+  configError = 'Fixture configuration unreadable';
+  await hunt.getByRole('button',{name:'Retry'}).click();
+  await hunt.getByText(/Fixture configuration unreadable/).waitFor();
+  assert.equal(modelLists, previousLists);
+  assert(await hunt.getByRole('button',{name:/Start bug hunt/}).isDisabled());
+  await page.keyboard.press('Control+Enter');
+  assert.equal(requests.length,0);
+  configError = '';
+  invalidPreference = true;
+  await hunt.getByRole('button',{name:'Retry'}).click();
+  await hunt.getByText(/Choose a valid Bug hunt model in Settings/).waitFor();
+  assert.equal(modelLists,previousLists);
+  assert(await hunt.getByRole('button',{name:/Start bug hunt/}).isDisabled());
+  invalidPreference = false;
   empty = true;
   await hunt.getByRole('button',{name:'Retry'}).click();
   await hunt.getByText(/Add an enabled model/).waitFor();

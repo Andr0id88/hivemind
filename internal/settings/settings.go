@@ -73,15 +73,17 @@ func (d Def) tomlPath() string {
 // Value is a setting's effective value and the layer it came from:
 // "default", "ui" (prefs.json) or "toml".
 type Value struct {
-	Value  any    `json:"value"`
-	Source string `json:"source"`
+	Value   any    `json:"value"`
+	Source  string `json:"source"`
+	Invalid bool   `json:"invalid,omitempty"` // the saved preference could not be read or validated
 }
 
 // State is every setting at one moment.
 type State struct {
-	Values   map[string]Value `json:"values"`
-	Problems []string         `json:"problems"` // config.toml values that were not used, and why
-	Path     string           `json:"path"`     // config.toml
+	ConfigError string           `json:"configError,omitempty"` // the whole file was unreadable, so any pin could be missing
+	Values      map[string]Value `json:"values"`
+	Problems    []string         `json:"problems"` // config.toml values that were not used, and why
+	Path        string           `json:"path"`     // config.toml
 }
 
 const prefix = "set."
@@ -150,26 +152,28 @@ func (s *Store) State() State {
 	all := s.p.All()
 	file, problem := readTOML(s.path)
 	if problem != "" {
+		st.ConfigError = problem
 		st.Problems = append(st.Problems, problem)
 	}
 	for _, d := range defs {
-		v := Value{Value: clone(d.Default), Source: "default"}
+		v := Value{Value: clone(d.Default), Source: "default", Invalid: s.p.LoadFailed()}
 		if raw, ok := all[prefix+d.Key]; ok {
+			v.Invalid = true
 			var x any
 			if json.Unmarshal([]byte(raw), &x) == nil {
 				if n, err := normalizeSaved(d, x); err == nil {
-					v = Value{n, "ui"}
+					v = Value{Value: n, Source: "ui"}
 				}
 			}
 		} else if l, ok := legacy[d.Key]; ok && all[l.key] != "" {
 			if n, err := normalize(d, l.value(all[l.key])); err == nil {
-				v = Value{n, "ui"}
+				v = Value{Value: n, Source: "ui"}
 			}
 		}
 		if tp := d.tomlPath(); tp != "-" {
 			if raw, ok := lookup(file, tp); ok {
 				if n, err := normalizeSaved(d, raw); err == nil {
-					v = Value{n, "toml"}
+					v = Value{Value: n, Source: "toml"}
 				} else {
 					st.Problems = append(st.Problems, tp+": "+err.Error())
 				}

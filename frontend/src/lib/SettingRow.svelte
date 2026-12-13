@@ -97,6 +97,9 @@
       <p class="meta locked"><span class="lockchip">Set in config.toml</span><button type="button" class="link" aria-label="Open config.toml" onclick={() => openConfigFile(settings.path).catch((e) => (openError = e instanceof Error ? e.message : String(e)))}>Open</button>{#if openError}<span class="err" role="alert">Could not open config.toml: {openError}</span>{/if}</p>
     {/if}
     {#if problem}<p class="warn">⚠ config.toml: {problem}</p>{/if}
+    {#if def.key === "bug_hunt.model" && settings.values[def.key]?.invalid}
+      <p class="warn" role="alert">The saved model could not be read. Choose a model or confirm the automatic choice before starting a bug hunt.</p>
+    {/if}
     {#if error}<p class="err">Not saved: {error}</p>{/if}
   </div>
   <div class="ctl">

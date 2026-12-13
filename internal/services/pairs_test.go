@@ -1,7 +1,6 @@
 package services
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/overview"
 	"github.com/Andr0id88/hivemind/internal/pairs"
+	"github.com/Andr0id88/hivemind/internal/tmuxtest"
 	"github.com/Andr0id88/hivemind/internal/workspace"
 )
 
@@ -29,9 +29,6 @@ type pairFixture struct {
 // that only sleeps: no agent runs in a test.
 func pairEnv(t *testing.T) pairFixture {
 	t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
-	}
 	data := t.TempDir()
 	hub, err := overview.Open(overview.Paths{Data: data, Cache: filepath.Join(data, "c.db")})
 	if err != nil {
@@ -50,8 +47,7 @@ func pairEnv(t *testing.T) pairFixture {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ws := &workspace.Workspace{Socket: fmt.Sprintf("hivemind-test-%d-%d", os.Getpid(), time.Now().UnixNano()), Config: "/dev/null", Session: "hivemind"}
-	t.Cleanup(func() { exec.Command("tmux", "-L", ws.Socket, "kill-server").Run() })
+	ws := &workspace.Workspace{Socket: tmuxtest.Socket(t), Config: "/dev/null", Session: "hivemind"}
 	if out, err := exec.Command("tmux", "-L", ws.Socket, "-f", "/dev/null", "new-session", "-d", "-s", "hivemind", "-c", repo,
 		"cat > "+filepath.Join(repo, ".handback")).CombinedOutput(); err != nil {
 		t.Fatalf("tmux: %v %s", err, out)

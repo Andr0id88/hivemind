@@ -18,23 +18,32 @@ const maxValue = 256
 var keyRe = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,63}$`)
 
 type Prefs struct {
-	path string
-	mu   sync.Mutex
-	m    map[string]string
+	path       string
+	mu         sync.Mutex
+	m          map[string]string
+	loadFailed bool
 }
 
 // Open reads path. A missing or unreadable file is an empty set, never an
 // error: losing a theme choice must not stop the app.
 func Open(path string) *Prefs {
 	p := &Prefs{path: path, m: map[string]string{}}
-	if b, err := os.ReadFile(path); err == nil {
-		var m map[string]string
-		if json.Unmarshal(b, &m) == nil && m != nil {
-			p.m = m
-		}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return p
+	}
+	var m map[string]string
+	if err != nil || json.Unmarshal(b, &m) != nil || m == nil {
+		p.loadFailed = true
+	} else {
+		p.m = m
 	}
 	return p
 }
+
+// LoadFailed distinguishes an unreadable initial file from a first launch.
+// Saving an unrelated preference cannot recover the missing values.
+func (p *Prefs) LoadFailed() bool { return p.loadFailed }
 
 // All is a copy of every preference.
 func (p *Prefs) All() map[string]string {

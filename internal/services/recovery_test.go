@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,19 +10,17 @@ import (
 	"time"
 
 	"github.com/Andr0id88/hivemind/internal/recovery"
+	"github.com/Andr0id88/hivemind/internal/tmuxtest"
 	"github.com/Andr0id88/hivemind/internal/workspace"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 func recoveryFixture(t *testing.T) (*RecoveryService, *workspace.Workspace) {
 	t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux unavailable")
-	}
-	w := &workspace.Workspace{Socket: fmt.Sprintf("hivemind-recovery-test-%d-%d", os.Getpid(), time.Now().UnixNano()), Config: "/dev/null", Session: "recovery"}
+	w := &workspace.Workspace{Socket: tmuxtest.Socket(t), Config: "/dev/null", Session: "recovery"}
 	term := NewTerminalService(w)
 	s := newRecoveryService(filepath.Join(t.TempDir(), "workspace.json"), term, nil)
-	t.Cleanup(func() { term.ServiceShutdown(); exec.Command("tmux", "-L", w.Socket, "kill-server").Run() })
+	t.Cleanup(func() { term.ServiceShutdown() })
 	return s, w
 }
 func capture(t *testing.T, s *RecoveryService) {
