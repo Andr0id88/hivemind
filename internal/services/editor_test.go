@@ -128,12 +128,7 @@ func TestOpenFileUsesOriginTerminalNvimSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("NVIM", "")
-	// Wait until the private child has finished its initial exec before reading
-	// /proc; the new process can briefly be between executable images.
-	deadline := time.Now().Add(time.Second)
-	for s.editorServer("", origin.ID) != socket && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
+	// Look up the editor immediately, even if the shell is still starting sleep.
 	result, err := s.OpenFile(file, 23, "", "", origin.ID)
 	if err != nil || !result.Reused {
 		t.Fatalf("%+v %v", result, err)

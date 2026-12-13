@@ -8,6 +8,34 @@ import (
 	"time"
 )
 
+func TestInheritedNvimSocketBelongsToOpenTab(t *testing.T) {
+	t.Setenv("NVIM", "/fixture/parent")
+	m := NewManager(func(Chunk) {})
+	t.Cleanup(m.CloseAll)
+	for _, tc := range []struct {
+		env, unset []string
+		want       string
+		present    bool
+	}{
+		{nil, nil, "/fixture/parent", true},
+		{[]string{"NVIM=/fixture/tab"}, nil, "/fixture/tab", true},
+		{[]string{"NVIM="}, nil, "", true},
+		{nil, []string{"NVIM"}, "", false},
+	} {
+		tab, err := m.Open(Spec{Argv: []string{"/bin/sleep", "60"}, Env: tc.env, Unset: tc.unset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if value, ok := m.InheritedNvimSocket(tab.ID); value != tc.want || ok != tc.present {
+			t.Errorf("got %q, %t, want %q, %t", value, ok, tc.want, tc.present)
+		}
+		m.Close(tab.ID)
+		if _, ok := m.InheritedNvimSocket(tab.ID); ok {
+			t.Fatal("closed terminal still supplied an editor socket")
+		}
+	}
+}
+
 // collector gathers what a manager emits, per session.
 type collector struct {
 	mu   sync.Mutex

@@ -213,6 +213,22 @@ func (m *Manager) get(id string) (*running, error) {
 	return r, nil
 }
 
+// InheritedNvimSocket returns only the NVIM setting passed to this terminal
+// at launch. Keep the rest of the environment out of session data.
+func (m *Manager) InheritedNvimSocket(id string) (string, bool) {
+	r, err := m.get(id)
+	if err != nil {
+		return "", false
+	}
+	// os/exec uses the last value when Spec.Env overrides an inherited key.
+	for i := len(r.cmd.Env) - 1; i >= 0; i-- {
+		if socket, ok := strings.CutPrefix(r.cmd.Env[i], "NVIM="); ok {
+			return socket, true
+		}
+	}
+	return "", false
+}
+
 // Send types into a terminal.
 func (m *Manager) Send(id string, data []byte) error {
 	r, err := m.get(id)

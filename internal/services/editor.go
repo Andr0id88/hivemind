@@ -85,10 +85,18 @@ func (s *TerminalService) editorServer(pane, tab string) string {
 	}
 	if pid > 0 {
 		if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ"); err == nil {
-			for _, entry := range strings.Split(string(b), "\x00") {
+			// Only use complete entries. A concurrent exec can cut a read short.
+			for entry, rest, ok := strings.Cut(string(b), "\x00"); ok; entry, rest, ok = strings.Cut(rest, "\x00") {
 				if value, ok := strings.CutPrefix(entry, "NVIM="); ok {
 					return value
 				}
+			}
+		}
+		// A shell can replace itself between opening the tab and this read.
+		// Fall back to that tab's original socket before the app's own value.
+		if pane == "" && tab != "" {
+			if socket, ok := s.mgr.InheritedNvimSocket(tab); ok {
+				return socket
 			}
 		}
 	}
