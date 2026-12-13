@@ -239,14 +239,27 @@ func TestAPairFromAnotherTmuxServerIsNotAPartner(t *testing.T) {
 }
 
 func TestHandBackTakesTheCodexThatGotThisBriefNotTheNewestOne(t *testing.T) {
+	brief := "# A second opinion\n\nClaude Code is working in this directory."
+	testHandBackByBrief(t, brief, pairs.BriefHead(brief))
+}
+
+func TestHandBackRecognizesOldBriefSplitInsideRune(t *testing.T) {
+	// The old 200-byte cut split this character and JSON replaced the partial bytes.
+	brief := strings.Repeat("a", 198) + "🐝 and the actual task"
+	testHandBackByBrief(t, brief, brief[:200])
+}
+
+func testHandBackByBrief(t *testing.T, brief, saved string) {
+	t.Helper()
 	f := pairEnv(t)
 	pane, err := f.ws.RunID(workspace.Place{Where: workspace.Right, Target: f.origin, Command: "sleep 60"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	brief := "# A second opinion\n\nClaude Code is working in this directory."
-	f.s.book.Add(pairs.Pair{Action: "opinion", From: "claude", Session: "s1", Dir: f.repo, Origin: pairs.Place{Kind: "pane", ID: f.origin},
-		Partner: "codex", PartnerPane: pane, Started: time.Now().Add(-time.Minute), Server: f.ws.ServerID(), Brief: pairs.BriefHead(brief)})
+	if err := f.s.book.Add(pairs.Pair{Action: "opinion", From: "claude", Session: "s1", Dir: f.repo, Origin: pairs.Place{Kind: "pane", ID: f.origin},
+		Partner: "codex", PartnerPane: pane, Started: time.Now().Add(-time.Minute), Server: f.ws.ServerID(), Brief: saved}); err != nil {
+		t.Fatal(err)
+	}
 	ours, _ := filepath.Abs("../takeover/testdata/codex.jsonl")
 	other, _ := filepath.Abs("../takeover/testdata/codex-shell.jsonl")
 	f.s.hub.Store.Apply(ours, storeState(), []agent.Event{

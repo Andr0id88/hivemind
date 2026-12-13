@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -44,6 +45,57 @@ func TestLivingSidebarThemeFromConfigIsReadOnly(t *testing.T) {
 			}
 			if err := s.Set("sidebar.theme", "leaves"); err == nil {
 				t.Fatal("config-owned theme accepted a UI write")
+			}
+		})
+	}
+}
+
+func TestSidebarThemeCatalog(t *testing.T) {
+	s, _, _ := store(t, "")
+	want := []string{"leaves", "orion", "industrial", "aurora", "circuit", "wall", "living", "iris", "vault", "tidal", "scale"}
+	choices := s.byKey["sidebar.theme"].Choices
+	if len(choices) != len(want) {
+		t.Fatalf("got %d themes, want %d", len(choices), len(want))
+	}
+	for i, theme := range want {
+		if choices[i].Value != theme {
+			t.Fatalf("choice %d = %q, want %q", i, choices[i].Value, theme)
+		}
+	}
+}
+
+func TestRetiredSidebarThemesOnlyMigrateOnRead(t *testing.T) {
+	const key = "sidebar.theme"
+	for old, replacement := range map[string]string{"core": "leaves", "motion": "circuit", "spine": "living", "prism": "tidal"} {
+		t.Run(old, func(t *testing.T) {
+			s, p, _ := store(t, "")
+			if err := s.Set(key, old); err == nil {
+				t.Fatal("retired theme accepted as a new selection")
+			}
+			encoded := `"` + old + `"`
+			if err := p.Set(prefix+key, encoded); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.State().Values[key]; got.Source != "ui" || got.Value != replacement {
+				t.Fatalf("legacy selection resolved to %+v", got)
+			}
+			if p.All()[prefix+key] != encoded {
+				t.Fatal("reading changed the saved preference")
+			}
+			config := "[sidebar]\ntheme = '" + old + "'\n"
+			pinned, saved, path := store(t, config)
+			if err := saved.Set(prefix+key, `"orion"`); err != nil {
+				t.Fatal(err)
+			}
+			state := pinned.State()
+			if got := state.Values[key]; got.Source != "toml" || got.Value != replacement || len(state.Problems) > 0 {
+				t.Fatalf("legacy pin resolved to %+v, problems %v", got, state.Problems)
+			}
+			if err := pinned.Set(key, "wall"); err == nil {
+				t.Fatal("pin did not block a new selection")
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != config {
+				t.Fatalf("configuration changed or unreadable: %v", err)
 			}
 		})
 	}

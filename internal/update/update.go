@@ -54,6 +54,7 @@ type Updater struct {
 	StableOnly  bool   // desktop updates use stable releases; CLI retains its explicit channel
 	Progress    func(Progress)
 	rename      func(string, string) error // injectable replacement failures in scratch-directory tests
+	syncFile    func(*os.File) error       // injectable file and directory sync failures
 }
 
 type Progress struct {
@@ -307,6 +308,10 @@ func (u *Updater) installContext(ctx context.Context, tarball []byte) ([]string,
 		return nil, err
 	}
 	defer gz.Close()
+	syncFile := u.syncFile
+	if syncFile == nil {
+		syncFile = (*os.File).Sync
+	}
 	tr := tar.NewReader(gz)
 	installed := map[string]bool{}
 	for _, b := range Binaries {
@@ -351,12 +356,13 @@ func (u *Updater) installContext(ctx context.Context, tarball []byte) ([]string,
 			return nil, err
 		}
 		_, err = io.Copy(tmp, io.LimitReader(tr, 512<<20))
-		if cerr := tmp.Close(); err == nil {
-			err = cerr
+		if err == nil {
+			err = tmp.Chmod(0o755)
 		}
 		if err == nil {
-			err = os.Chmod(tmp.Name(), 0o755)
+			err = syncFile(tmp)
 		}
+		err = errors.Join(err, tmp.Close())
 		ready = append(ready, staged{tmp: tmp.Name(), dst: filepath.Join(u.Dir, name), name: name})
 		if err != nil {
 			cleanup()
@@ -371,34 +377,40 @@ func (u *Updater) installContext(ctx context.Context, tarball []byte) ([]string,
 	if len(ready) == 0 {
 		return nil, errors.New("no installed Hivemind binaries found beside the running executable; nothing was replaced")
 	}
-	// Retain every original before replacement. A failed replacement restores
-	// all earlier files; failed restoration leaves its named backup for recovery.
+	dir, err := os.Open(u.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	removeBackups := func(files []staged) {
+		for _, s := range files {
+			if s.backup != "" {
+				os.Remove(s.backup)
+			}
+		}
+	}
+	// Persist the hard links before replacing anything, and keep them
+	// until the directory entries for every new binary are durable.
 	for i := range ready {
 		backup, err := os.CreateTemp(u.Dir, "."+ready[i].name+".previous-*")
 		if err != nil {
-			for _, s := range ready {
-				if s.backup != "" {
-					os.Remove(s.backup)
-				}
-			}
+			removeBackups(ready)
 			return nil, err
 		}
 		backup.Close()
 		os.Remove(backup.Name())
 		if err := os.Link(ready[i].dst, backup.Name()); err != nil {
-			for _, s := range ready {
-				if s.backup != "" {
-					os.Remove(s.backup)
-				}
-			}
+			removeBackups(ready)
 			return nil, err
 		}
 		ready[i].backup = backup.Name()
 	}
+	if err := syncFile(dir); err != nil {
+		removeBackups(ready)
+		return nil, fmt.Errorf("sync update backups: %w", err)
+	}
 	if err := ctx.Err(); err != nil {
-		for _, s := range ready {
-			os.Remove(s.backup)
-		}
+		removeBackups(ready)
 		return nil, err
 	}
 	u.report("installing", 0, 0)
@@ -406,32 +418,38 @@ func (u *Updater) installContext(ctx context.Context, tarball []byte) ([]string,
 	if replace == nil {
 		replace = os.Rename
 	}
-	// Every file is staged before any is swapped, so a bad tarball leaves
-	// the old versions in place.
 	var done []string
-	for i, s := range ready {
+	rollback := func(cause error) ([]string, error) {
+		var remaining []string
+		var recovery []error
+		for j := len(done) - 1; j >= 0; j-- {
+			prior := ready[j]
+			if err := replace(prior.backup, prior.dst); err != nil {
+				remaining = append(remaining, prior.name)
+				recovery = append(recovery, fmt.Errorf("restore %s manually from %s: %w", prior.name, prior.backup, err))
+			}
+		}
+		removeBackups(ready[len(done):])
+		if err := syncFile(dir); err != nil {
+			recovery = append(recovery, fmt.Errorf("sync restored binaries: %w", err))
+		}
+		if len(recovery) > 0 {
+			return remaining, fmt.Errorf("partial installation after replacing %s: %w; rollback incomplete: %w", strings.Join(done, ", "), cause, errors.Join(recovery...))
+		}
+		return nil, fmt.Errorf("%w; previous binaries restored", cause)
+	}
+	for _, s := range ready {
 		if err := replace(s.tmp, s.dst); err != nil {
-			var remaining []string
-			var recovery []error
-			for j := i - 1; j >= 0; j-- {
-				prior := ready[j]
-				if restoreErr := replace(prior.backup, prior.dst); restoreErr != nil {
-					remaining = append(remaining, prior.name)
-					recovery = append(recovery, fmt.Errorf("restore %s manually from %s: %w", prior.name, prior.backup, restoreErr))
-				}
-			}
-			for j := i; j < len(ready); j++ {
-				os.Remove(ready[j].backup)
-			}
-			if len(recovery) > 0 {
-				return remaining, fmt.Errorf("partial installation after replacing %s: %w; rollback incomplete: %w", strings.Join(done, ", "), err, errors.Join(recovery...))
-			}
-			return nil, fmt.Errorf("could not replace %s: %w; previous binaries restored", s.name, err)
+			return rollback(fmt.Errorf("could not replace %s: %w", s.name, err))
 		}
 		done = append(done, s.name)
 	}
-	for _, s := range ready {
-		os.Remove(s.backup)
+	if err := syncFile(dir); err != nil {
+		return rollback(fmt.Errorf("sync updated binaries: %w", err))
+	}
+	removeBackups(ready)
+	if err := syncFile(dir); err != nil {
+		return done, fmt.Errorf("binaries installed but could not sync backup cleanup: %w", err)
 	}
 	return done, nil
 }

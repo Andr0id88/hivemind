@@ -97,10 +97,17 @@ func lastLine(s string) string {
 	return last
 }
 
+// GoophyHealth returns an empty status for other providers. Only a
+// provider/model can be supplied by a window, never an endpoint.
+func (s *ModelService) GoophyHealth(model string) string {
+	return models.GoophyHealth(s.homes, model)
+}
+
 // ModelChoice is a model to offer; Recent when the agent has used it.
 type ModelChoice struct {
-	Name   string `json:"name"`
-	Recent bool   `json:"recent"`
+	Name    string        `json:"name"`
+	Recent  bool          `json:"recent"`
+	Details *models.Model `json:"details,omitempty"`
 }
 
 // ModelChoices is the model an agent starts with and the ones to offer.
@@ -116,6 +123,7 @@ type ModelChoices struct {
 // rest of what it offers.
 func (s *ModelService) Choices(agentID, dir string) (ModelChoices, error) {
 	var catalog []string
+	var details map[string]*models.Model
 	var catalogErr error
 	switch agentID {
 	case "claude":
@@ -126,6 +134,14 @@ func (s *ModelService) Choices(agentID, dir string) (ModelChoices, error) {
 		catalog = s.copilotCatalog()
 	case "gemini":
 		catalog, catalogErr = s.geminiCatalog()
+	case "opencode":
+		var ms []models.Model
+		ms, catalogErr = models.OpencodeCatalog(s.homes)
+		details = make(map[string]*models.Model, len(ms))
+		for _, m := range ms {
+			details[m.ID] = &m
+			catalog = append(catalog, m.ID)
+		}
 	default:
 		return ModelChoices{}, fmt.Errorf("%q has no models", agentID)
 	}
@@ -142,15 +158,35 @@ func (s *ModelService) Choices(agentID, dir string) (ModelChoices, error) {
 	if err != nil {
 		return out, err
 	}
+	// History has model.id only. OpenCode needs provider/model, so never
+	// offer a bare name or guess between providers with the same model.
+	if agentID == "opencode" {
+		names := map[string]string{}
+		for _, full := range catalog {
+			_, m, _ := strings.Cut(full, "/")
+			if _, ok := names[m]; ok {
+				names[m] = ""
+			} else {
+				names[m] = full
+			}
+		}
+		var qualified []string
+		for _, m := range recent {
+			if full := names[m]; full != "" {
+				qualified = append(qualified, full)
+			}
+		}
+		recent = qualified
+	}
 	seen := map[string]bool{}
 	for _, m := range recent {
 		seen[m] = true
-		out.Models = append(out.Models, ModelChoice{m, true})
+		out.Models = append(out.Models, ModelChoice{Name: m, Recent: true, Details: details[m]})
 	}
 	for _, m := range catalog {
 		if !seen[m] {
 			seen[m] = true
-			out.Models = append(out.Models, ModelChoice{m, false})
+			out.Models = append(out.Models, ModelChoice{Name: m, Details: details[m]})
 		}
 	}
 	return out, nil

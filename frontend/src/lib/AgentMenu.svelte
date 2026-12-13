@@ -13,9 +13,14 @@
   import { handBack, isPartner, openCouncil, openPartner, type Action, type Here } from "./api/pairs";
   import { partnerOrder, readsPane } from "./partners";
   import Dialog from "./ui/Dialog.svelte";
+  import GoophyStatus from "./GoophyStatus.svelte";
   import ModelPicker from "./ModelPicker.svelte";
   import type { ModelChoice } from "./models";
 
+  let { opencodeMissing = false }: { opencodeMissing?: boolean } = $props();
+  let modelsLoading = $state(false);
+  let catalogError = $state("");
+  let request = 0;
   let here = $state<Here | null>(null);
   let partnerHere = $state(false);
   let busy = $state(false);
@@ -54,7 +59,7 @@
         if (!c?.agent) { nav.agentMenu = ""; note("Focus a pane running an agent"); return; }
         here = { agent: c.agent, session: c.session, dir: c.dir, pane: c.pane ?? "", tab: c.tab ?? "" };
         partnerHere = here.pane ? await isPartner(here.pane).catch(() => false) : false;
-        partners = partnerOrder(here.agent).filter((a) => AGENTS.some((x) => x.id === a));
+        partners = partnerOrder(here.agent).filter((a) => !(a === "opencode" && opencodeMissing) && AGENTS.some((x) => x.id === a));
         chosen = 0;
       }, (e) => { nav.agentMenu = ""; note(errText(e)); });
     });
@@ -94,9 +99,19 @@
 
   async function models() {
     if (!here) return;
+    const n = ++request;
+    choices = []; current = ""; source = ""; catalogError = "";
     picking = true;
-    const c = await modelChoices(partners[chosen], here.dir).catch(() => null);
-    choices = c?.models ?? []; current = c?.current.model ?? ""; source = c?.current.source ?? "";
+    modelsLoading = true;
+    try {
+      const c = await modelChoices(partners[chosen], here.dir);
+      if (n !== request) return;
+      choices = c.models ?? []; current = c.current.model; source = c.current.source; catalogError = c.catalogError ?? "";
+    } catch (e) {
+      if (n === request) catalogError = errText(e);
+    } finally {
+      if (n === request) modelsLoading = false;
+    }
   }
 
   function key(e: KeyboardEvent): boolean {
@@ -112,7 +127,7 @@
       chosen = (chosen + (k === "arrowdown" ? 1 : partners.length - 1)) % partners.length; model = "";
       return true;
     }
-    if (k === "enter") { e.preventDefault(); e.stopPropagation(); void start(); return true; }
+    if (k === "enter" && !(e.target as HTMLElement).closest('button:not([role="option"])')) { e.preventDefault(); e.stopPropagation(); void start(); return true; }
     if (k === "m") { e.preventDefault(); e.stopPropagation(); void models(); return true; }
     return false;
   }
@@ -121,7 +136,7 @@
 {#if nav.agentMenu && here}
   <Dialog title={action ? `${ACTIONS.find((a) => a.id === action)?.label} · with whom?` : "Agent"} onclose={() => (nav.agentMenu = action ? "menu" : "")} {busy} onkey={key}>
     {#if picking}
-      <ModelPicker agent={agentName(partners[chosen])} {current} {source} {choices} loading={false}
+      <ModelPicker agent={agentName(partners[chosen])} {current} {source} {choices} {catalogError} loading={modelsLoading}
         onchoose={(m) => { model = m; picking = false; }} onclose={() => (picking = false)} />
     {:else if action}
       <div class="list" role="listbox" aria-label="Partner" bind:this={list}>
@@ -133,6 +148,7 @@
           </button>
         {/each}
       </div>
+      {#if partners[chosen] === "opencode"}<GoophyStatus {model} />{/if}
       <p class="hint"><kbd>↑</kbd> / <kbd>↓</kbd> choose · <kbd>Enter</kbd> open beside · <kbd>m</kbd> model · <kbd>Esc</kbd> back</p>
     {:else}
       <div class="list">

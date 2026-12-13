@@ -34,7 +34,7 @@ func TestGeminiReadsProjectAgentsAndGeminiMD(t *testing.T) {
 	if r := readers(m, "GEMINI.md"); !slices.Contains(r, "gemini") || !slices.Contains(r, "copilot") {
 		t.Errorf("GEMINI.md read by %v", r)
 	}
-	if r := readers(m, "AGENTS.md"); !slices.Equal(r, []string{"claude", "codex", "copilot", "gemini"}) {
+	if r := readers(m, "AGENTS.md"); !slices.Equal(r, []string{"claude", "codex", "copilot", "gemini", "opencode"}) {
 		t.Errorf("AGENTS.md read by %v", r)
 	}
 	for _, f := range []string{"CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", "AGENTS.override.md", ".github/copilot-instructions.md"} {

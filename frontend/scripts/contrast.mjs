@@ -58,11 +58,11 @@ for (const [name, v] of Object.entries(themes)) {
       const soft = over(col(`${k}-soft`), base);
       check(`--${k} on --${k}-soft over --${s}`, col(k), soft, 4.5);
     }
-    for (const a of ["agent-claude", "agent-codex", "agent-copilot", "agent-gemini"]) check(`--${a} mark on --${s}`, col(a), base, 3);
+    for (const a of ["agent-claude", "agent-codex", "agent-copilot", "agent-gemini", "agent-opencode"]) check(`--${a} mark on --${s}`, col(a), base, 3);
   }
   // a gauge: its track must show on the panel and sidebar, its fill on the track
   for (const s of ["bg-panel", "bg-sidebar"]) check(`--track on --${s}`, col("track"), col(s), 1.15);
-  for (const a of ["agent-claude", "agent-codex", "agent-copilot", "agent-gemini"]) check(`--${a} fill on --track`, col(a), col("track"), 3);
+  for (const a of ["agent-claude", "agent-codex", "agent-copilot", "agent-gemini", "agent-opencode"]) check(`--${a} fill on --track`, col(a), col("track"), 3);
   check("--on-accent on --accent-fill", col("on-accent"), col("accent-fill"), 4.5);
   check("--term-fg on --term-bg", col("term-fg"), col("term-bg"), 4.5);
   // Popup text and keycaps, including both ends of the selected-row fill.

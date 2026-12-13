@@ -4,7 +4,8 @@
 // backend has answered.
 import { Events } from "@wailsio/runtime";
 import { errText, service } from "./api/rpc";
-import { rowKey, undoAction } from "./settings-model";
+import { sidebarMaterial, sidebarScene } from "./sidebar-theme-kind";
+import { rowKey, rowKeys, undoAction } from "./settings-model";
 import { resolveDefaultAgent } from "./default-agent";
 
 export type Kind = "bool" | "int" | "float" | "enum" | "string" | "list";
@@ -25,7 +26,14 @@ const S = service("SettingsService");
 const CACHE = "hivemind.settings";
 
 function cached(): Record<string, Val> {
-  try { return JSON.parse(localStorage.getItem(CACHE) ?? "{}") ?? {}; } catch { return {}; }
+  try {
+    const values = JSON.parse(localStorage.getItem(CACHE) ?? "{}") ?? {};
+    // An older build may have cached retired artwork. Use the default
+    // until the settings service resolves the saved choice.
+    const theme = values["sidebar.theme"]?.value;
+    if (theme && theme !== "leaves" && !sidebarMaterial(theme) && !sidebarScene(theme)) delete values["sidebar.theme"];
+    return values;
+  } catch { return {}; }
 }
 
 class Settings {
@@ -58,16 +66,37 @@ class Settings {
   }
   async reload() { await Promise.all([this.schema(), this.load()]); }
 
+  /** A run can send code upstream. Never select its provider from the display cache. */
+  async bugHuntModel(): Promise<string> {
+    const state = await S<State>("All");
+    const value = state.values["bug_hunt.model"]?.value;
+    if (typeof value !== "string") throw new Error("Model preference is missing.");
+    const problem = state.problems?.find(p => p.startsWith("bug_hunt.model:"));
+    if (problem) throw new Error(problem);
+    return value;
+  }
+
+  // Focus and settings:changed can overlap. An older reply must never replace
+  // a newer snapshot in the UI or in the cache used for the next first paint.
+  private requested = 0;
+  private applied = 0;
   async load() {
+    const request = ++this.requested;
     try {
       const st = await S<State>("All");
+      if (request < this.applied) return;
+      this.applied = request;
       this.values = st.values;
       this.loadError = "";
       this.problems = st.problems ?? [];
       this.path = st.path;
       try { localStorage.setItem(CACHE, JSON.stringify(st.values)); } catch { /* first paint falls back to defaults */ }
       for (const f of this.listeners) f();
-    } catch(e) { this.loadError = errText(e); /* Keep cached appearance while reporting the unavailable service. */ }
+    } catch(e) {
+      if (request < this.applied) return;
+      this.applied = request;
+      this.loadError = errText(e);
+    }
   }
 
   get<T>(key: string, fallback: T): T {
@@ -87,7 +116,7 @@ class Settings {
   }
 
   /** The last change made in Settings that undo can take back; only saved changes are recorded. */
-  lastChange = $state<{ key: string; kind: "set" | "reset"; before: Val | undefined; at: number } | null>(null);
+  lastChange = $state<{ key: string; kind: "set" | "reset"; before: Val | undefined; extra?: [string, Val][]; at: number } | null>(null);
 
   /** Saves a value; it shows at once and is taken back if the save fails. */
   async set(key: string, value: unknown, opts: { record?: boolean } = {}) {
@@ -101,6 +130,7 @@ class Settings {
     } catch (e) {
       this.errors[key] = errText(e);
       if (before) this.values = { ...this.values, [key]: before };
+      else delete this.values[key];
       for (const f of this.listeners) f();
     }
   }
@@ -112,6 +142,19 @@ class Settings {
     if (ok && opts.record) this.lastChange = { key, kind: "reset", before, at: Date.now() };
     await this.load();
     return ok;
+  }
+
+  /** Views combines two independently pinned values. Undo only successful resets. */
+  async resetRow(def: Def) {
+    const saved: [string, Val][] = [];
+    for (const key of rowKeys(def)) {
+      const before = this.values[key];
+      if (before?.source === "ui" && await this.reset(key)) saved.push([key, before]);
+    }
+    if (saved.length) {
+      const [[key, before], ...extra] = saved;
+      this.lastChange = { key, before, extra, kind: "reset", at: Date.now() };
+    }
   }
 
   /** Resets each key; returns the keys whose reset failed (their errors are on their rows). */
@@ -128,10 +171,14 @@ class Settings {
     this.lastChange = null;
     if (Date.now() - c.at > 6000) return ""; // the toast offering it is gone
     const label = this.def(rowKey(c.key))?.label || c.key;
-    if (this.source(c.key) === "toml") return `Cannot undo: ${label} is set in config.toml.`;
-    const a = undoAction(c.before);
-    if (a.kind === "reset") await this.reset(c.key); else await this.set(c.key, a.value);
-    return this.errors[c.key] ? `Could not undo ${label}: ${this.errors[c.key]}` : `Undid ${label}.`;
+    const restore: [string, Val | undefined][] = [[c.key, c.before], ...(c.extra ?? [])];
+    if (restore.some(([key]) => this.source(key) === "toml")) return `Cannot undo: ${label} is set in config.toml.`;
+    for (const [key, before] of restore) {
+      const a = undoAction(before);
+      if (a.kind === "reset") await this.reset(key); else await this.set(key, a.value);
+      if (this.errors[key]) return `Could not undo ${label}: ${this.errors[key]}`;
+    }
+    return `Undid ${label}.`;
   }
 
   toml(): Promise<string> { return S<string>("TOML"); }

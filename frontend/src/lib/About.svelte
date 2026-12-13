@@ -56,7 +56,7 @@
     nav.rebuild = false; nav.palette = false;
     void tick().then(() => document.querySelector<HTMLTextAreaElement>("[data-prompt-draft]")?.focus());
   }
-  function reviewApprovals() { onNavigate(); nav.settingsGroup = "Agents"; go("settings"); }
+  function reviewApprovals() { onNavigate(); nav.settingsGroup = "Approvals"; go("settings"); }
   function reviewKnowledge() { onNavigate(); nav.configTab = 'library'; go('config'); }
   async function restart() {
     error = '';

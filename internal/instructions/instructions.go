@@ -16,6 +16,9 @@
 //     read on 2026-11-15: GEMINI.md and AGENTS.md walking up from the working
 //     directory to the repository root; globally ~/.gemini/GEMINI.md,
 //     ~/.gemini/AGENTS.md and their ~/.gemini/config/ counterparts.
+//   - opencode 2.5.0, observed in a sandbox on 2026-12-09: AGENTS.md in the
+//     project and <config>/AGENTS.md ($XDG_CONFIG_HOME/opencode). With
+//     AGENTS.md there it read no CLAUDE.md, so it is not credited with one.
 //
 // The one write is CreateFrom: a new file only (exclusive create, never an
 // overwrite), with the exact text a preview showed.
@@ -45,7 +48,7 @@ var projectFiles = []candidate{
 	{"CLAUDE.md", []string{"claude", "copilot"}},
 	{"CLAUDE.local.md", []string{"claude"}},
 	{".claude/CLAUDE.md", []string{"claude"}},
-	{"AGENTS.md", []string{"claude", "codex", "copilot", "gemini"}},
+	{"AGENTS.md", []string{"claude", "codex", "copilot", "gemini", "opencode"}},
 	{"AGENTS.override.md", []string{"codex"}},
 	{".github/copilot-instructions.md", []string{"copilot"}},
 	{"GEMINI.md", []string{"copilot", "gemini"}},
@@ -177,6 +180,9 @@ func Global(h agent.Homes) Matrix {
 			files = append(files, stat("~/.gemini/"+rel, filepath.Join(g, filepath.FromSlash(rel)), []string{"gemini"}))
 		}
 	}
+	if c := h.OpencodeConfig; c != "" {
+		files = append(files, stat("~/.config/opencode/AGENTS.md", filepath.Join(c, "AGENTS.md"), []string{"opencode"}))
+	}
 	return discoveryMatrix("global", files, h)
 }
 
@@ -186,6 +192,9 @@ func GlobalDirs(h agent.Homes) []string {
 	dirs := []string{h.Claude, h.Codex, h.Copilot}
 	if g := h.GeminiDir(); g != "" {
 		dirs = append(dirs, g, h.GeminiConfig())
+	}
+	if h.OpencodeConfig != "" {
+		dirs = append(dirs, h.OpencodeConfig)
 	}
 	return dirs
 }

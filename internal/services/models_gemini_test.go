@@ -30,7 +30,7 @@ func TestGeminiChoicesAreRecentFirstThenAgyModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ModelChoice{{"gemini-4-alpha-high", true}, {"gemini-4-alpha-medium", false}}
+	want := []ModelChoice{{Name: "gemini-4-alpha-high", Recent: true}, {Name: "gemini-4-alpha-medium"}}
 	if !reflect.DeepEqual(got.Models, want) || got.CatalogError != "" || got.Current.Model != "" {
 		t.Errorf("choices = %+v", got)
 	}
@@ -63,7 +63,7 @@ func TestGeminiListingThatFailsIsAVisibleError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got.Models, []ModelChoice{{"gemini-4-alpha-high", true}}) || !strings.Contains(got.CatalogError, "not signed in") {
+	if !reflect.DeepEqual(got.Models, []ModelChoice{{Name: "gemini-4-alpha-high", Recent: true}}) || !strings.Contains(got.CatalogError, "not signed in") {
 		t.Errorf("failed listing: %+v", got)
 	}
 	clock = clock.Add(geminiRetry + time.Second)

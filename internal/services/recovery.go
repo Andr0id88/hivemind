@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Andr0id88/hivemind/internal/agent"
+	"github.com/Andr0id88/hivemind/internal/agent/opencode"
 	"github.com/Andr0id88/hivemind/internal/launch"
 	"github.com/Andr0id88/hivemind/internal/live"
 	"github.com/Andr0id88/hivemind/internal/overview"
@@ -187,7 +187,10 @@ func (s *RecoveryService) observations() map[string]live.Proc {
 // a source tied to the process itself. That source is live.Proc.Session,
 // which live.Scan fills for agy from the presence lock that process holds
 // and which is kept as it is (live.Match never matches agy by folder
-// either). Without it, recovery offers ContinueLatest.
+// either). Without it, recovery offers ContinueLatest. opencode is matched
+// by folder like the others, as a fallback: a terminal Hivemind starts names
+// its session on the command line (opencode --session), which live.Scan
+// reads, and a resumed one does too.
 func matchedByFolder(agentID string) bool { return agentID != "gemini" }
 
 // matchSessions is procs by terminal, each with the conversation id read from
@@ -382,11 +385,15 @@ func (s *RecoveryService) item(e recovery.Entry, panes []workspace.Pane, server 
 		it.Status = "Interrupted process · cannot be restored"
 		return it
 	}
+	if e.Conversation != "" && len(launch.Resume(e.Kind, e.Conversation, "").Argv) == 0 {
+		it.Status = "Invalid conversation ID · cannot resume"
+		return it
+	}
 	if e.Conversation == "" && len(launch.Continue(e.Kind, "").Argv) == 0 {
 		it.Status = "Interrupted agent · no saved conversation ID"
 		return it
 	}
-	if _, err := exec.LookPath(agent.Binary(e.Kind)); err != nil {
+	if _, err := agent.LookPath(agent.Binary(e.Kind)); err != nil {
 		it.Status = "Agent unavailable · install or restore it on PATH, then retry"
 		return it
 	}
@@ -398,8 +405,27 @@ func (s *RecoveryService) item(e recovery.Entry, panes []workspace.Pane, server 
 	}
 	if s.hub != nil {
 		file := s.hub.Store.SessionFile(e.Kind, e.Conversation)
-		if file != "" {
-			if _, err := os.Stat(file); err != nil {
+		if e.Kind == "opencode" {
+			// --session also creates a session. Only offer Resume if
+			// the saved ID still exists, even before the first scan.
+			if file == "" {
+				file = agent.SessionPath(opencode.Path(agent.OpencodeDataDir()), e.Conversation)
+			}
+			if _, err := opencode.ReadSession(file); err != nil {
+				switch {
+				case errors.Is(err, os.ErrNotExist):
+					it.Status = "Saved OpenCode conversation unavailable · restore it and retry"
+				case errors.Is(err, agent.ErrRetry):
+					it.Status = "OpenCode is writing the database · retry shortly"
+				case errors.Is(err, opencode.ErrNoSchema):
+					it.Status = "Incompatible database · an OpenCode 2 database is required"
+				default:
+					it.Status = "Could not read the OpenCode database · check file permissions and database integrity"
+				}
+				return it
+			}
+		} else if file != "" {
+			if _, err := agent.StatFile(file); err != nil {
 				it.Status = "Saved conversation file unavailable · restore it and retry"
 				return it
 			}

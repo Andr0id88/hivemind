@@ -63,6 +63,7 @@ const BASE_BINDINGS: Binding[] = [
   { command: "terminal.close", keys: ["g q"], group: "Terminals", scope: "global" },
   { command: "terminal.new", keys: ["g n"], group: "Terminals", scope: "global" },
   { command: "terminal.continue", keys: ["g e"], group: "Terminals", scope: "global" },
+  { command: "bug.hunt", keys: ["leader b"], group: "Workspace", scope: "global" },
   { command: "agent.menu", keys: ["leader a"], group: "Workspace", scope: "global" },
   { command: "terminal.fullscreen", keys: ["leader ctrl+f"], group: "Terminals", scope: "global" },
   // While their view is shown.
@@ -84,9 +85,9 @@ const BASE_BINDINGS: Binding[] = [
   { command: "navigation.menu", keys: ["leader m"], group: "Go to", scope: "global" },
 ];
 
-// Preserve navigation aliases, but S/T open pickers, A opens Agent, and V is voice.
+// Preserve navigation aliases, but S/T open pickers, A opens Agent, B starts Bug hunt, and V is voice.
 // The main menu teaches just the daily actions; aliases live in advanced help.
-const pickerNavigation = new Set(["go.sessions", "go.terminals", "go.analytics", "go.tasks", "inbox.show", "preview.show", "view.input", "go.brain"]);
+const pickerNavigation = new Set(["go.sessions", "go.terminals", "go.analytics", "go.tasks", "go.board", "inbox.show", "preview.show", "view.input", "go.brain"]);
 export const DEFAULT_BINDINGS: Binding[] = BASE_BINDINGS.map((b) => ({
   ...b,
   keys: [...b.keys, ...(b.scope === "global" && !pickerNavigation.has(b.command) ? b.keys.filter((k) => k.startsWith("g ")).map((k) => `leader ${k.slice(2)}`) : [])],
@@ -94,7 +95,7 @@ export const DEFAULT_BINDINGS: Binding[] = BASE_BINDINGS.map((b) => ({
 
 export const LEADER_ACTIONS: Record<string, string> = {
   "voice.open": "Voice typing", "sessions.open": "Sessions", "terminal.switch": "Terminals", "terminal.new": "New terminal",
-  "agent.menu": "Agent", "prompts.saved": "Prompts", "agents.working": "Working agents", "needs.next": "Next one needing you",
+  "agent.menu": "Agent", "bug.hunt": "Bug hunt", "prompts.saved": "Prompts", "agents.working": "Working agents", "needs.next": "Next one needing you",
   "palette.open": "Commands",
   "team.start": "Team roles",
   "project.choose": "Project",

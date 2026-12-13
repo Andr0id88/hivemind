@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/progress"
 )
 
@@ -185,6 +186,22 @@ func readSession(agentID, path string, full bool) (Status, []string, error) {
 	if agentID == "gemini" {
 		s, err := antigravityStatus(path)
 		return s, nil, err
+	}
+	if _, session := agent.SplitSessionPath(path); session != "" {
+		// A session inside a shared database has no transcript to tail.
+		// Read from its database (opencode); otherwise, or when the
+		// database cannot be read, the unknown-agent fallback, as of the
+		// database's last change.
+		fi, err := agent.StatFile(path)
+		if err != nil {
+			return Status{}, nil, err
+		}
+		if agentID == "opencode" {
+			if s, ok := opencodeStatus(path); ok {
+				return s, nil, nil
+			}
+		}
+		return Status{State: Working, Since: fi.ModTime()}, nil, nil
 	}
 	ls, fi, err := tail(path)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/handover"
+	"github.com/Andr0id88/hivemind/internal/launch"
 	"github.com/Andr0id88/hivemind/internal/prefs"
 	"github.com/Andr0id88/hivemind/internal/settings"
 	"github.com/Andr0id88/hivemind/internal/userconfig"
@@ -40,8 +41,28 @@ type partnerFile struct {
 	Conversation string `json:"conversation,omitempty"` // recorded when it finishes
 }
 
+// handoverTargets are the agents that can take a handover: the partner
+// writes into the handover directory, which some agents cannot be given.
+func handoverTargets() []string {
+	var ids []string
+	for _, id := range agent.IDs {
+		if launch.CheckAddDirs(id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func handoverTargetList() string {
+	ids := handoverTargets()
+	if len(ids) < 2 {
+		return strings.Join(ids, "")
+	}
+	return strings.Join(ids[:len(ids)-1], ", ") + " or " + ids[len(ids)-1]
+}
+
 func setupHandoverStart(fs *flag.FlagSet) func(*call) error {
-	to := fs.String("to", "", "the agent to hand over to: "+agentList(" or "))
+	to := fs.String("to", "", "the agent to hand over to: "+handoverTargetList())
 	model := fs.String("model", "", "its model; empty for its own choice")
 	var files stringsFlag
 	fs.Var(&files, "file", "a file the partner should look at (repeatable)")
@@ -53,9 +74,11 @@ func setupHandoverStart(fs *flag.FlagSet) func(*call) error {
 		task := strings.TrimSpace(strings.Join(c.args, " "))
 		switch {
 		case *to == "":
-			return usagef("hand over to whom? --to %s", strings.Join(agent.IDs, "|"))
+			return usagef("hand over to whom? --to %s", strings.Join(handoverTargets(), "|"))
 		case !slices.Contains(agent.IDs, *to):
-			return usagef("no agent %q: %s", *to, agentList(" or "))
+			return usagef("no agent %q: %s", *to, handoverTargetList())
+		case launch.CheckAddDirs(*to) != nil:
+			return usagef("%s cannot take a handover: %v; hand over to %s", agent.DisplayName(*to), launch.CheckAddDirs(*to), handoverTargetList())
 		case task == "":
 			return usagef(`hand over what? hive handover --to %s "<task>"`, *to)
 		case *timeout <= 0:

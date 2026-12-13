@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/Andr0id88/hivemind/internal/gitroot"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -161,6 +161,119 @@ func parseGemini(s *Source) error {
 	return nil
 }
 
+// parseOpencode reads opencode's global and per-agent "permission" key: one decision for
+// everything, or actions mapped to a decision or to resource patterns and
+// their decisions ({"edit": "ask", "bash": {"git *": "allow"}}), in the
+// file's order.
+func parseOpencode(s *Source) error {
+	m, err := object(s.Text)
+	if err != nil {
+		return fmt.Errorf("opencode.json is malformed or uses comments or trailing commas, which Hivemind does not read: %w", err)
+	}
+	s.Message = "Rules come from permission and agent.<name>.permission in opencode.json. Hivemind shows each source separately and does not edit it or calculate effective permissions."
+	if err := opencodePermission(s, m["permission"], "permission"); err != nil {
+		return err
+	}
+	if raw := m["agent"]; len(raw) > 0 && string(raw) != "null" {
+		agents, err := orderedObject(raw)
+		if err != nil {
+			return fmt.Errorf("agent: %w", err)
+		}
+		for _, a := range agents {
+			var def struct {
+				Permission json.RawMessage `json:"permission"`
+			}
+			if err := json.Unmarshal(a.value, &def); err != nil {
+				return fmt.Errorf("agent.%s: %w", a.key, err)
+			}
+			start := len(s.Rules)
+			if err := opencodePermission(s, def.Permission, "agent."+a.key+".permission"); err != nil {
+				return err
+			}
+			for i := start; i < len(s.Rules); i++ {
+				s.Rules[i].Explanation = "Agent " + a.key + " only. " + s.Rules[i].Explanation
+			}
+		}
+	}
+	return nil
+}
+
+func opencodePermission(s *Source, raw json.RawMessage, key string) error {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	effect := func(raw json.RawMessage, where string) (string, error) {
+		var d string
+		if err := json.Unmarshal(raw, &d); err != nil || (d != "allow" && d != "ask" && d != "deny") {
+			return "", fmt.Errorf("%s: expected allow, ask or deny", where)
+		}
+		return d, nil
+	}
+	if t := strings.TrimSpace(string(raw)); strings.HasPrefix(t, `"`) {
+		d, err := effect(raw, key)
+		if err != nil {
+			return err
+		}
+		s.Rules = append(s.Rules, Rule{Pattern: "*", Decision: d, NativeDecision: d, Explanation: decisionText(d) + " Applies to every action opencode asks about.", Locator: key})
+		return nil
+	}
+	actions, err := orderedObject(raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	for _, a := range actions {
+		where := key + "." + a.key
+		if t := strings.TrimSpace(string(a.value)); strings.HasPrefix(t, `"`) {
+			d, err := effect(a.value, where)
+			if err != nil {
+				return err
+			}
+			s.Rules = append(s.Rules, Rule{Pattern: a.key, Decision: d, NativeDecision: d, Explanation: decisionText(d) + " Applies to every " + a.key + " request.", Locator: where})
+			continue
+		}
+		patterns, err := orderedObject(a.value)
+		if err != nil {
+			return fmt.Errorf("%s: expected allow, ask, deny or an object of patterns", where)
+		}
+		for _, p := range patterns {
+			kb, _ := json.Marshal(p.key)
+			loc := where + "[" + string(kb) + "]"
+			d, err := effect(p.value, loc)
+			if err != nil {
+				return err
+			}
+			s.Rules = append(s.Rules, Rule{Pattern: a.key + "(" + p.key + ")", Decision: d, NativeDecision: d, Explanation: decisionText(d) + " Resource pattern for " + a.key + "; interpreted by opencode.", Locator: loc})
+		}
+	}
+	return nil
+}
+
+type member struct {
+	key   string
+	value json.RawMessage
+}
+
+// orderedObject is a JSON object's members in the order they appear.
+func orderedObject(raw json.RawMessage) ([]member, error) {
+	d := json.NewDecoder(strings.NewReader(string(raw)))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return nil, errors.New("expected a JSON object")
+	}
+	var out []member
+	for d.More() {
+		tok, err := d.Token()
+		if err != nil {
+			return nil, err
+		}
+		var v json.RawMessage
+		if err := d.Decode(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, member{tok.(string), v})
+	}
+	return out, nil
+}
+
 func parseTOML(s *Source) error {
 	var m map[string]any
 	if err := toml.Unmarshal([]byte(s.Text), &m); err != nil {
@@ -291,32 +404,8 @@ func permissionRoot(dir string) string {
 	if p, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = p
 	}
-	for p := dir; ; p = filepath.Dir(p) {
-		git := filepath.Join(p, ".git")
-		if st, err := os.Stat(git); err == nil {
-			if st.IsDir() {
-				return p
-			}
-			if b, err := readFile(git); err == nil && strings.HasPrefix(string(b), "gitdir: ") {
-				gd := strings.TrimSpace(strings.TrimPrefix(string(b), "gitdir: "))
-				if !filepath.IsAbs(gd) {
-					gd = filepath.Join(p, gd)
-				}
-				if b, err := readFile(filepath.Join(gd, "commondir")); err == nil {
-					common := strings.TrimSpace(string(b))
-					if !filepath.IsAbs(common) {
-						common = filepath.Join(gd, common)
-					}
-					if filepath.Base(filepath.Clean(common)) == ".git" {
-						return filepath.Dir(filepath.Clean(common))
-					}
-				}
-				return p
-			}
-		}
-		if filepath.Dir(p) == p {
-			break
-		}
+	if _, main := gitroot.Find(dir); main != "" {
+		return main
 	}
 	return dir
 }

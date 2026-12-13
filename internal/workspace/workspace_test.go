@@ -278,3 +278,86 @@ func TestNamesAndDirsAreNotFormats(t *testing.T) {
 		t.Errorf("window = %q; want the name and directory as written", out)
 	}
 }
+
+// Hold both callers after load-buffer so neither gets to paste first.
+func TestConcurrentPastesKeepTheirOwnText(t *testing.T) {
+	w := testWS(t)
+	dir := t.TempDir()
+	real, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := w.RunID(Place{Where: "session", Command: "cat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := w.RunID(Place{Where: Window, Command: "cat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_TMUX", real)
+	t.Setenv("BARRIER", dir)
+	const wrapper = `#!/bin/sh
+set -eu
+if [ "$5" = load-buffer ]; then
+    "$REAL_TMUX" "$@"
+    touch "$BARRIER/ready-$$"
+    while [ "$(ls "$BARRIER"/ready-* | wc -l)" -lt 2 ]; do sleep 0.01; done
+else
+    exec "$REAL_TMUX" "$@"
+fi
+`
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(wrapper), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	pastes := map[string]string{first: "first text", second: "second text"}
+	errs := make(chan error, len(pastes))
+	for pane, text := range pastes {
+		go func() { errs <- w.Paste(pane, text) }()
+	}
+	for range pastes {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	for pane, text := range pastes {
+		got, err := w.output("capture-pane", "-p", "-t", pane)
+		if err != nil || strings.TrimSpace(got) != text {
+			t.Errorf("pane %s got %q, want %q: %v", pane, strings.TrimSpace(got), text, err)
+		}
+	}
+}
+
+func TestFailedPasteLeavesNoHandbackBuffer(t *testing.T) {
+	w := testWS(t)
+	if err := w.run("new-session", "-d", "-s", w.Session, "sleep 60"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Paste("%9999", "undelivered"); err == nil {
+		t.Fatal("missing pane accepted")
+	}
+	got, err := w.output("list-buffers")
+	if err != nil || got != "" {
+		t.Fatalf("buffers %q, err %v", got, err)
+	}
+}
+
+func TestPanesCheckedPreservesSeparatorsAndLiteralEscapes(t *testing.T) {
+	w := testWS(t)
+	dir := filepath.Join(t.TempDir(), "a\tb\tc\n%09%0A%25 ø")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const name = "review %09 %0A %25"
+	if err := w.run("new-session", "-d", "-s", w.Session, "-n", name, "-c", dir, "sleep 60"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Run(Place{Where: Window, Name: "other", Command: "sleep 60"}); err != nil {
+		t.Fatal(err)
+	}
+	panes, err := w.PanesChecked()
+	if err != nil || len(panes) != 2 || panes[0].Dir != dir || panes[0].WindowName != name || panes[1].WindowName != "other" {
+		t.Fatalf("panes %+v, err %v", panes, err)
+	}
+}

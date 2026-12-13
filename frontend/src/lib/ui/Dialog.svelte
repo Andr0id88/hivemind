@@ -4,14 +4,14 @@
   import { popup } from "../popups.svelte";
   import Button from "./Button.svelte";
 
-  let { title, children, onclose, busy = false, restoreFocus = true, onkey, wide = false, fullscreen = false, workspace = false, minimized = false, ontoggleMinimized, heading, flush = false, centered = false, height }: {
+  let { title, children, onclose, busy = false, restoreFocus = true, onkey, wide = false, fullscreen = false, workspace = false, minimized = false, ontoggleMinimized, heading, flush = false, centered = false, width, height }: {
     title: string; children: Snippet; onclose: () => void; busy?: boolean; restoreFocus?: boolean;
     onkey?: (e: KeyboardEvent) => boolean; wide?: boolean; fullscreen?: boolean;
     workspace?: boolean;
     minimized?: boolean; ontoggleMinimized?: () => void;
     heading?: Snippet; flush?: boolean; centered?: boolean;
     /** Stable frame height, clamped to the viewport. Children manage their own scrolling. */
-    height?: string;
+    width?: string; height?: string;
   } = $props();
   let box: HTMLDivElement | undefined = $state();
   let from: HTMLElement | null = null;
@@ -107,7 +107,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" class:workspace class:fullscreen class:minimized class:centered onclick={() => { if (!busy && !minimized) onclose(); }}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div use:popup class="box popup-surface" class:workspace class:wide class:fullscreen class:flush class:bounded={!!height} style:width={workspace?`calc(100% - ${workspaceLeft}px)`:undefined} style:height={fullscreen ? undefined : height} role="dialog" aria-label={title} aria-modal={!minimized} tabindex="-1" bind:this={box} onkeydown={key} onclick={(e) => e.stopPropagation()}>
+  <div use:popup class="box popup-surface" class:workspace class:wide class:fullscreen class:flush class:bounded={!!height} style:width={workspace?`calc(100% - ${workspaceLeft}px)`:width} style:height={fullscreen ? undefined : height} role="dialog" aria-label={title} aria-modal={!minimized} tabindex="-1" bind:this={box} onkeydown={key} onclick={(e) => e.stopPropagation()}>
     <header>{#if heading}{@render heading()}{:else}<h2>{title}</h2>{/if}{#if ontoggleMinimized}<div class="window-actions"><Button size="sm" onclick={ontoggleMinimized} disabled={busy} aria-expanded={!minimized}>{minimized ? "Restore" : "Minimize"}</Button>{#if minimized}<Button size="sm" onclick={onclose} disabled={busy}>Close</Button>{/if}</div>{:else if !busy}<kbd class="escape" aria-hidden="true">Esc</kbd>{/if}</header>
     {@render children()}
   </div>

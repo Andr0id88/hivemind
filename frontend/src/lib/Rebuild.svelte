@@ -139,7 +139,7 @@
   }
   function openDevelopment() {
     keepOpen(); restoreFocus = false; nav.rebuild = false;
-    nav.settingsGroup = "Build & updates"; go("settings");
+    nav.settingsGroup = "About"; go("settings");
   }
   function openVoice() {
     keepOpen(); restoreFocus = false; reviewVoice = true;
@@ -150,7 +150,7 @@
     void tick().then(() => document.querySelector<HTMLTextAreaElement>("[data-prompt-draft]")?.focus());
   }
   function openApprovals() {
-    keepOpen(); restoreFocus = false; nav.rebuild = false; nav.settingsGroup = "Agents"; go("settings");
+    keepOpen(); restoreFocus = false; nav.rebuild = false; nav.settingsGroup = "Approvals"; go("settings");
   }
   function openKnowledge() {
     keepOpen(); restoreFocus = false; nav.rebuild = false;

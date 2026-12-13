@@ -9,6 +9,8 @@ async function navigation(){
  // Exercise the real command handlers with controlled tmux replies and focus.
  const source=readFileSync(new URL('../src/lib/keys/global.ts',import.meta.url),'utf8').replace(/^import .*;\n/gm,'');
  const prefix=`
+ import {settingsTools,toolKeywords} from "${new URL('../src/lib/settings-navigation.ts',import.meta.url).href}";
+ import {groupName} from "${new URL('../src/lib/settings-model.ts',import.meta.url).href}";
  const AGENTS=[],VIEWS=[{id:"hive",name:"Work"},{id:"brain",name:"Knowledge"},{id:"overview",name:"Overview"},{id:"sessions",name:"Sessions"}];
  const openDictation=()=>{};
  const nav={view:'settings',picker:null,palette:false,paletteMode:'prompts',workTab:'issues'};
@@ -95,4 +97,13 @@ test('legacy destinations select the right hub section and close context dialog'
  for(const [tab,expected] of [['library','instructions'],['source','instructions'],['skills','skills'],['prompts','prompts']]){f.nav.configTab=tab;m.go('config');assert.equal(f.nav.knowledgeTab,expected);}
  m.go('brain');assert.equal(f.nav.knowledgeTab,'memories');
  f.nav.terminalContext=true;m.go('overview');assert.equal(f.nav.terminalContext,false);
+});
+
+test('settings tools open their own page without invoking an update or a build',async()=>{
+ const m=await navigation(),f=m.fixture;m.registerGlobal();
+ for(const [id,group] of [['updates.open','About'],['install.health','Health'],['settings.approvals','Approvals'],['settings.voice','Voice']]){
+  f.nav.view='sessions';
+  f.commands.all.find(c=>c.id===id).run({list:null});
+  assert.equal(f.nav.view,'settings');assert.equal(f.nav.settingsGroup,group);
+ }
 });

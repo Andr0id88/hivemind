@@ -35,7 +35,7 @@ func CanonicalView(id string) string {
 	}
 }
 
-var agentChoices = []Choice{{"claude", "Claude Code"}, {"codex", "Codex"}, {"copilot", "Copilot"}, {"gemini", "Gemini"}}
+var agentChoices = []Choice{{"claude", "Claude Code"}, {"codex", "Codex"}, {"copilot", "Copilot"}, {"gemini", "Gemini"}, {"opencode", "opencode"}}
 
 // voiceLanguages are the languages offered for dictation; any other
 // two- or three-letter whisper.cpp language code is accepted too.
@@ -51,16 +51,19 @@ var voiceLanguages = []Choice{
 const VoiceLanguage = `^(auto|[a-z]{2,3})$`
 
 // councilChoices are the agents with a read-only headless run: the council
-// asks only those (agent.Unsupported says which cannot).
-var councilChoices = func() []Choice {
+// asks only those (agent.Unsupported says which cannot). manual picks the
+// agents never chosen automatically (council.include) or every other one
+// (council.leave_out).
+func councilChoices(manual bool) []Choice {
 	var out []Choice
 	for _, c := range agentChoices {
-		if agent.Why(c.Value, agent.CapHeadless) == "" {
+		a, _ := agent.Lookup(c.Value)
+		if agent.Why(c.Value, agent.CapHeadless) == "" && a.Manual == manual {
 			out = append(out, c)
 		}
 	}
 	return out
-}()
+}
 
 const hhmm = `^$|^([01][0-9]|2[0-3]):[0-5][0-9]$`
 
@@ -86,8 +89,13 @@ var defs = []Def{
 
 	// Sidebar
 	{Key: "sidebar.theme", Group: "Sidebar", Label: "Sidebar theme", Kind: Enum, Default: "leaves",
-		Choices: []Choice{{"leaves", "Glass Leaves"}, {"orion", "Orion Dark"}, {"aurora", "Aurora Flow"}, {"motion", "Circuit Motion"}, {"spine", "Hive Spine"}, {"wall", "Hive Wall"}, {"living", "Living Spine"}, {"iris", "Obsidian Iris"}, {"vault", "Hive Vault"}, {"tidal", "Tidal Glass"}, {"scale", "Night Scale"}},
-		Help:    "Choose the sidebar's frame, selection style and artwork. Applies immediately; terminal appearance is separate."},
+		Choices: []Choice{
+			{"leaves", "Glass Leaves"}, {"orion", "Orion Dark"}, {"industrial", "Industrial Stealth"},
+			{"aurora", "Aurora Flow"}, {"circuit", "Circuit Nexus"}, {"wall", "Hive Wall"},
+			{"living", "Living Spine"}, {"iris", "Obsidian Iris"}, {"vault", "Hive Vault"},
+			{"tidal", "Tidal Glass"}, {"scale", "Night Scale"},
+		},
+		Help: "Choose the sidebar's frame, selection style and artwork. Applies immediately; terminal appearance is separate."},
 	{Key: "sidebar.accent", Group: "Sidebar", Label: "Accent colour", Kind: Enum, Default: "theme",
 		Choices: []Choice{{"theme", "Theme default"}, {"ice", "Ice"}, {"cyan", "Cyan"}, {"gold", "Gold"}, {"violet", "Violet"}, {"green", "Green"}},
 		Help:    "Tint the sidebar's lights and selection independently of its theme. Provider logos and attention colours keep their meaning."},
@@ -173,16 +181,20 @@ var defs = []Def{
 		Help: "Where the folder picker looks for projects. Empty for ~/repo when it exists, otherwise your home folder."},
 	{Key: "prompts.dir", Group: "Agents", Label: "Saved prompts folder", Kind: String, Default: "", Placeholder: "~/.config/hivemind/prompts",
 		Help: "Where saved prompts are kept, one Markdown file each; empty for ~/.config/hivemind/prompts. Any folder works, for example one you keep in version control."},
+	{Key: "bug_hunt.model", Group: "Agents", Label: "Bug hunt model", Kind: String, Default: "",
+		Pattern: `^([A-Za-z0-9][A-Za-z0-9._:/\[\]-]*)?$`,
+		Help:    "Preferred OpenCode model for Leader B. Only models with a local endpoint are offered. A local service can forward requests upstream."},
 	{Key: "pair.opens", Group: "Agents", Label: "Partner opens", Kind: Enum, Default: "right",
 		Choices: []Choice{{"right", "To the right"}, {"down", "Below"}, {"window", "In a new window"}},
 		Help:    "Where the Agent menu opens a second opinion, review, pair or council, beside a workspace pane. A terminal tab always gets a window."},
-	{Key: "council.leave_out", Group: "Agents", Label: "Council members", Kind: List, Default: []string{}, Choices: councilChoices,
-		Help: "Who the council asks; untick to leave an agent out. The synthesis is written by one of those asked. (config.toml lists who is left out.)"},
-
+	{Key: "council.leave_out", Group: "Agents", Label: "Council members", Kind: List, Default: []string{}, Choices: councilChoices(false),
+		Help: "Who the council asks; untick to leave an agent out. The synthesis is written by one of those asked."},
+	{Key: "council.include", Group: "Agents", Label: "Also on the council", Kind: List, Default: []string{}, Choices: councilChoices(true),
+		Help: "Agents never chosen automatically join the council only when ticked here. They answer but are never picked to write the synthesis."},
 	// Startup
-	{Key: "views.order", Group: "Startup", Label: "Views", Kind: List, Default: []string{}, Choices: viewChoices,
+	{Key: "views.order", Group: "Views", Label: "Views", Kind: List, Default: []string{}, Choices: viewChoices,
 		Help: "Their order in the sidebar; untick to hide one. Its g key and the palette still reach it."},
-	{Key: "views.hidden", Group: "Startup", Kind: List, Default: []string{}, Choices: viewChoices, NoRow: true},
+	{Key: "views.hidden", Group: "Views", Kind: List, Default: []string{}, Choices: viewChoices, NoRow: true},
 	{Key: "startup.view", Group: "Startup", Label: "Open at start", Kind: Enum, Default: "overview",
 		Choices: append([]Choice{{"last", "The last one used"}}, viewChoices...), Legacy: legacyViewChoices},
 	{Key: "startup.last", Group: "Startup", Kind: String, Default: "", NoRow: true, TOML: "-"},

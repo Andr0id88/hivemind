@@ -206,6 +206,7 @@ func TestCopilotLocationsAndLegacy(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(project, ".git"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	fixture(t, filepath.Join(project, ".git", "HEAD"), "ref: refs/heads/main\n")
 	doc := map[string]any{"locations": map[string]any{project: map[string]any{"tool_approvals": []any{map[string]any{"kind": "commands", "commandIdentifiers": []string{"git status", "go test:*"}}, map[string]any{"kind": "write"}}, "allowed_directories": []string{other}}, other: map[string]any{"tool_approvals": []any{map[string]any{"kind": "commands", "commandIdentifiers": []string{"npm test"}}}}}}
 	b, _ := json.Marshal(doc)
 	s := Source{Text: string(b)}
@@ -246,6 +247,7 @@ func TestCopilotWorktreeRoot(t *testing.T) {
 	main, work := t.TempDir(), t.TempDir()
 	gd := filepath.Join(main, ".git", "worktrees", "branch")
 	fixture(t, filepath.Join(work, ".git"), "gitdir: "+gd+"\n")
+	fixture(t, filepath.Join(gd, "HEAD"), "ref: refs/heads/branch\n")
 	fixture(t, filepath.Join(gd, "commondir"), "../..\n")
 	if got := permissionRoot(work); got != main {
 		t.Fatalf("got %s, want %s", got, main)

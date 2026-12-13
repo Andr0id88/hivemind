@@ -1,10 +1,15 @@
 // Build first. Serves only this worktree's dist; all RPCs are fixtures.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+// Keep rendered theme choices in sync with the actual backend schema.
+const themeDefinition = ['SIDEBAR_THEME_REVIEW','SIDEBAR_LIVING_REVIEW','SIDEBAR_SETTINGS_REVIEW'].some(k=>process.env[k]==='1')
+  ? JSON.parse(execFileSync('go',['run',fileURLToPath(new URL('./testdata/settings-schema.go',import.meta.url))],{encoding:'utf8'})).find(d=>d.key==='sidebar.theme')
+  : undefined;
 const dist = path.resolve(fileURLToPath(new URL('../dist/',import.meta.url)));
 const output = process.env.SIDEBAR_REVIEW_DIR || '/tmp/hivemind-sidebar-app';
 await fs.mkdir(output,{recursive:true});
@@ -36,6 +41,7 @@ const agents=['claude','codex','copilot'].map((id,i)=>({id,name:['Claude','Codex
   windows:[{name:i===2?'premium':'5h',label:i===2?'premium':'5h',state:'live',usedPct:[42,28,71][i],used:0,limit:0,unlimited:false,observedAt:now,resetsAt:reset,pace:-1,forecast:{enough:false,perHour:0}}]}));
 // Gemini review: a fourth agent with no limits to read, only today's turns.
 if(process.env.SIDEBAR_GEMINI_REVIEW==='1')agents.push({id:'gemini',name:'Gemini',found:true,probed:true,binary:'agy',version:'fixture',plan:'',quotaFrom:'not available',quotaReason:'Gemini does not report limits locally',today:{tokens:100,cacheReadPct:0,sessions:1,turns:Number(process.env.SIDEBAR_GEMINI_TURNS||3)},skipped:0,windows:[]});
+if(process.env.SIDEBAR_GEMINI_REVIEW==='1')agents.push({...agents[3],id:'opencode',name:'opencode',binary:'opencode',quotaReason:'opencode does not report limits locally'});
 function providerAgents() {
   if (!providerScenario) return missing ? agents.map((a,i)=>({...a,windows:i===0?[{...a.windows[0],state:'reset'}]:i===1?null:a.windows,error:i===2?'Could not read provider':undefined})) : agents;
   return agents.map((agent,index)=>{
@@ -71,7 +77,7 @@ await page.route('**/wails/runtime',async route=>{
     case 'SessionsService.UnlinkedTerminalSnapshot':result={text:'› Verify terminal previews\n\nChecking the exact Codex pane\nConversation identity is independent of terminal identity.\n\n✓ Readable terminal capture\nReady for review',columns:100,rows:24,capturedAt:now};break;
     case 'SettingsService.Schema': result=process.env.SIDEBAR_LIVING_REVIEW==='1'||process.env.SIDEBAR_THEME_REVIEW==='1'||process.env.SIDEBAR_SETTINGS_REVIEW==='1'?[
       ...(process.env.SIDEBAR_SETTINGS_REVIEW==='1'?[
-        {key:'startup.view',group:'Startup',label:'Open at start',kind:'enum',default:'overview',choices:[{value:'overview',label:'Overview'},{value:'last',label:'Last view'}]},
+        {key:'startup.view',group:'Views',label:'Open at start',kind:'enum',default:'overview',choices:[{value:'overview',label:'Overview'},{value:'last',label:'Last view'}]},
         {key:'startup.recovery',group:'Startup',label:'Workspace recovery at startup',kind:'enum',default:'ask',choices:[{value:'ask',label:'Ask at startup'},{value:'automatic',label:'Resume automatically'},{value:'fresh',label:'Start fresh'}]},
         {key:'defaults.agent',group:'Agents',label:'Default agent',kind:'enum',default:'claude',choices:[{value:'claude',label:'Claude'},{value:'codex',label:'Codex'}]},
         {key:'ui.scale',group:'Appearance',label:'UI scale',help:'Text and controls throughout the app.',kind:'float',default:1,min:.8,max:1.6,step:.1},
@@ -87,10 +93,10 @@ await page.route('**/wails/runtime',async route=>{
         {key:'terminal.line_background_opacity',group:'Terminals',label:'Coloured line opacity',kind:'float',default:.45,min:.1,max:1,step:.05},
         {key:'terminal.motion',group:'Terminals',label:'Background animation',kind:'enum',default:'calm',choices:[{value:'calm',label:'Calm'},{value:'still',label:'Still'},{value:'off',label:'Off'}]},
         {key:'terminal.hive_logo',group:'Terminals',label:'Hivemind logo',kind:'bool',default:true},
-        {key:'views.order',group:'Startup',label:'Views',help:'Order and visibility.',kind:'list',default:[],choices:[{value:'board',label:'Board'},{value:'brain',label:'Knowledge'}]},
-        {key:'views.hidden',group:'Startup',label:'',kind:'list',default:[],noRow:true}
+        {key:'views.order',group:'Views',label:'Views',help:'Order and visibility.',kind:'list',default:[],choices:[{value:'board',label:'Board'},{value:'brain',label:'Knowledge'}]},
+        {key:'views.hidden',group:'Views',label:'',kind:'list',default:[],noRow:true}
       ]:[]),
-      {key:'sidebar.theme',group:'Sidebar',label:'Sidebar theme',help:'Choose the sidebar frame, selection style and artwork. Applies immediately; terminal appearance is separate.',kind:'enum',default:'leaves',choices:[['leaves','Glass Leaves'],['orion','Orion Dark'],['aurora','Aurora Flow'],['motion','Circuit Motion'],['spine','Hive Spine'],['wall','Hive Wall'],['living','Living Spine'],['iris','Obsidian Iris'],['vault','Hive Vault'],['tidal','Tidal Glass'],['scale','Night Scale']].map(([value,label])=>({value,label}))},
+      themeDefinition,
       {key:'sidebar.accent',group:'Sidebar',label:'Accent colour',kind:'enum',default:'theme',choices:['theme','ice','cyan','gold','violet','green'].map(value=>({value,label:value==='theme'?'Theme default':value[0].toUpperCase()+value.slice(1)}))},
       {key:'sidebar.glow',group:'Sidebar',label:'Glow strength',kind:'enum',default:'balanced',choices:['subtle','balanced','vivid'].map(value=>({value,label:value[0].toUpperCase()+value.slice(1)}))}
     ]:[];break;
@@ -349,7 +355,7 @@ try {
     const lastBottom=await page.locator('[data-setting]').last().evaluate(e=>e.getBoundingClientRect().bottom),footTop=await page.locator('footer.toml').evaluate(e=>e.getBoundingClientRect().top);
     assert(lastBottom<=footTop,`last row (${lastBottom}) clears the sticky footer (${footTop})`);
     // Only changed: an unchanged category explains itself and offers the way back.
-    await rail('Startup').click();await page.getByRole('switch',{name:'Only changed',exact:true}).click();
+    await rail('Views').click();await page.getByRole('switch',{name:'Only changed',exact:true}).click();
     await page.getByText('No changed settings',{exact:true}).waitFor();await page.getByRole('button',{name:'Show all settings',exact:true}).click();
     assert.equal(await page.getByRole('switch',{name:'Only changed',exact:true}).isChecked(),false,'Show all settings turns the filter off');
     // Finding 1: Only changed on General lists the changes instead of claiming there are none.
@@ -359,10 +365,10 @@ try {
     assert.equal(await page.getByText('No changed settings',{exact:true}).count(),0,'General with Only changed shows the changes');
     await page.getByRole('switch',{name:'Only changed',exact:true}).click();
     // Finding 4: a hidden-view change counts on the rail and has a readable toast; Finding 6: reset keeps focus on the row.
-    await rail('Startup').click();
+    await rail('Views').click();
     await page.locator('[data-setting="views.order"]').getByRole('checkbox',{name:'Board'}).uncheck();
     await page.locator('.undo-toast').getByText('Views changed.',{exact:true}).waitFor();
-    await page.waitForFunction(()=>document.getElementById('rail-about-Startup')?.textContent==='1 changed');
+    await page.waitForFunction(()=>document.getElementById('rail-about-Views')?.textContent==='1 changed');
     await page.getByRole('button',{name:'Reset Views',exact:true}).click();
     await page.waitForFunction(()=>document.activeElement?.dataset?.setting==='views.order');
     await page.locator('.undo-toast').waitFor({state:'detached',timeout:7000});
@@ -388,7 +394,7 @@ try {
     await page.screenshot({path:`${output}/overview-with-orion.png`,fullPage:true});
     assert.equal(await page.locator('.grid.list>li').count(),3);
     const summary=await page.locator('.grid.list>li').first().locator('.session-summary').boundingBox(),capture=await page.locator('.grid.list>li').first().locator('.session-capture').boundingBox();assert(capture.x>summary.x+summary.width,'compiled app shows summary beside capture');
-    sidebarTheme='aurora';await load();await side().getByRole('button',{name:/Overview/}).first().click();await page.locator('.grid.list .screen pre').first().waitFor();await page.screenshot({path:`${output}/overview-with-aurora.png`,fullPage:true});
+    sidebarTheme='circuit';await load();await side().getByRole('button',{name:/Overview/}).first().click();await page.locator('.grid.list .screen pre').first().waitFor();await page.screenshot({path:`${output}/overview-with-circuit.png`,fullPage:true});
     await page.locator('.control-column').getByRole('button',{name:'New terminal',exact:true}).click();await page.getByRole('dialog').waitFor();assert(!calls.some(m=>/Launch|OpenWorkspace|Execute/.test(m)),'opening the quick action does not launch anything');
     unlinkedOverview=true;delete waiting[1].pane;waiting[1].discovery='codex-daemon';await load();await side().getByRole('button',{name:/Overview/}).first().click();
     const physical=page.getByRole('region',{name:'Terminals without a conversation link'}),conversation=page.getByRole('region',{name:'Conversations without a terminal link'});
@@ -413,7 +419,7 @@ try {
     }});
     assert.deepEqual(errors,[]);
   } else if(process.env.SIDEBAR_GEMINI_REVIEW==='1') {
-    // Four agents at the narrowest and default widths, unscaled and at 160 %:
+    // Five agents at the narrowest and default widths, unscaled and at 160 %:
     // Gemini's row keeps its name and turn count on one line, at the right
     // edge. The count is compact, "3×" or "99+": "128 today" overlaps the
     // name at 180 px, so the words live in the title and the accessible name.
@@ -423,7 +429,10 @@ try {
       const geometry=await providerGeometry();
       await fs.writeFile(`${output}/${name}.json`,JSON.stringify(geometry,null,2));
       await check(name);await side().screenshot({path:`${output}/${name}-sidebar.png`});
-      assert.deepEqual(geometry.map(r=>r.iconAgent),['claude','codex','copilot','gemini'],`${name}: Gemini is fourth`);
+      assert.deepEqual(geometry.map(r=>r.iconAgent),['claude','codex','copilot','gemini','opencode'],`${name}: all agents in order`);
+      const oc=geometry[4];
+      assert.equal(oc.bar,null);assert.match(oc.label,/opencode does not report limits locally/);
+      assert(oc.value.x>oc.name.right&&oc.value.right<=oc.box.right+1,`${name}: OpenCode row fits`);
       const g=geometry[3],mid=b=>b.y+b.height/2;
       assert.equal(g.nameLines,1,`${name}: one-line Gemini name`);assert.equal(g.valueLines,1,`${name}: one-line Gemini value`);
       assert(Math.abs(mid(g.name)-mid(g.value))<=2,`${name}: name and value share one line`);
@@ -434,22 +443,22 @@ try {
       assert.match(g.label,/Gemini does not report limits locally/,`${name}: the reason is in the accessible name`);
       assert.equal(await side().locator('.provider').nth(3).locator('.quota-value').getAttribute('title'),`${process.env.SIDEBAR_GEMINI_TURNS||3} turns today`.replace(/^1 turns/,'1 turn'),`${name}: the title says what it counts`);
     }
-    assert.deepEqual(errors,[]);console.log('PASS sidebar with Gemini: four agents, one-line Gemini row with its turn count, no bar, at 180/230 px and 100/160 %.',output);
+    assert.deepEqual(errors,[]);console.log('PASS sidebar with Gemini and OpenCode: five agents, one-line Gemini row with its turn count, no bar, at 180/230 px and 100/160 %.',output);
   } else if(process.env.SIDEBAR_THEME_REVIEW==='1') {
     noLive=true;
-    for(const theme of ['leaves','orion','aurora','motion','spine','wall','living','iris','vault','tidal','scale']){
+    const themes=themeDefinition.choices.map(c=>c.value);
+    assert.deepEqual(themes,['leaves','orion','industrial','aurora','circuit','wall','living','iris','vault','tidal','scale']);
+    for(const theme of themes){
       sidebarTheme=theme;await load();await page.waitForTimeout(160);
       assert.equal(await side().getAttribute('data-sidebar-theme'),theme);
       { const stage=await side().locator('.navigation-stage').boundingBox(),menu=await side().locator('.views').boundingBox();const above=menu.y-stage.y,below=stage.y+stage.height-menu.y-menu.height;
         assert(Math.abs(above-below)<=2,`${theme}: menu is centred between agents and utilities (${Math.round(above)} above, ${Math.round(below)} below)`); }
-      // WebKitGTK cannot play media straight from the app's wails:// scheme; the motion theme hands the player a blob: URL.
-      if(theme==='motion') await page.waitForFunction(()=>document.querySelector('.side video.motion')?.currentSrc.startsWith('blob:'),null,{timeout:5000});
       assert.equal(await side().evaluate(el=>el.scrollWidth>el.clientWidth+1),false,theme+': no horizontal clipping');
       assert.equal(await side().locator('.views button').count(),6);
       assert.equal(await side().locator('[data-sidebar-art]').count(),theme==='leaves'?0:1);
       assert.equal(await side().locator('.neural-scene').count(),theme==='leaves'?2:0,'only the selected theme artwork is mounted');
       // Scene themes: one full-height picture behind the plain Glass Leaves styling, no wire, no seam line.
-      const scene=['spine','wall','living','iris','vault','tidal','scale'].includes(theme);
+      const scene=['wall','living','iris','vault','tidal','scale'].includes(theme);
       assert.equal(await side().getAttribute('data-sidebar-material'),scene||theme==='leaves'?null:'',theme+': material marker only on material themes');
       if(scene){
         assert.equal(await side().locator('.neural-wire-base').count(),0,theme+': no neural wire behind the menu');
@@ -464,39 +473,40 @@ try {
         width=280;await page.setViewportSize({width:1440,height:900});await load();await page.waitForTimeout(160);
         await side().screenshot({path:`${output}/reference-${theme}.png`});
         width=180;scale=1.6;await page.setViewportSize({width:900,height:740});await load();await check(theme+'-compact');
+        if(theme==='industrial'){
+          const frame=await side().locator('.material-frame').boundingBox(),footer=await side().locator('.update-footer').boundingBox();assert(frame.y+frame.height>=footer.y+footer.height,'material frame encloses the entire scroll content, never crossing menu items');
+          assert.equal(await side().locator('.material-frame').evaluate(el=>getComputedStyle(el).pointerEvents),'none','material frame does not intercept controls');
+        }
         assert.equal(await side().locator('.views').evaluate(el=>el.scrollHeight>el.clientHeight+1),false,theme+': compact navigation stays usable');
         width=230;scale=1;await page.setViewportSize({width:1440,height:1100});
       }
     }
-    sidebarTheme='spine';atmosphere='off';await load();await page.waitForTimeout(160);
+    sidebarTheme='wall';atmosphere='off';await load();await page.waitForTimeout(160);
     assert.equal(await side().locator('[data-sidebar-art]').count(),0,'Workspace atmosphere Off hides scene art');atmosphere='live';
-    // A removed theme (Hivemind Core, Industrial Stealth, Circuit Nexus, Prism Glass)
-    // that reaches the window, for example from its cached settings, draws the default.
-    for(const removed of ['core','industrial','circuit','prism']){
-      sidebarTheme=removed;await load();await page.waitForTimeout(120);
-      assert.equal(await side().getAttribute('data-sidebar-theme'),'leaves',removed+': removed theme draws Glass Leaves');
-      assert.equal(await side().getAttribute('data-sidebar-material'),null,removed+': no material frame');
-      assert.equal(await side().locator('.neural-scene').count(),2,removed+': Glass Leaves artwork is mounted');
-      assert.equal(await side().locator('.views button').count(),6,removed+': navigation intact');
-    }
-    sidebarTheme='aurora';width=180;scale=1.6;await page.setViewportSize({width:900,height:740});await load();await check('aurora-short-160');
+    sidebarTheme='circuit';custom=true;await load();await page.waitForTimeout(160);
+    const customRows=await side().locator('.views button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')||n.textContent.trim()));
+    assert.match(customRows[0],/Knowledge/);
+    assert.equal(customRows[customRows.findIndex(title=>title.includes('Terminals'))+1],'Browse previews');
+    custom=false;
+    sidebarTheme='circuit';width=180;scale=1.6;await page.setViewportSize({width:900,height:740});await load();await check('circuit-short-160');
     assert.equal(await side().locator('.views').evaluate(el=>el.scrollHeight>el.clientHeight+1),false,'themes spend decorative space before clipping navigation');
-    mode='rail';await load();assert.equal(await page.locator('.rail').getAttribute('data-sidebar-theme'),'aurora');await openOverlay();await check('aurora-rail-expanded');
-    mode='autohide';await load();await openOverlay();await check('aurora-autohide');
+    mode='rail';await load();assert.equal(await page.locator('.rail').getAttribute('data-sidebar-theme'),'circuit');await openOverlay();await check('circuit-rail-expanded');
+    mode='autohide';await load();await openOverlay();await check('circuit-autohide');
     mode='pinned';scale=1;width=230;await page.setViewportSize({width:1440,height:1100});await load();
     await side().getByRole('button',{name:'Settings',exact:true}).click();
-    const picker=page.getByRole('group',{name:'Sidebar theme',exact:true});await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'Sidebar',exact:true}).click();await picker.waitFor();assert.equal(await picker.getByRole('button').count(),11);
+    const picker=page.getByRole('group',{name:'Sidebar theme',exact:true});await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'Sidebar',exact:true}).click();await picker.waitFor();assert.equal(await picker.getByRole('button').count(),themes.length);
+    assert.deepEqual(await picker.locator('strong').allTextContents(), themeDefinition.choices.map(c=>c.label));
     const orion=picker.getByRole('button',{name:/Orion Dark/});await orion.focus();await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.querySelector('.side')?.dataset.sidebarTheme==='orion');
     await page.waitForTimeout(100);assert.equal(sidebarTheme,'orion','theme saves through settings RPC');
     await page.screenshot({path:`${output}/theme-settings.png`,fullPage:true});
     await load();assert.equal(await side().getAttribute('data-sidebar-theme'),'orion','theme survives reload');
     await side().getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'Sidebar',exact:true}).click();await picker.waitFor();
-    failSetting=true;await picker.getByRole('button',{name:/Aurora Flow/}).click();await page.getByText(/Not saved:/).waitFor();
+    failSetting=true;await picker.getByRole('button',{name:/Circuit Nexus/}).click();await page.getByText(/Not saved:/).waitFor();
     assert.equal(await side().getAttribute('data-sidebar-theme'),'orion','failed save restores prior preset');failSetting=false;
-    await picker.getByRole('button',{name:/Aurora Flow/}).click();await page.waitForTimeout(120);
+    await picker.getByRole('button',{name:/Circuit Nexus/}).click();await page.waitForTimeout(120);
     await page.getByRole('button',{name:'Reset Sidebar theme',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.side')?.dataset.sidebarTheme==='leaves');
-    await picker.getByRole('button',{name:/Aurora Flow/}).click();
+    await picker.getByRole('button',{name:/Circuit Nexus/}).click();
     await page.locator('#set-sidebar-accent').click();await page.getByRole('option',{name:'Green',exact:true}).click();
     await page.getByRole('group',{name:'Glow strength',exact:true}).getByRole('button',{name:'Subtle',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('.side')?.dataset.sidebarAccent==='green'&&document.querySelector('.side')?.dataset.sidebarGlow==='subtle');
@@ -504,7 +514,7 @@ try {
     assert.equal(await side().evaluate(el=>getComputedStyle(el).getPropertyValue('--sidebar-tint').trim()),'#8cdeb1','accent override is scoped to the sidebar');
     assert.equal(await page.locator('main').evaluate(el=>getComputedStyle(el).getPropertyValue('--accent').trim()),await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()),'workspace accent remains unchanged');
     assert.equal(await side().evaluate(el=>getComputedStyle(el).getPropertyValue('--sidebar-art-opacity').trim()),'.34');
-    await side().screenshot({path:`${output}/aurora-custom-green-subtle.png`});
+    await side().screenshot({path:`${output}/circuit-custom-green-subtle.png`});
     await page.emulateMedia({reducedMotion:'no-preference'});atmosphere='live';selectionEffect='matrix';await load();
     await side().locator('.views button').first().click();await page.waitForTimeout(250);assert.equal(await side().locator('.sidebar-matrix').count(),1,'free Matrix works with non-leaf themes');
     await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});

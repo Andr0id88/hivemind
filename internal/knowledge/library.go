@@ -69,6 +69,9 @@ func (l *Library) roots(scope string) skills.Roots {
 		"codex":   {filepath.Join(scope, ".agents", "skills")},
 		"copilot": {filepath.Join(scope, ".github", "skills"), filepath.Join(scope, ".claude", "skills"), filepath.Join(scope, ".agents", "skills")},
 		"gemini":  {filepath.Join(scope, ".agents", "skills")},
+		// opencode also reads the project's .claude/skills, which stays
+		// Claude's root (internal/skills).
+		"opencode": {filepath.Join(scope, ".opencode", "skills")},
 	}
 }
 

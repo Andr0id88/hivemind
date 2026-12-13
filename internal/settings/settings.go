@@ -124,6 +124,24 @@ func Default(key string) any {
 	return nil
 }
 
+// Retired themes remain readable for existing preferences and config.toml
+// pins. New writes still have to name a current choice.
+func normalizeSaved(d Def, raw any) (any, error) {
+	if d.Key == "sidebar.theme" {
+		switch raw {
+		case "core":
+			raw = "leaves"
+		case "motion":
+			raw = "circuit"
+		case "spine":
+			raw = "living"
+		case "prism":
+			raw = "tidal"
+		}
+	}
+	return normalize(d, raw)
+}
+
 // State merges the three layers. A config.toml that cannot be read, or one
 // value in it that is wrong, is a problem, never a failure: that value
 // falls back to the layers below.
@@ -139,7 +157,7 @@ func (s *Store) State() State {
 		if raw, ok := all[prefix+d.Key]; ok {
 			var x any
 			if json.Unmarshal([]byte(raw), &x) == nil {
-				if n, err := normalize(d, x); err == nil {
+				if n, err := normalizeSaved(d, x); err == nil {
 					v = Value{n, "ui"}
 				}
 			}
@@ -150,7 +168,7 @@ func (s *Store) State() State {
 		}
 		if tp := d.tomlPath(); tp != "-" {
 			if raw, ok := lookup(file, tp); ok {
-				if n, err := normalize(d, raw); err == nil {
+				if n, err := normalizeSaved(d, raw); err == nil {
 					v = Value{n, "toml"}
 				} else {
 					st.Problems = append(st.Problems, tp+": "+err.Error())

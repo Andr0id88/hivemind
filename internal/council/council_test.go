@@ -3,6 +3,7 @@ package council
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -240,16 +241,55 @@ func TestThePromptFitsOneArgument(t *testing.T) {
 }
 
 func TestPlanPicksTheSynthesizerAmongTheAnswerers(t *testing.T) {
-	ask, synth, _ := Plan(nil, func(a string) bool { return a != "copilot" })
+	ask, synth, _ := Plan(nil, func(a string) bool { return a != "copilot" }, nil, nil)
 	if strings.Join(ask, ",") != "claude,codex" || (synth != "claude" && synth != "codex") {
 		t.Errorf("ask %v synth %q", ask, synth)
 	}
 }
 
 func TestPlanLeavesOutWhoTheSettingsSay(t *testing.T) {
-	ask, synth, _ := Plan(nil, func(string) bool { return true }, "copilot")
+	ask, synth, _ := Plan(nil, func(string) bool { return true }, []string{"copilot"}, nil)
 	if strings.Join(ask, ",") != "claude,codex" || synth == "copilot" {
 		t.Errorf("ask %v synth %q; want copilot left out of both", ask, synth)
+	}
+}
+
+// A manual agent is never added to a council on its own; every other agent
+// is, as before.
+func TestCouncilLeavesOutManualByDefault(t *testing.T) {
+	if joins("opencode", nil, nil) {
+		t.Fatal("the manual agent joins without being listed in council.include")
+	}
+	for _, id := range []string{"claude", "codex", "copilot"} {
+		if !joins(id, nil, nil) {
+			t.Errorf("%s left out by default", id)
+		}
+		if joins(id, []string{id}, nil) {
+			t.Errorf("%s joins although council.leave_out lists it", id)
+		}
+	}
+	ask, synth, _ := Plan(nil, func(string) bool { return true }, nil, nil)
+	if slices.Contains(ask, "opencode") || synth == "opencode" {
+		t.Fatalf("ask %v synth %q; the manual agent is in by default", ask, synth)
+	}
+}
+
+// council.include brings a manual agent in; council.leave_out still wins.
+func TestCouncilIncludesManualWhenListed(t *testing.T) {
+	if !joins("opencode", nil, []string{"opencode"}) {
+		t.Fatal("the manual agent stays out although council.include lists it")
+	}
+	if joins("opencode", []string{"opencode"}, []string{"opencode"}) {
+		t.Fatal("council.leave_out must win over council.include")
+	}
+	// It is asked only with a headless run, like every member, and never
+	// writes the synthesis: the router does not pick it.
+	ask, synth, _ := Plan(nil, func(string) bool { return true }, nil, []string{"opencode"})
+	if !slices.Contains(ask, "opencode") {
+		t.Fatalf("ask %v; listed, it joins exactly when it has a headless run", ask)
+	}
+	if synth == "opencode" {
+		t.Fatalf("synth %q; the router never picks a manual agent", synth)
 	}
 }
 

@@ -12,7 +12,9 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -21,7 +23,7 @@ import (
 // Probe is what an adapter found on this machine.
 type Probe struct {
 	Found   bool   // the binary is on PATH or its data directory exists
-	Binary  string // absolute path, empty if not on PATH
+	Binary  string // absolute path, empty if not found
 	Version string // as the binary reports it, empty if unknown
 	DataDir string
 }
@@ -46,6 +48,37 @@ type Source struct {
 	Also []string
 }
 
+// SessionPath addresses one session inside a file that holds many (opencode
+// keeps every session in one SQLite database). Hivemind identifies a session
+// by its file, so such a session's Source.Path is file#session, and its
+// database goes in Also.
+func SessionPath(file, session string) string { return file + "#" + session }
+
+// SplitSessionPath undoes SessionPath: the real file and the session, or p
+// and "" for a plain path. It splits at the last '#'; what follows must not
+// contain a '/', so a '#' in a directory name stays part of a plain path.
+func SplitSessionPath(p string) (file, session string) {
+	i := strings.LastIndexByte(p, '#')
+	if i <= 0 || i == len(p)-1 || strings.ContainsRune(p[i+1:], '/') {
+		return p, ""
+	}
+	return p[:i], p[i+1:]
+}
+
+// StatFile stats the file p is in: p itself when it exists, else, for a
+// session path, its database. Call it, not os.Stat, on any path that came
+// from Source.Path or the store's SessionFile.
+func StatFile(p string) (os.FileInfo, error) {
+	info, err := os.Stat(p)
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return info, err
+	}
+	if file, session := SplitSessionPath(p); session != "" {
+		return os.Stat(file)
+	}
+	return info, err
+}
+
 // ErrRetry, wrapped in a Read source's error, means the read collided with
 // the agent's own write and says nothing about the data: what is stored
 // stays as it was, nothing is reported, and the source is read again on the
@@ -66,6 +99,13 @@ type Adapter interface {
 	// Sources lists every file to scan. It is called on every scan, so new
 	// session files are picked up without a restart.
 	Sources() ([]Source, error)
+}
+
+// SessionDatabase is implemented by adapters that list virtual session
+// paths. A successful Sources call lists every session in this database,
+// including when the database is empty.
+type SessionDatabase interface {
+	SessionDatabase() string
 }
 
 // Event is either a Usage or a Quota.
@@ -255,23 +295,54 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-// FindBinary looks up name on PATH and asks it for its version. The version
+// LookPath resolves a CLI without running it. Prefer PATH and also check
+// OpenCode's official installer location when the desktop cannot see it.
+func LookPath(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err == nil || name != "opencode" {
+		return path, err
+	}
+	home, homeErr := os.UserHomeDir()
+	if homeErr != nil || !filepath.IsAbs(home) {
+		return "", err
+	}
+	candidate := filepath.Join(home, ".opencode", "bin", name)
+	info, statErr := os.Stat(candidate)
+	if errors.Is(statErr, os.ErrNotExist) {
+		return "", err
+	}
+	if statErr != nil {
+		return "", statErr
+	}
+	if !info.Mode().IsRegular() {
+		return "", err
+	}
+	return exec.LookPath(candidate)
+}
+
+// FindBinary looks up name and asks it for its version. The version
 // call is bounded, because a CLI that hangs on --version must not hang a scan.
 func FindBinary(ctx context.Context, name string) (path, version string) {
-	path, err := exec.LookPath(name)
+	path, err := LookPath(name)
 	if err != nil {
 		return "", ""
 	}
+	return path, VersionOf(ctx, path)
+}
+
+// VersionOf asks the binary at path for its version, bounded like
+// FindBinary; "" when it gives none.
+func VersionOf(ctx context.Context, path string) string {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, path, "--version").Output()
 	if err != nil {
-		return path, ""
+		return ""
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	// Only a version number is a version: anything else a CLI prints for
 	// --version (a banner, JSON) is not shown as one.
-	return path, versionNumber.FindString(line)
+	return versionNumber.FindString(line)
 }
 
 // versionNumber finds "2.1.286" in "2.1.286 (Claude Code)" and "0.154.0" in

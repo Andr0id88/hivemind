@@ -1,11 +1,14 @@
 package handover
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Andr0id88/hivemind/internal/launch"
 )
 
 func TestStartMakesAPrivateDirectoryWithTheBrief(t *testing.T) {
@@ -34,6 +37,18 @@ func TestStartMakesAPrivateDirectoryWithTheBrief(t *testing.T) {
 	}
 	if strings.Index(brief, "result.md") > strings.Index(brief, "touch ") {
 		t.Error("the brief asks for done before result.md")
+	}
+}
+
+// opencode cannot be given the handover directory, so it is refused before
+// anything is made.
+func TestStartRefusesOpencode(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "handovers")
+	if _, err := Start(root, Request{From: "claude", To: "opencode", Dir: "/repo", Task: "make three backgrounds"}, time.Now()); !errors.Is(err, launch.ErrNoAddDirs) {
+		t.Fatalf("Start to opencode: %v; want launch.ErrNoAddDirs", err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("made %s for a handover that cannot open: %v", root, err)
 	}
 }
 

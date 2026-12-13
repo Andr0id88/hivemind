@@ -2,12 +2,13 @@
   import Select from './ui/Select.svelte';
   import { project } from "./project.svelte";
   import { tick, untrack } from "svelte";
-  import { AGENTS, agentName } from "./agents";
+  import { agentName } from "./agents";
+  import { defaultMembers, teamAgents } from "./team-members";
   import { getStatus, recentDirs } from "./api/overview";
   import { errText } from "./api/rpc";
   import { startTeam, teamRoles, teamPresets, saveTeamPreset, deleteTeamPreset, type TeamPreset, type Team, type TeamMember, type TeamRole } from "./api/team";
   import { nav } from "./nav.svelte";
-  import { settings, defaultAgent } from "./settings.svelte";
+  import { defaultAgent } from "./settings.svelte";
   import { terminals } from "./terminals.svelte";
   import { go } from "./keys/global";
   import Button from "./ui/Button.svelte";
@@ -59,12 +60,7 @@
           presets = saved; roles = r; dirs = [...new Set([context?.dir, ...recent].filter((d): d is string => !!d))];
           if (!editedDir) dir = dir || project.dir || context?.dir || recent[0] || "";
           available = status ? status.agents.filter(a => a.found).map(a => a.id) : null;
-          if (!members.length) {
-            const preferred = defaultAgent();
-            const lead = available?.includes(preferred) ? preferred : available?.[0] ?? preferred;
-            const reviewer = available?.find(a => a !== lead) ?? lead;
-            members = [{ role: "lead", agent: lead, model: "" }, { role: "quality", agent: reviewer, model: "" }, { role: "experience", agent: lead, model: "" }];
-          }
+          if (!members.length) members = defaultMembers(available, defaultAgent());
         }).catch(e => { if (!cancelled) error = errText(e); })
         .finally(() => {
           if (cancelled) return;
@@ -163,7 +159,7 @@
                   <label class="role-label"><span class="sr-only">Specialist {i} role</span><Select aria-label={`Specialist ${i} role`} bind:value={member.role} options={[...(roles.filter(r => r.id !== "lead" && !members.some((m, j) => j !== i && m.role === r.id))).map(r => ({value: r.id, label: String(r.name)}))]} /></label>
                 {/if}
                 <p class="focus">{roles.find(r => r.id === member.role)?.focus}</p>
-                <div class="agent-fields"><label>Agent<Select aria-label={`${i === 0 ? "Lead" : `Specialist ${i}`} agent`} bind:value={member.agent} onchange={() => (member.model = "")} options={[...(AGENTS).map(a => ({value: a.id, label: String(a.name ?? '') + String(available && !available.includes(a.id) ? " · not detected" : "")}))]} /></label><label>Model<input aria-label={`${i === 0 ? "Lead" : `Specialist ${i}`} model`} bind:value={member.model} placeholder="Agent default" spellcheck="false" /></label></div>
+                <div class="agent-fields"><label>Agent<Select aria-label={`${i === 0 ? "Lead" : `Specialist ${i}`} agent`} bind:value={member.agent} onchange={() => (member.model = "")} options={[...teamAgents().map(a => ({value: a.id, label: String(a.name ?? '') + String(available && !available.includes(a.id) ? " · not detected" : "")}))]} /></label><label>Model<input aria-label={`${i === 0 ? "Lead" : `Specialist ${i}`} model`} bind:value={member.model} placeholder="Agent default" spellcheck="false" /></label></div>
               </section>
             {/each}
           </div>

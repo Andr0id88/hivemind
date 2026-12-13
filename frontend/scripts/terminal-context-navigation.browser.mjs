@@ -23,6 +23,8 @@ await page.route('**/wails/runtime',async route=>{
  case 'RecoveryService.Current':result={tabs:[],ui:{tabs:[]}};break;
  case 'AnalyticsService.Budgets':result={repositories:[],from:now,to:now};break;
  case 'InstallHealthService.Get':result={initialSetup:false};break;
+ case 'ModelService.GoophyHealth':result='login';break;
+ case 'ModelService.Choices':result={current:{model:'goophy/coder',source:'/fixture/opencode.json'},catalogError:'One provider is unavailable',models:[{name:'goophy/large',recent:false}]};break;
  case 'PairService.IsPartner':result=false;break;
  case 'TerminalService.WorkspacePanes':result=[{id:'%1',agent:'codex',session:'fixture-session',dir:'/fixture',active:true,windowActive:true,dead:false,pid:101}];break;
  case 'TerminalService.Output':result={entries:[],missed:false};break;
@@ -40,6 +42,19 @@ try{
  const context=page.getByRole('dialog',{name:'Active terminal context',exact:true});await context.waitFor();await context.getByText(/64.*128.*50%/).waitFor();assert.deepEqual(await state(),{view:'terminals',context:true,modal:true});await page.waitForFunction(()=>document.activeElement?.closest('[role=dialog]')?.getAttribute('aria-label')==='Active terminal context');
  await page.screenshot({path:out+'/opened-from-overview.png'});await page.keyboard.press('Escape');await context.waitFor({state:'hidden'});await page.waitForFunction(()=>!!document.activeElement?.closest('.xterm'));assert.deepEqual(await state(),{view:'terminals',context:false,modal:false});
  await page.getByRole('main').focus();await page.keyboard.press('Alt+c');await context.waitFor();await page.getByRole('main').focus();await page.keyboard.press('Escape');await context.waitFor({state:'hidden'});await page.waitForFunction(()=>!!document.activeElement?.closest('.xterm'));
+ // OpenCode remains an explicit choice. Model warnings and the selected provider reach the partner path.
+ await page.getByRole('main').focus();await page.keyboard.press('Control+Space');await page.keyboard.press('a');await page.getByRole('dialog',{name:'Agent',exact:true}).waitFor();await page.keyboard.press('o');
+ const partner=page.getByRole('listbox',{name:'Partner'});await partner.waitFor();assert(!/opencode/.test(await partner.getByRole('option',{selected:true}).innerText()));
+ await page.keyboard.press('ArrowUp');assert.equal((await partner.getByRole('option',{selected:true}).innerText()).trim(),'opencode');
+ await page.getByRole('status').filter({hasText:'goophy login'}).waitFor();
+ const recheck=page.getByRole('button',{name:'Check Goophy again'});await recheck.focus();await recheck.press('Enter');
+ await page.getByRole('status').filter({hasText:'goophy login'}).waitFor();
+ assert.equal(calls.filter(c=>c.method==='ModelService.GoophyHealth').length,2);
+ assert(!calls.some(c=>c.method==='PairService.Open'));
+ await page.keyboard.press('m');await page.getByText('One provider is unavailable').waitFor();
+ const search=page.getByLabel('Find a model');await search.fill('large');await search.press('Enter');
+ await partner.getByRole('option',{selected:true}).filter({hasText:'goophy/large'}).waitFor();await page.keyboard.press('Enter');await partner.waitFor({state:'hidden'});
+ const open=calls.find(c=>c.method==='PairService.Open');assert.equal(open.args[0],'opinion');assert.deepEqual(open.args.slice(2),['opencode','goophy/large']);
  await page.evaluate(async()=>{(await import('/src/lib/keys/global.ts')).go('sessions')});await page.getByRole('heading',{name:'Sessions',exact:true}).waitFor();await page.getByRole('main').focus();await page.keyboard.press('Alt+c');assert.deepEqual(await state(),{view:'sessions',context:false,modal:false});
  assert.deepEqual(errors,[]);assert(!calls.some(c=>/TerminalService\.(Open|Place|Send|OpenWorkspace)|IssueService\.(Start|Resume)/.test(c.method)));console.log('PASS context navigation: custom shortcut guarded outside Terminals, global Agent menu opens terminal-scoped dialog, Escape restores terminal focus, valid shortcut still opens dialog. '+out);
 }catch(e){await page.screenshot({path:out+'/failure.png'});await fs.writeFile(out+'/failure.json',JSON.stringify({errors,calls,body:await page.locator('body').innerText()},null,2));throw e}finally{await browser.close();await server.close()}

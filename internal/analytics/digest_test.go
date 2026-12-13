@@ -84,3 +84,23 @@ func TestDigestCountsMetadataWithoutLeakingBodies(t *testing.T) {
 		t.Fatal("failed cache read accepted as empty")
 	}
 }
+
+func TestDigestOpencodeCountsTokensWithoutCost(t *testing.T) {
+	st, e := store.Open(filepath.Join(t.TempDir(), "cache.db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer st.Close()
+	r, _ := DigestPeriod("", false, time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC))
+	ev := agent.Usage{Agent: "opencode", Key: "u", Session: "s", Project: "/work/app", At: r.From.Add(time.Hour), Model: "claude-haiku-4-5", Input: 700, Output: 30}
+	if e = st.Apply("fixture", store.FileState{}, []agent.Event{ev}); e != nil {
+		t.Fatal(e)
+	}
+	d, e := BuildDigest(st, nil, r, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(d.Groups) != 1 || d.Groups[0].Tokens != 730 || d.Groups[0].Cost != 0 || d.Groups[0].UnpricedCalls != 0 || d.Groups[0].PricedCalls != 0 {
+		t.Fatalf("%+v", d.Groups)
+	}
+}

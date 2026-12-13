@@ -3,7 +3,7 @@
   import ReadFailure from "../lib/ui/ReadFailure.svelte";
   let routeError = $state("");
   import EmptyState from "../lib/ui/EmptyState.svelte";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import AgentIcon from "../lib/ui/AgentIcon.svelte";
   import { project } from "../lib/project.svelte";
   import { agentName, headlessMode, headlessOptions } from "../lib/agents";
@@ -66,8 +66,19 @@
 
   // A failed read keeps the last list and says so beside it (not in the
   // form's error, which belongs to Run); the poll tries again until it reads.
+  let requested = 0, applied = 0;
   async function refresh() {
-    try { runs = (await listRuns(50)) ?? []; listError = ""; } catch (e) { listError = errText(e); }
+    const request = ++requested;
+    try {
+      const next = await listRuns(50);
+      if (request <= applied) return;
+      runs = next ?? [];
+      listError = "";
+    } catch (e) {
+      if (request <= applied) return;
+      listError = errText(e);
+    }
+    applied = request;
     loaded = true;
     now = Date.now();
   }
@@ -79,7 +90,21 @@
     return () => clearInterval(t);
   });
 
-  $effect(()=>{if(active&&nav.hiveMode==="run")untrack(refresh);});
+  // Keep a just-started hunt visible even if the next history read fails.
+  $effect(() => {
+    const run = nav.pendingRun;
+    if (!run || !active || nav.hiveMode !== "run") return;
+    nav.pendingRun = null;
+    // A reply to a list started before this run could hide it and stop polling.
+    applied = requested;
+    open[run.id] = true;
+    runs = [run, ...untrack(() => runs.filter(r => r.id !== run.id))];
+    void tick().then(() => {
+      if (active && nav.hiveMode === "run") document.getElementById("run-" + run.id)?.focus();
+    });
+  });
+
+  $effect(() => { if (active && nav.hiveMode === "run") untrack(refresh); });
 
   // A run spends quota: a second Ctrl Enter while the first is starting
   // must not start it twice.
@@ -152,7 +177,7 @@
     <section class="runs" data-list aria-label="Runs">
       {#each runs as r (r.id)}
         <article class="run" class:running={r.status === "running"}>
-          <button class="head" data-item onclick={() => (open[r.id] = !open[r.id])} aria-expanded={!!open[r.id]}>
+          <button id={"run-" + r.id} class="head" data-item onclick={() => (open[r.id] = !open[r.id])} aria-expanded={!!open[r.id]}>
             <AgentIcon agent={r.agent} />
             <span class="p">{r.prompt.split("\n")[0]}</span>
             <span class="st {r.status}">{r.status === "running" ? "● running" : r.status}</span>

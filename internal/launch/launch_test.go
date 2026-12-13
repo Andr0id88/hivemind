@@ -2,9 +2,11 @@ package launch
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -299,6 +301,9 @@ func TestContinueLatestIsExplicitAndAntigravityOnly(t *testing.T) {
 	for _, r := range []Request{
 		{Kind: "gemini", Dir: dir, Continue: true, Resume: "abc"},
 		{Kind: "gemini", Dir: dir, Continue: true, Prompt: "hi"},
+		{Kind: "gemini", Dir: dir, Continue: true, Model: "m"},
+		{Kind: "gemini", Dir: dir, Continue: true, AddDirs: []string{dir}},
+		{Kind: "opencode", Dir: dir, Continue: true, Model: "p/m"},
 	} {
 		if _, err := Terminal(r, "/bin/sh", dir); err == nil {
 			t.Errorf("%+v accepted", r)
@@ -334,6 +339,156 @@ func TestAntigravityGetsItsFirstPromptExactly(t *testing.T) {
 		b, _ := os.ReadFile(got)
 		if want := "-i\x00" + prompt + "\x00"; string(b) != want {
 			t.Errorf("agy got %q, want -i and the prompt (%d bytes)", b, len(prompt))
+		}
+	}
+}
+
+const ocID = "ses_da893ce6effe1hA1QN0nYNBHz0"
+
+// opencode's own flags: --session to resume (and to name a new session up
+// front), --continue for the latest in the folder, --prompt for a first
+// prompt (a positional would be read as the project directory).
+func TestOpencodeArgv(t *testing.T) {
+	// Without a detected executable, leave resolution to the login shell.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	dir := t.TempDir()
+	if got := Resume("opencode", ocID, "/home/u/my proj").Shell(); got != "cd '/home/u/my proj' && opencode --session "+ocID {
+		t.Errorf("resume = %q", got)
+	}
+	if got := Continue("opencode", "/home/u/my proj").Shell(); got != "cd '/home/u/my proj' && opencode --continue" {
+		t.Errorf("continue = %q", got)
+	}
+	if got := FirstPrompt("opencode", "- do it"); strings.Join(got, "|") != "--prompt|- do it" {
+		t.Errorf("first prompt = %q", got)
+	}
+	if !Supports("opencode") {
+		t.Error("opencode is not launchable")
+	}
+	cases := []struct {
+		r    Request
+		want string
+	}{
+		{Request{Kind: "opencode", Dir: dir}, "opencode"},
+		{Request{Kind: "opencode", Dir: dir, Model: "anthropic/claude-sonnet-4-5"}, `env 'OPENCODE_CONFIG_CONTENT={"model":"anthropic/claude-sonnet-4-5"}' opencode --standalone`},
+		{Request{Kind: "opencode", Dir: dir, Resume: ocID}, "opencode --session " + ocID},
+		{Request{Kind: "opencode", Dir: dir, Resume: ocID, Model: "m"}, "opencode --session " + ocID},
+		{Request{Kind: "opencode", Dir: dir, Continue: true}, "opencode --continue"},
+		{Request{Kind: "opencode", Dir: dir, Prompt: "- carry out the plan"}, "opencode --prompt '- carry out the plan'"},
+		{Request{Kind: "opencode", Dir: dir, OpencodeSessionID: ocID}, "opencode --session " + ocID},
+		{Request{Kind: "opencode", Dir: dir, OpencodeSessionID: ocID, Model: "local/m", Prompt: "hi"}, `env 'OPENCODE_CONFIG_CONTENT={"model":"local/m"}' opencode --session ` + ocID + " --standalone --prompt hi"},
+	}
+	for _, tc := range cases {
+		s, err := WithTerm(tc.r, "/bin/sh", "", "")
+		if err != nil {
+			t.Errorf("%+v: %v", tc.r, err)
+			continue
+		}
+		if got := strings.TrimPrefix(s.Argv[2], "exec "); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.r, got, tc.want)
+		}
+	}
+	file := filepath.Join(dir, "prompt.txt")
+	os.WriteFile(file, []byte("long"), 0o600)
+	s, err := WithTerm(Request{Kind: "opencode", Dir: dir, OpencodeSessionID: ocID, PromptFile: file}, "/bin/sh", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `exec opencode --session ` + ocID + ` --prompt "$(cat ` + file + `)"`; s.Argv[2] != want {
+		t.Errorf("prompt file: %q, want %q", s.Argv[2], want)
+	}
+	cs, err := Terminal(Request{Kind: "opencode", Dir: dir, Continue: true}, "/bin/sh", dir)
+	if err != nil || cs.Title != "opencode · continue latest" {
+		t.Errorf("continue spec = %+v, %v", cs, err)
+	}
+}
+
+// opencode has no flag for another writable folder: a launch that needs
+// one is refused, never started without it.
+func TestOpencodeRefusesAddDirs(t *testing.T) {
+	_, err := Terminal(Request{Kind: "opencode", Dir: t.TempDir(), Prompt: "x", AddDirs: []string{"/h/x"}}, "/bin/sh", "/home/u")
+	if !errors.Is(err, ErrNoAddDirs) {
+		t.Errorf("err = %v, want ErrNoAddDirs", err)
+	}
+}
+
+// A pre-chosen session id is opencode's own shape, for a new opencode
+// session only, and never anything a shell or a flag parser reads.
+func TestOpencodeSessionIDIsChecked(t *testing.T) {
+	dir := t.TempDir()
+	for _, r := range []Request{
+		{Kind: "opencode", Dir: dir, OpencodeSessionID: "my-custom-id-123"},
+		{Kind: "opencode", Dir: dir, OpencodeSessionID: "ses_x'; rm -rf ~"},
+		{Kind: "opencode", Dir: dir, OpencodeSessionID: "--continue"},
+		{Kind: "opencode", Dir: dir, OpencodeSessionID: ocID, Resume: ocID},
+		{Kind: "opencode", Dir: dir, OpencodeSessionID: ocID, Continue: true},
+		{Kind: "claude", Dir: dir, OpencodeSessionID: ocID},
+		{Kind: "shell", Dir: dir, OpencodeSessionID: ocID},
+	} {
+		if _, err := WithTerm(r, "/bin/sh", "", ""); err == nil {
+			t.Errorf("%+v accepted", r)
+		}
+	}
+	var fromJSON Request
+	json.Unmarshal([]byte(`{"kind":"opencode","opencodeSessionID":"`+ocID+`","OpencodeSessionID":"`+ocID+`"}`), &fromJSON)
+	if fromJSON.OpencodeSessionID != "" {
+		t.Error("OpencodeSessionID came from JSON")
+	}
+}
+
+func TestNewOpencodeSessionID(t *testing.T) {
+	shape := regexp.MustCompile(`^ses_[A-Za-z0-9]{26}$`)
+	seen := map[string]bool{}
+	for range 200 {
+		id := NewOpencodeSessionID()
+		if !shape.MatchString(id) {
+			t.Fatalf("id %q", id)
+		}
+		if seen[id] {
+			t.Fatalf("id %q twice", id)
+		}
+		seen[id] = true
+	}
+}
+
+// A new opencode terminal gets its session id before it starts, so the
+// process names its session on its command line; nothing else gets one.
+func TestPickSessionNamesNewOpencodeSessionsOnly(t *testing.T) {
+	r := PickSession(Request{Kind: "opencode", Prompt: "hi"})
+	if !opencodeSessionID.MatchString(r.OpencodeSessionID) {
+		t.Errorf("new opencode: %q", r.OpencodeSessionID)
+	}
+	if again := PickSession(r); again.OpencodeSessionID != r.OpencodeSessionID {
+		t.Error("a chosen id was replaced")
+	}
+	for _, in := range []Request{
+		{Kind: "opencode", Resume: ocID},
+		{Kind: "opencode", Continue: true},
+		{Kind: "claude"},
+		{Kind: "shell"},
+	} {
+		if got := PickSession(in); got.OpencodeSessionID != "" {
+			t.Errorf("%+v got %q", in, got.OpencodeSessionID)
+		}
+	}
+	// Every launch path spills: the id is picked there too, also for a
+	// short prompt that stays inline.
+	s, err := Spill(Request{Kind: "opencode", Prompt: "short"}, t.TempDir())
+	if err != nil || s.OpencodeSessionID == "" || s.Prompt != "short" {
+		t.Errorf("spill = %+v, %v", s, err)
+	}
+}
+
+func TestResumeRejectsOptionLikeIDs(t *testing.T) {
+	dir := t.TempDir()
+	for _, kind := range []string{"claude", "codex", "copilot", "gemini", "opencode"} {
+		for _, id := range []string{"--help", "-v", "bad\nid", "bad\x00id"} {
+			if cmd := Resume(kind, id, dir); len(cmd.Argv) != 0 || cmd.Shell() != "" {
+				t.Errorf("%s accepted %q as a resume command", kind, id)
+			}
+			if _, err := Terminal(Request{Kind: kind, Dir: dir, Resume: id}, "/bin/sh", dir); err == nil {
+				t.Errorf("%s accepted %q as a terminal request", kind, id)
+			}
 		}
 	}
 }

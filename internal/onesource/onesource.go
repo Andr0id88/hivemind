@@ -49,7 +49,8 @@ type alsoLoaded struct{ Name, Path, Agent string }
 // Global is the user-wide scope: each agent's own file in its home. For
 // Gemini that is agy's ~/.gemini/config/GEMINI.md, one of the global rules
 // files it reads (internal/instructions), and the one in its own config
-// folder rather than the old Gemini CLI's ~/.gemini/GEMINI.md.
+// folder rather than the old Gemini CLI's ~/.gemini/GEMINI.md. For opencode
+// it is <config>/AGENTS.md, its global rules file.
 func Global(dir string, h agent.Homes) Scope {
 	sc := Scope{Name: "global", Source: filepath.Join(dir, "global.md"), Targets: []Target{
 		{"~/.claude/CLAUDE.md", filepath.Join(h.Claude, "CLAUDE.md"), []string{"claude"}},
@@ -60,6 +61,9 @@ func Global(dir string, h agent.Homes) Scope {
 		p := filepath.Join(c, "GEMINI.md")
 		sc.Targets = append(sc.Targets, Target{"~/.gemini/config/GEMINI.md", p, []string{"gemini"}})
 		sc.also = map[string]alsoLoaded{p: {"~/.gemini/GEMINI.md", filepath.Join(h.GeminiDir(), "GEMINI.md"), "gemini"}}
+	}
+	if c := h.OpencodeConfig; c != "" {
+		sc.Targets = append(sc.Targets, Target{"~/.config/opencode/AGENTS.md", filepath.Join(c, "AGENTS.md"), []string{"opencode"}})
 	}
 	return sc
 }
@@ -72,7 +76,7 @@ func Repo(dir, repo string) Scope {
 	readable := strings.NewReplacer(string(filepath.Separator), "-", " ", "_").Replace(repo)
 	sum := sha256.Sum256([]byte(repo))
 	return Scope{Name: repo, Source: filepath.Join(dir, "repos", readable+"-"+hex.EncodeToString(sum[:4])+".md"), Targets: []Target{
-		{"AGENTS.md", filepath.Join(repo, "AGENTS.md"), []string{"claude", "codex", "copilot", "gemini"}},
+		{"AGENTS.md", filepath.Join(repo, "AGENTS.md"), []string{"claude", "codex", "copilot", "gemini", "opencode"}},
 	}}
 }
 

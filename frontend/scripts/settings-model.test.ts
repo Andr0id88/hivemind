@@ -2,7 +2,8 @@
 // how values read, per-key TOML, search grouping and highlighting, undo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isChanged, rowChanged, groupStatus, formatValue, tomlSnippet, highlight, sectionFor, orderSections, searchGroups, undoAction, useSelect, matches, choicesFor } from "../src/lib/settings-model.ts";
+import { isChanged, rowChanged, groupStatus, formatValue, tomlSnippet, highlight, sectionFor, orderSections, searchGroups, undoAction, useSelect, matchesSetting, choicesFor, memberChoices } from "../src/lib/settings-model.ts";
+import { requirement, settingCommands, settingsTools, toolKeywords } from "../src/lib/settings-navigation.ts";
 import type { Def } from "../src/lib/settings.svelte.ts";
 
 const def = (d: Partial<Def>): Def => ({ key: "x.y", group: "General", label: "X", kind: "string", default: "", toml: "", ...d });
@@ -75,9 +76,10 @@ test("terminal settings fall into their sections", () => {
   assert.equal(s("terminal.copy_on_select"), "Text and history");
   assert.equal(s("terminal.wallpaper_opacity"), "Background");
   assert.equal(s("terminal.background_focus"), "Background");
+  assert.equal(sectionFor(def({key:"defaults.codex_permissions",group:"Agents"}), "Agents"), "Agent defaults");
   assert.equal(s("terminal.confirm_close"), "Interaction");
   assert.equal(sectionFor(def({ key: "sidebar.theme", group: "Sidebar" }), "Sidebar"), "Theme");
-  assert.equal(sectionFor(def({ key: "notify.waiting", group: "Notifications" }), "Notifications"), "Notifications");
+  assert.equal(sectionFor(def({ key: "notify.waiting", group: "Notifications" }), "Notifications"), "Activity");
 });
 
 test("search groups matches by category and section in input order", () => {
@@ -104,7 +106,7 @@ test("search matches the category and section names shown on screen", () => {
     def({ key: "startup.recovery", group: "Startup", label: "Workspace recovery at startup" }),
     def({ key: "updates.check", group: "About", label: "Check for updates daily" }),
   ];
-  const keys = (q: string) => rows.filter((d) => matches(d, q.split(" "))).map((d) => d.key);
+  const keys = (q: string) => rows.filter((d) => matchesSetting(d, q.split(" "))).map((d) => d.key);
   assert.deepEqual(keys("terminals"), ["terminal.font_size", "terminal.confirm_close"]);
   assert.deepEqual(keys("knowledge"), ["brain.vault", "brain.sweep"]);
   assert.deepEqual(keys("interaction"), ["terminal.confirm_close"]);
@@ -115,9 +117,9 @@ test("search matches the category and section names shown on screen", () => {
 
 test("agents, startup and knowledge pages have their own sections", () => {
   const s = (key: string, group: string) => sectionFor(def({ key, group }), group);
-  assert.equal(s("defaults.agent", "Agents"), "New agents");
-  assert.equal(s("defaults.codex_permissions", "Agents"), "New agents");
-  assert.equal(s("council.leave_out", "Agents"), "Second opinions and councils");
+  assert.equal(s("defaults.agent", "Agents"), "Agent defaults");
+  assert.equal(s("defaults.codex_permissions", "Agents"), "Agent defaults");
+  assert.equal(s("council.leave_out", "Agents"), "Pair & council");
   assert.equal(s("startup.view", "Startup"), "Views");
   assert.equal(s("startup.recovery", "Startup"), "Workspace recovery");
   assert.equal(s("brain.vault", "Knowledge"), "Memory vault");
@@ -149,4 +151,41 @@ test("long or many choices use a dropdown", () => {
   assert.equal(useSelect(def({ kind: "enum", choices: choices("Ask at startup", "Resume automatically", "Start fresh") })), true);
   assert.equal(useSelect(def({ kind: "enum", choices: choices("Compact", "Comfortable", "Roomy") })), false);
   assert.equal(useSelect(def({ kind: "enum", choices: choices("A", "B", "C", "D") })), true);
+});
+
+test("council.leave_out keeps offering a manual agent it already lists, so it can be unticked", () => {
+  const leave = def({ key: "council.leave_out", kind: "list", choices: [{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }] });
+  assert.deepEqual(memberChoices(leave, []).map((c) => c.value), ["claude", "codex"]);
+  assert.deepEqual(memberChoices(leave, ["codex", "opencode"]).map((c) => c.value), ["claude", "codex", "opencode"]);
+  assert.equal(memberChoices(leave, ["opencode"])[2].label, "opencode");
+  assert.deepEqual(memberChoices(leave, ["not-an-agent", "gemini"]).map((c) => c.value), ["claude", "codex"], "only a manual agent is kept");
+  const include = def({ key: "council.include", kind: "list", choices: [{ value: "opencode", label: "opencode" }] });
+  assert.deepEqual(memberChoices(include, ["opencode"]).map((c) => c.value), ["opencode"]);
+});
+
+test("a saved order and pinned hidden views count as one changed and locked row", () => {
+  const view = def({ key: "views.order", group: "Views", label: "Views" });
+  assert.deepEqual(groupStatus([view], k => k === "views.hidden" ? "toml" : "ui").get("Views"), {changed:1,locked:true});
+  assert.equal(searchGroups([view], ["views.hidden"], () => "Views").length, 1);
+});
+
+test("search finds choices, public TOML names, user-facing groups and tools", () => {
+  const rows = [def({key:"internal",toml:"theme.sidebar",group:"Knowledge",choices:[{value:"iris",label:"Obsidian Iris"}]})];
+  const found = searchGroups(rows, ["knowledge","obsidian","theme.sidebar"], () => "Theme");
+  assert.equal(found[0].rows[0], rows[0]);
+  assert.deepEqual(settingsTools.filter(t=>toolKeywords(t).includes("updates")).map(t=>t.group), ["About"]);
+});
+
+test("inactive controls keep their destination, with a readable prerequisite and no legacy duplicates", async () => {
+  const settings = [
+    def({key:"old",noRow:true}), def({key:"brain.sweep",label:"Sweep",kind:"bool"}),
+    def({key:"brain.model",group:"Knowledge",label:"Model",when:"brain.sweep=true"}),
+  ];
+  const selected: string[] = [];
+  const actions = settingCommands(settings,(group,key) => selected.push(group + "/" + key));
+  assert.equal(actions.length,2);
+  assert.equal(requirement(settings[2],settings)?.text,"Requires Sweep set to On.");
+  assert.deepEqual(selected,[]);
+  await actions[1].run({list:null});
+  assert.deepEqual(selected,["Knowledge/brain.model"]);
 });

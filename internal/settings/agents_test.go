@@ -32,23 +32,46 @@ func TestDefaultAgentOffersEveryAgent(t *testing.T) {
 	if !slices.Equal(ids, agent.IDs) {
 		t.Fatalf("defaults.agent choices %v, registry %v", ids, agent.IDs)
 	}
-	want := []Choice{{"claude", "Claude Code"}, {"codex", "Codex"}, {"copilot", "Copilot"}, {"gemini", "Gemini"}}
+	want := []Choice{{"claude", "Claude Code"}, {"codex", "Codex"}, {"copilot", "Copilot"}, {"gemini", "Gemini"}, {"opencode", "opencode"}}
 	if got := choices[1:]; !slices.Equal(got, want) {
 		t.Fatalf("defaults.agent choices %v, want %v", got, want)
 	}
 }
 
 // The council asks agents read-only, so one without a headless run is not
-// offered as a member.
+// offered as a member. An agent never chosen automatically is offered in
+// council.include (ticked to join), every other one in council.leave_out.
 func TestCouncilOffersOnlyHeadlessAgents(t *testing.T) {
-	var ids []string
+	var leave, include []string
 	for _, c := range choicesOf(t, "council.leave_out") {
-		ids = append(ids, c.Value)
+		leave = append(leave, c.Value)
 	}
-	for _, id := range agent.IDs {
-		want := agent.Why(id, agent.CapHeadless) == ""
-		if slices.Contains(ids, id) != want {
-			t.Errorf("council.leave_out offers %s: %v, want %v", id, !want, want)
+	for _, c := range choicesOf(t, "council.include") {
+		include = append(include, c.Value)
+	}
+	for _, a := range agent.Registry {
+		headless := agent.Why(a.ID, agent.CapHeadless) == ""
+		if slices.Contains(leave, a.ID) != (headless && !a.Manual) {
+			t.Errorf("council.leave_out offers %s: %v, want %v", a.ID, !(headless && !a.Manual), headless && !a.Manual)
+		}
+		if slices.Contains(include, a.ID) != (headless && a.Manual) {
+			t.Errorf("council.include offers %s: %v, want %v", a.ID, !(headless && a.Manual), headless && a.Manual)
 		}
 	}
+	if len(include) == 0 {
+		t.Fatal("council.include offers no agent")
+	}
+}
+
+// council.include is empty by default: a manual agent joins only when listed.
+func TestCouncilIncludeDefaultsEmpty(t *testing.T) {
+	for _, d := range defs {
+		if d.Key == "council.include" {
+			if l, ok := d.Default.([]string); !ok || len(l) != 0 || d.Kind != List || d.Group != "Agents" {
+				t.Fatalf("council.include = %+v", d)
+			}
+			return
+		}
+	}
+	t.Fatal("no council.include setting")
 }

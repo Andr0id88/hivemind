@@ -13,7 +13,7 @@ import (
 
 func setupTeam(fs *flag.FlagSet) func(*call) error {
 	dir := fs.String("dir", "", "project directory; default is the current directory")
-	lead := fs.String("lead", "claude", "implementation agent: "+agentList(" or "))
+	lead := fs.String("lead", "claude", "implementation agent: "+handoverTargetList())
 	review := fs.String("review", "codex", "first specialist agent")
 	experience := fs.String("experience", "claude", "second specialist agent")
 	role1 := fs.String("role1", "quality", "first specialist: quality, experience, testing or performance")

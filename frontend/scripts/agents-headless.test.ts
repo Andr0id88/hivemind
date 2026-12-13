@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { headlessOptions, HEADLESS_UNAVAILABLE, AGENTS } from "../src/lib/agents.ts";
+import { headlessMode, headlessOptions, HEADLESS_UNAVAILABLE, AGENTS } from "../src/lib/agents.ts";
 
 test("headless pickers list every agent and disable Gemini with its reason", () => {
   const opts = headlessOptions();
@@ -22,4 +22,9 @@ test("Reviewer and Drafting agent pickers disable Gemini with the exact reason",
     assert.equal(agy.disabled, true);
     assert.ok(agy.label.includes(reason));
   }
+});
+
+test("OpenCode is an explicit read-only choice with isolated configuration", () => {
+  assert.match(headlessMode("opencode"), /--standalone --agent hivemind-readonly/);
+  assert.equal(headlessOptions().find(o => o.value === "opencode")?.disabled, undefined);
 });

@@ -79,8 +79,19 @@
   let lastScope = project.dir;
   $effect(() => { const scope = project.dir; if (scope !== lastScope) { lastScope = scope; nav.session = null; sessions = []; hits = []; } });
   $effect(() => {
-    if (!nav.session && sessions.length) nav.session = { agent: sessions[0].agent, id: sessions[0].id };
+    if (!nav.session && loaded && !filters.query.trim() && listed.rows[0]) {
+      select(listed.rows[0].agent, listed.rows[0].id);
+    }
   });
+
+  function filterAgent(id: string) {
+    filters.agent = id;
+    if (id && nav.session?.agent !== id) {
+      // Never leave another agent's Resume action beside the filtered list.
+      loaded = false;
+      sessions = []; hits = []; nav.session = null;
+    }
+  }
 
   function select(a: string, id: string, text = "") {
     nav.session = { agent: a, id };
@@ -104,7 +115,7 @@
  </div>
  <div class="chips" aria-label="Filter by agent">
         {#each agents as a (a.id)}
-          <button aria-pressed={filters.agent === a.id} class:on={filters.agent === a.id} onclick={() => (filters.agent = a.id)}>
+          <button aria-pressed={filters.agent === a.id} class:on={filters.agent === a.id} onclick={() => filterAgent(a.id)}>
             {#if a.id}<AgentIcon agent={a.id} />{/if}{a.name}
           </button>
         {/each}

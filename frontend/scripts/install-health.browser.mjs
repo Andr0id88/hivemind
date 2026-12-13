@@ -55,7 +55,7 @@ await page.route('**/wails/runtime',async route=>{
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(result)});
 });
 const base=`http://127.0.0.1:${server.address().port}/`;
-async function openHealth(){await page.goto(base);await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'Health',exact:true}).click();}
+async function openHealth(){await page.goto(base);await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'Installation health',exact:true}).click();}
 async function capture(name){
   const checks=page.getByRole('list',{name:'Installation checks'});await checks.waitFor();
   assert.equal(await checks.evaluate(el=>el.scrollWidth>el.clientWidth+1),false,`${name}: checks wrap`);
@@ -76,7 +76,7 @@ try{
   fail=false;await page.getByRole('button',{name:'Refresh checks'}).click();await page.getByRole('alert').waitFor({state:'detached'});
   for(const [name,width,s] of [['health-narrow',390,1],['health-large',390,1.6]]){scale=s;await page.setViewportSize({width,height:844});await openHealth();await capture(name);}
   scale=1;startup='overview';report.initialSetup=true;await page.setViewportSize({width:1440,height:1100});await page.goto(base);
-  await page.getByRole('button',{name:'Health of this install',exact:true}).click();await page.getByRole('heading',{name:'Installation health',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Installation health',exact:true}).first().click();await page.getByRole('heading',{name:'Installation health',exact:true}).waitFor();
   await page.keyboard.press('Control+k');await page.getByRole('dialog').getByRole('textbox').fill('Health of this install');await page.keyboard.press('Enter');await page.getByRole('heading',{name:'Installation health',exact:true}).waitFor();
   assert.deepEqual(errors,[]);
   const writes=calls.filter(m=>m!=='SettingsService.Set'&&/Set$|Save|Build|Probe|Enable|Launch|Open$|Refresh$/.test(m));assert.deepEqual(writes,[],'health performs no mutating or agent probe calls');

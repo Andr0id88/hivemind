@@ -453,16 +453,16 @@ func TestBrainSweepHelpSaysItWrites(t *testing.T) {
 
 func TestSidebarAppearancePersistsIndependently(t *testing.T) {
 	s, _, config := store(t, "")
-	for key, value := range map[string]string{"sidebar.theme": "orion", "sidebar.accent": "green", "sidebar.glow": "subtle"} {
+	for key, value := range map[string]string{"sidebar.theme": "circuit", "sidebar.accent": "green", "sidebar.glow": "subtle"} {
 		if err := s.Set(key, value); err != nil {
 			t.Fatal(err)
 		}
 	}
 	reopened := New(prefs.Open(filepath.Join(filepath.Dir(config), "prefs.json")), config)
-	if reopened.String("sidebar.theme") != "orion" || reopened.String("sidebar.accent") != "green" || reopened.String("sidebar.glow") != "subtle" {
+	if reopened.String("sidebar.theme") != "circuit" || reopened.String("sidebar.accent") != "green" || reopened.String("sidebar.glow") != "subtle" {
 		t.Fatal("sidebar preferences did not survive reopening")
 	}
-	for _, value := range []string{"leaves", "orion", "aurora", "motion", "spine", "wall", "living", "iris", "vault", "tidal", "scale"} {
+	for _, value := range []string{"leaves", "orion", "industrial", "aurora", "circuit", "wall", "living", "iris", "vault", "tidal", "scale"} {
 		if err := reopened.Set("sidebar.theme", value); err != nil {
 			t.Fatal(err)
 		}
@@ -476,48 +476,38 @@ func TestSidebarAppearancePersistsIndependently(t *testing.T) {
 	if reopened.String("sidebar.theme") != "leaves" || reopened.String("sidebar.accent") != "green" {
 		t.Fatal("reset should preserve independent accent")
 	}
-	if err := os.WriteFile(config, []byte("[sidebar]\ntheme = 'aurora'\n"), 0600); err != nil {
+	if err := os.WriteFile(config, []byte("[sidebar]\ntheme = 'circuit'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reopened.Set("sidebar.theme", "spine"); err == nil {
+	if err := reopened.Set("sidebar.theme", "wall"); err == nil {
 		t.Fatal("config-owned theme must be read-only")
 	}
-	if reopened.String("sidebar.theme") != "aurora" {
+	if reopened.String("sidebar.theme") != "circuit" {
 		t.Fatal("config theme was not applied")
 	}
 }
 
-// Hivemind Core, Industrial Stealth, Circuit Nexus and Prism Glass were
-// removed. A value saved before that, in Settings or in config.toml, must
-// leave the sidebar on the default theme rather than an unknown one.
-func TestRemovedSidebarThemesFallBackToDefault(t *testing.T) {
-	for _, removed := range []string{"core", "industrial", "circuit", "prism"} {
-		s, p, config := store(t, "")
-		if err := s.Set("sidebar.theme", removed); err == nil {
-			t.Fatalf("removed theme %q accepted", removed)
-		}
-		if err := p.Set(prefix+"sidebar.theme", `"`+removed+`"`); err != nil {
-			t.Fatal(err)
-		}
-		st := s.State()
-		if v := st.Values["sidebar.theme"]; v.Value != "leaves" || v.Source != "default" {
-			t.Fatalf("saved %q: theme = %+v, want the default", removed, v)
-		}
-		if len(st.Problems) != 0 {
-			t.Fatalf("saved %q: problems = %q", removed, st.Problems)
-		}
-		if err := s.Set("sidebar.theme", "orion"); err != nil {
-			t.Fatalf("saved %q: choosing a remaining theme: %v", removed, err)
-		}
-		if err := os.WriteFile(config, []byte("[sidebar]\ntheme = '"+removed+"'\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		st = s.State()
-		if v := st.Values["sidebar.theme"]; v.Value != "orion" || v.Source != "ui" {
-			t.Fatalf("config %q: theme = %+v, want the layer below", removed, v)
-		}
-		if len(st.Problems) != 1 || !strings.HasPrefix(st.Problems[0], "sidebar.theme:") {
-			t.Fatalf("config %q: problems = %q, want one note naming sidebar.theme", removed, st.Problems)
-		}
+func TestBugHuntModelPreference(t *testing.T) {
+	s, _, _ := store(t, "")
+	const key = "bug_hunt.model"
+	if v, ok := s.State().Values[key]; !ok || v.Value != "" || v.Source != "default" {
+		t.Fatalf("expected automatic choice by default, got %+v", v)
+	}
+	const model = "local/coder:7b"
+	if err := s.Set(key, model); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set(key, "not a model"); err == nil {
+		t.Fatal("accepted invalid model name")
+	}
+	pinned, _, _ := store(t, s.TOMLSnippet())
+	if v := pinned.State().Values[key]; v.Value != model || v.Source != "toml" {
+		t.Fatalf("bad exported model preference %+v", v)
+	}
+	if err := pinned.Set(key, ""); err == nil {
+		t.Error("overwrote pinned model preference")
+	}
+	if err := s.Reset(key); err != nil || s.String(key) != "" {
+		t.Fatalf("reset model: %v", err)
 	}
 }

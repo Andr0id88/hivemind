@@ -97,6 +97,9 @@ func BuildBudgets(st *store.Store, ts []tasks.Task, limits map[string]userconfig
 		for _, u := range values {
 			value := float64(u.Input + u.Output + u.CacheWrite)
 			if row.Unit == "usd" {
+				if !Costed(u.Agent) {
+					continue // a token-only call is not a sample of spending
+				}
 				cost, priced := pricing.Default().Cost(u)
 				if u.Agent != "claude" || !priced {
 					row.UnpricedCalls++

@@ -120,3 +120,23 @@ func TestTailOnlyKeepsNoTracker(t *testing.T) {
 		t.Errorf("the tail still sees a launch in it: %+v", Background(s, t0))
 	}
 }
+
+// A session inside a shared database (opencode) has no transcript to tail:
+// while the database is there, it is the unknown-agent fallback, working
+// as of the database's last change, never an error that hides the session.
+func TestSessionInSharedDatabaseIsTheFallback(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "opencode.db")
+	write(t, db, "SQLite format 3")
+	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	os.Chtimes(db, at, at)
+	s, _, err := readSession("opencode", db+"#ses_x", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.State != Working || s.Exact || !s.Since.Equal(at) {
+		t.Errorf("status = %+v, want working, not exact, since %v", s, at)
+	}
+	if _, _, err := readSession("opencode", filepath.Join(filepath.Dir(db), "gone.db")+"#ses_x", true); !os.IsNotExist(err) {
+		t.Errorf("a missing database: %v, want not-exist", err)
+	}
+}

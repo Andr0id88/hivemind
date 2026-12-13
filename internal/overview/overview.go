@@ -14,6 +14,7 @@ import (
 	"github.com/Andr0id88/hivemind/internal/agent/claude"
 	"github.com/Andr0id88/hivemind/internal/agent/codex"
 	"github.com/Andr0id88/hivemind/internal/agent/copilot"
+	"github.com/Andr0id88/hivemind/internal/agent/opencode"
 	"github.com/Andr0id88/hivemind/internal/ingest"
 	"github.com/Andr0id88/hivemind/internal/quota"
 	"github.com/Andr0id88/hivemind/internal/store"
@@ -60,7 +61,15 @@ type Hub struct {
 // Adapters are the agents whose sessions are read, in registry order; tap
 // is the Claude statusline tap's file.
 func Adapters(tap string) []agent.Adapter {
-	return []agent.Adapter{claude.New(tap), codex.New(), copilot.New(), antigravity.New()}
+	return adapters(Paths{Tap: tap})
+}
+
+func adapters(p Paths) []agent.Adapter {
+	oc := opencode.New()
+	if p.Data != "" {
+		oc.Runs = filepath.Join(p.Data, "runs")
+	}
+	return []agent.Adapter{claude.New(p.Tap), codex.New(), copilot.New(), antigravity.New(), oc}
 }
 
 // QuotaFrom is where an agent's limits are read from, as the overview says
@@ -72,7 +81,7 @@ func QuotaFrom(id string) string {
 		return "statusline tap"
 	case "codex", "copilot":
 		return "session files"
-	case "gemini":
+	case "gemini", "opencode":
 		return QuotaNotAvailable
 	}
 	return ""
@@ -87,7 +96,7 @@ func Open(p Paths) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	sc := ingest.New(st, Adapters(p.Tap)...)
+	sc := ingest.New(st, adapters(p)...)
 	return &Hub{Paths: p, Store: st, Scanner: sc}, nil
 }
 
@@ -99,7 +108,7 @@ func OpenReadOnly(p Paths) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Hub{Paths: p, Store: st, Scanner: ingest.New(st, Adapters(p.Tap)...)}, nil
+	return &Hub{Paths: p, Store: st, Scanner: ingest.New(st, adapters(p)...)}, nil
 }
 
 func (h *Hub) Close() error { return h.Store.Close() }

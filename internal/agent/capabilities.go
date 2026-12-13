@@ -41,6 +41,9 @@ var Unsupported = map[string]map[Capability]string{
 		CapHeadless: HeadlessUnavailableGemini,
 		CapQuota:    QuotaUnavailableGemini,
 	},
+	"opencode": {
+		CapQuota: QuotaUnavailableOpencode,
+	},
 }
 
 // HeadlessUnavailableGemini is why Antigravity has no headless run: agy
@@ -52,6 +55,11 @@ const HeadlessUnavailableGemini = "Gemini cannot be limited to read-only runs (i
 // or limit reading in its local files (checked with agy 1.5.9), so there is
 // nothing to show but its usage.
 const QuotaUnavailableGemini = "Gemini does not report limits locally"
+
+// QuotaUnavailableOpencode is why opencode shows no limits: its database
+// keeps token counts per message but no quota or limit reading (its v2
+// tables as observed with opencode 2.5.0).
+const QuotaUnavailableOpencode = "opencode does not report limits locally"
 
 // Why is the reason an agent is declared without a capability, "" when it is
 // not declared.

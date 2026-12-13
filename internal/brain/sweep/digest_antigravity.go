@@ -4,6 +4,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/agent/antigravity"
 )
 
@@ -45,17 +46,23 @@ func buildAntigravity(path string, from int64, maxBytes int) (Digest, error) {
 // session changed: its size for a transcript that only grows. agy writes
 // new steps to a database's write-ahead log first and folds them into the
 // file later, so for Antigravity it is the latest change to either, in
-// nanoseconds.
+// nanoseconds. An opencode session shares its database with every other
+// session, whose writes say nothing about it: its extent is the seq its
+// digest resumes from (opencodeExtent), short of a turn not yet ended.
 func extent(agentID, file string) (int64, error) {
-	fi, err := os.Stat(file)
+	if agentID == "opencode" {
+		return opencodeExtent(file)
+	}
+	fi, err := agent.StatFile(file)
 	if err != nil {
 		return 0, err
 	}
-	if agentID != "gemini" {
+	db, session := agent.SplitSessionPath(file)
+	if agentID != "gemini" && session == "" {
 		return fi.Size(), nil
 	}
 	at := fi.ModTime()
-	if wal, err := os.Stat(file + "-wal"); err == nil && wal.ModTime().After(at) {
+	if wal, err := os.Stat(db + "-wal"); err == nil && wal.ModTime().After(at) {
 		at = wal.ModTime()
 	}
 	return at.UnixNano(), nil

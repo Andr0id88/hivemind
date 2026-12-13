@@ -31,6 +31,7 @@ function inventory(scope) {
     entry(project + '/.claude/settings.json', 'claude', 'project', [], { status: 'unreadable', text: '', revision: '', message: 'Permission denied. No rules were inferred.' }),
     entry('/home/example/.copilot/settings.json', 'copilot', 'global', [], { status: 'missing', text: '', revision: '', message: 'No file exists at this path.' }),
     entry('/etc/claude-code/managed-settings.json', 'claude', 'managed', [rule('Bash(rm *)', 'deny', 'permissions.deny[0]')]),
+    entry('/home/example/.config/opencode/opencode.json','opencode','global',[rule('edit','deny','agent.review.permission.edit')]),
     entry('/home/example/.gemini/antigravity-cli/settings.json', 'gemini', 'global', [rule('command(gh pr list)', 'allow', 'permissions.allow[0]')], { message: 'Only permissions.allow, permissions.ask and permissions.deny are interpreted. Hivemind does not edit them; change them in agy with /permissions.' }),
   ];
   return { scope, checked: '2026-11-02T12:00:00Z', sources, limitations: ['Read-only inspection. Ancestor/team layers, remote policy and session flags are not fully inspected.', 'Builds and tests execute repository code.'] };
@@ -73,16 +74,16 @@ await page.route('**/wails/runtime', async route => {
 });
 try {
   await page.goto(process.env.APPROVALS_URL || 'http://127.0.0.1:9262/');
-  await page.getByRole('heading', { name: 'Library', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Knowledge', exact: true }).waitFor();
   await selectOption(page.getByRole('combobox', { name: 'Library scope' }), project);
   const editor = page.getByRole('textbox', { name: 'File contents', exact: true });
   await editor.fill('# Instructions\nAn unsaved draft.\n');
   const shortcut = page.getByRole('button', { name: 'Command approvals', exact: true });
   await shortcut.focus(); await page.keyboard.press('Enter');
   await page.getByRole('heading', { name: 'Approvals', exact: true }).waitFor();
-  await page.getByText('6 listed rules in 9 sources', { exact: false }).waitFor();
+  await page.getByText('7 listed rules in 10 sources', { exact: false }).waitFor();
   assert.equal(await selectValue(page.getByLabel('Configuration scope', { exact: true })), project);
-  assert.equal(await page.getByRole('button', { name: 'Agents', exact: true }).getAttribute('aria-current'), 'page');
+  assert.equal(await page.getByRole('button', { name: 'Command approvals', exact: true }).getAttribute('aria-current'), 'page');
   assert.ok(calls.some(c => c.method === 'ApprovalsService.Inspect' && c.args[0] === project));
   assert.equal(await page.getByText('Configured rules ≠ effective permissions', { exact: true }).count(), 1);
   assert.equal(await page.getByText('["git", "status"]', { exact: true }).count(), 1);
@@ -112,7 +113,7 @@ try {
       const a = boxes[i], b = boxes[j];
       assert.ok(a.right <= b.x || b.right <= a.x || a.bottom <= b.y || b.bottom <= a.y, `${name}: controls overlap`);
     }
-    await first.evaluate(el => { const scroller = el.closest('.page'); scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8; });
+    await first.evaluate(el => { const scroller = el.closest('.settings-page'); scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8; });
     await page.screenshot({ path: `${output}/${name}-source.png` });
   }
   await page.setViewportSize({ width: 1440, height: 1100 });
@@ -131,6 +132,11 @@ try {
     const b = await bounds(); assert.ok(b.scroll <= b.width + 1 && b.document <= b.viewport + 1 && b.cards.length === 0, JSON.stringify({ name: 'gemini', ...b }));
   }
   await page.setViewportSize({ width: 1440, height: 1100 });
+  await selectOption(page.getByLabel('Agent', { exact: true }), 'opencode');
+  await page.getByText('OpenCode permissions are read-only here.', {exact:false}).waitFor();
+  assert(await page.getByRole('button',{name:'New rule source',exact:true}).isDisabled());
+  const oc=page.getByRole('article',{name:/opencode .*opencode.json/});
+  await oc.waitFor();assert.equal(await oc.getByRole('button',{name:/edit/i}).count(),0);
   await selectOption(page.getByLabel('Agent', { exact: true }), 'claude');
   assert.equal(await page.getByText('["git", "status"]', { exact: true }).count(), 0);
   await page.getByLabel('Filter rules and source files').fill('does-not-exist');
@@ -147,7 +153,7 @@ try {
   await page.getByRole('button', { name: 'Inspect folder', exact: true }).click();
   await page.getByText('Reading approval sources…', { exact: true }).waitFor();
   await selectOption(page.getByLabel('Configuration scope', { exact: true }), '/work/second-project');
-  await page.getByText('6 listed rules in 9 sources', { exact: false }).waitFor();
+  await page.getByText('7 listed rules in 10 sources', { exact: false }).waitFor();
   assert.ok(releaseSlow); releaseSlow();
   await page.waitForTimeout(150);
   assert.equal(await page.getByText('/stale-response-must-not-appear', { exact: true }).count(), 0);
@@ -157,15 +163,16 @@ try {
   await page.getByRole('alert').filter({ hasText: 'Cannot inspect' }).waitFor();
   assert.equal(await page.getByRole('article').count(), 0, 'old approvals must not remain after a failed refresh');
   responseMode = 'normal'; await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await page.getByText('6 listed rules in 9 sources', { exact: false }).waitFor();
+  await page.getByText('7 listed rules in 10 sources', { exact: false }).waitFor();
   // The settings search discovers the view without relying on the shortcut.
   await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   await page.getByRole('textbox', { name: 'Find a setting', exact: true }).fill('approvals');
+  await page.getByRole('button', { name: 'Open Command approvals', exact: true }).click();
   await page.getByRole('heading', { name: 'Approvals', exact: true }).waitFor();
   assert.equal(await page.getByText('No matching settings', { exact: true }).count(), 0);
   // Returning to Knowledge restores the draft retained by its shortcut.
   await page.evaluate(async () => { const { nav } = await import('/src/lib/nav.svelte.ts'); nav.view = 'config'; });
-  await page.getByRole('heading', { name: 'Library', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Knowledge', exact: true }).waitFor();
   await selectOption(page.getByRole('combobox', { name: 'Library scope' }), project);
   await page.waitForFunction(() => document.querySelector('textarea')?.value.includes('An unsaved draft.'));
   assert.deepEqual(errors, []);

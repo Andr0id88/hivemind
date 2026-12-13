@@ -1,4 +1,6 @@
 <script lang="ts">
+  import BugHuntModel from "./BugHuntModel.svelte";
+  import { requirement } from "./settings-navigation";
   import Select from './ui/Select.svelte';
   // One setting: its label and help, the control its kind calls for, where
   // its value came from, and a way back to the default.
@@ -7,18 +9,18 @@
   import { viewID, viewHidden, setViewHidden } from "./viewlist";
   import SidebarThemePicker from "./SidebarThemePicker.svelte";
   import WallpaperSetting from "./WallpaperSetting.svelte";
-  import { choicesFor, formatValue, highlight, rowChanged, tomlSnippet, useSelect } from "./settings-model";
+  import { choicesFor, formatValue, highlight, memberChoices, rowChanged, tomlSnippet, useSelect } from "./settings-model";
   import { openConfigFile } from "./config-file";
 
-  let { def, words = [] }: { def: Def; words?: string[] } = $props();
+  let { def, words = [], onrequire }: { def: Def; words?: string[]; onrequire: (key: string) => void } = $props();
 
   // Every change made from a row can be taken back with Undo.
   const save = (key: string, v: unknown) => settings.set(key, v, { record: true });
 
   const value = $derived(settings.values[def.key]?.value ?? def.default);
-  const source = $derived(settings.source(def.key));
-  const pinned = $derived(source === "toml");
-  const error = $derived(settings.errors[def.key] ?? "");
+  const pinned = $derived(settings.source(def.key) === "toml" || (def.key === "views.order" && settings.source("views.hidden") === "toml"));
+  const inactive = $derived(settings.applies(def) ? undefined : requirement(def, settings.defs));
+  const error = $derived(settings.errors[def.key] ?? (def.key === "views.order" ? settings.errors["views.hidden"] : ""));
   const problem = $derived(settings.problems.find((p) => p.startsWith((def.toml || def.key) + ":")) ?? "");
   const id = $derived("set-" + def.key.replace(/\W/g, "-"));
   const changed = $derived(rowChanged(def, (k) => settings.source(k)));
@@ -36,8 +38,7 @@
   // Reset removes its own button, so focus stays on the row instead of falling to the page.
   async function resetRow() {
     root?.focus({ preventScroll: true });
-    await settings.reset(def.key, { record: true });
-    if (def.key === "views.order") await settings.reset("views.hidden");
+    await settings.resetRow(def);
   }
 
   // A segmented control holds a bound value; it is saved when it changes.
@@ -60,7 +61,7 @@
     return [...order, ...(def.choices ?? []).map((c) => c.value).filter((v) => !order.includes(v))];
   });
   const hidden = $derived(settings.get<string[]>("views.hidden", []) ?? []);
-  const viewsPinned = $derived(settings.source("views.order") === "toml" || settings.source("views.hidden") === "toml");
+
   function move(i: number, dir: 1 | -1) {
     const next = [...ids];
     [next[i], next[i + dir]] = [next[i + dir], next[i]];
@@ -71,16 +72,19 @@
   }
   const label = (v: string) => def.choices?.find((c) => c.value === v)?.label ?? v;
 
-  // A list of who to leave out (council.leave_out), shown as who is in.
+  // A list of who to leave out (council.leave_out), shown as who is in;
+  // council.include lists who is in, so a tick is a name in it.
   const out = $derived((value as string[] | undefined) ?? []);
+  const lists = $derived(def.key === "council.include");
+  const ticked = (v: string) => (lists ? out.includes(v) : !out.includes(v));
   function include(v: string, on: boolean) {
-    void save(def.key, on ? out.filter((x) => x !== v) : [...out, v]);
+    void save(def.key, on === lists ? [...out.filter((x) => x !== v), v] : out.filter((x) => x !== v));
   }
 </script>
 
 {#snippet marked(text: string)}{#each highlight(text, words) as s, i (i)}{#if s.hit}<mark>{s.text}</mark>{:else}{s.text}{/if}{/each}{/snippet}
 
-<div class="row" bind:this={root} data-setting={def.key} tabindex="-1" class:changed class:pinned class:boolean-row={def.kind==='bool'} class:wide={def.kind === "list"} class:theme-row={def.key === "sidebar.theme"}>
+<div class="row" bind:this={root} data-setting={def.key} tabindex="-1" class:changed class:pinned class:boolean-row={def.kind==='bool' && !inactive} class:wide={def.kind === "list"} class:theme-row={def.key === "sidebar.theme"}>
   <div class="text">
     <div class="head">
       <label for={id}>{@render marked(def.label)}</label>
@@ -96,7 +100,14 @@
     {#if error}<p class="err">Not saved: {error}</p>{/if}
   </div>
   <div class="ctl">
-    {#if def.key === "sidebar.theme"}
+    {#if inactive}
+      <div class="requirement" {id}>
+        {inactive.text}
+        <button type="button" class="link" onclick={() => onrequire(inactive.key)}>Open {inactive.label}</button>
+      </div>
+    {:else if def.key === "bug_hunt.model"}
+      <BugHuntModel {id} value={String(value)} disabled={pinned} onchange={v => save(def.key, v)} />
+    {:else if def.key === "sidebar.theme"}
       <SidebarThemePicker {id} value={String(value)} choices={def.choices??[]} disabled={pinned} onchange={v=>save(def.key,v)}/>
     {:else if def.key === "terminal.wallpaper_image"}
       <WallpaperSetting {id} disabled={pinned} />
@@ -124,23 +135,23 @@
       {#if def.suggest}<datalist id="{id}-list">{#each def.suggest as s (s)}<option value={s}></option>{/each}</datalist>{/if}
     {:else if def.kind === "list" && def.key !== "views.order"}
       <ul class="members" aria-label={def.label}>
-        {#each def.choices ?? [] as c (c.value)}
-          <li><label><input type="checkbox" checked={!out.includes(c.value)} disabled={pinned} onchange={(e) => include(c.value, (e.target as HTMLInputElement).checked)} /> {c.label}</label></li>
+        {#each memberChoices(def, out) as c (c.value)}
+          <li><label><input type="checkbox" checked={ticked(c.value)} disabled={pinned} onchange={(e) => include(c.value, (e.target as HTMLInputElement).checked)} /> {c.label}</label></li>
         {/each}
       </ul>
     {:else if def.kind === "list"}
       <ul class="views" aria-label={def.label}>
         {#each ids as v, i (v)}
           <li>
-            <label><input type="checkbox" checked={!viewHidden(v, hidden)} disabled={viewsPinned} onchange={(e) => show(v, (e.target as HTMLInputElement).checked)} /> {label(v)}</label>
-            <button type="button" aria-label="Move {label(v)} up" disabled={viewsPinned || i === 0} onclick={() => move(i, -1)}>↑</button>
-            <button type="button" aria-label="Move {label(v)} down" disabled={viewsPinned || i === ids.length - 1} onclick={() => move(i, 1)}>↓</button>
+            <label><input type="checkbox" checked={!viewHidden(v, hidden)} disabled={settings.source("views.hidden") === "toml"} onchange={(e) => show(v, (e.target as HTMLInputElement).checked)} /> {label(v)}</label>
+            <button type="button" aria-label="Move {label(v)} up" disabled={settings.source("views.order") === "toml" || i === 0} onclick={() => move(i, -1)}>↑</button>
+            <button type="button" aria-label="Move {label(v)} down" disabled={settings.source("views.order") === "toml" || i === ids.length - 1} onclick={() => move(i, 1)}>↓</button>
           </li>
         {/each}
       </ul>
     {/if}
     <span class="src">
-      {#if changed && !pinned && !(def.key === "views.order" && viewsPinned) && def.key !== "terminal.wallpaper_image"}
+      {#if changed && (inactive || def.key !== "terminal.wallpaper_image")}
         <button type="button" class="reset" aria-label="Reset {def.label}" title="Back to {formatValue(def, def.default)}" onclick={resetRow}>Reset</button>
       {/if}
     </span>
@@ -151,7 +162,9 @@
   /* One shared control column; stack beneath labels when the panel is narrow. */
   /* One layout everywhere: label and help left, the control right-aligned, then Reset. */
   .row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-4) var(--sp-10); align-items: start; padding: var(--sp-7) 0; border-bottom: 1px solid var(--border-soft); scroll-margin-top: calc(var(--sp-20) * 2); }
-  .row:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--sp-2); border-radius: var(--r-md); }
+  .requirement { font-size: var(--fs-sm); color: var(--text-dim); max-width: calc(300px * var(--ui-scale)); }
+  .requirement button { display: block; margin-top: var(--sp-2); }
+  .row:focus { outline: 2px solid var(--accent); outline-offset: var(--sp-2); border-radius: var(--r-md); }
   .row.changed::before { content: ""; position: absolute; left: calc(-1 * var(--sp-10)); top: var(--sp-6); bottom: var(--sp-6); width: 2px; border-radius: var(--r-sm); background: var(--accent); }
   /* Controls stay put when the meta line appears on hover; the label is padded to sit level with a one-line control. */
   .text { padding-top: var(--sp-3); }

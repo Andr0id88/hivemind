@@ -1,4 +1,4 @@
-// Build first. Settings → Build & updates on a release install: no checkout
+// Build first. Settings → About & updates on a release install: no checkout
 // detected and no source saved. Version and update controls show; the
 // source and branch build tools, and any "no checkout" message, do not.
 // Notifications that are on without notify-send say so on their card.
@@ -53,7 +53,7 @@ const base = `http://127.0.0.1:${server.address().port}/`;
 const groupButton = (name) => page.getByRole('navigation', { name: 'Setting groups' }).getByRole('button', { name, exact: true });
 try {
   await page.goto(base);
-  await groupButton('Build & updates').click();
+  await groupButton('About & updates').click();
   await page.getByRole('region', { name: 'Application updates' }).waitFor();
   await page.getByRole('button', { name: 'Check for updates', exact: true }).waitFor();
   await page.waitForTimeout(300); // the source read has answered
@@ -71,5 +71,5 @@ try {
   await page.getByRole('status').filter({ hasText: 'notify-send is not installed' }).waitFor();
   await page.screenshot({ path: `${output}/notifications-missing-notify-send.png`, fullPage: true });
   assert.deepEqual(errors, []);
-  console.log('Release-install Build & updates and notify-send browser checks passed');
+  console.log('Release-install About & updates and notify-send browser checks passed');
 } finally { await browser.close(); server.close(); }

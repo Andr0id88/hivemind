@@ -57,3 +57,62 @@ func TestTableIsDated(t *testing.T) {
 		t.Error("pricing table has no date or source")
 	}
 }
+
+// Rates verified against Anthropic's pricing documentation on 2026-12-03.
+func TestCurrentClaudeRates(t *testing.T) {
+	cases := []struct {
+		model                                 string
+		input, output, read, write5m, write1h float64
+	}{
+		{"claude-fable-5-2", 8, 40, .20, 10, 16},
+		{"claude-mythos-5-2", 8, 40, .20, 10, 16},
+		{"claude-sonnet-5-5", 2, 10, .10, 2.50, 4},
+		{"claude-haiku-5-5", .10, .50, .01, .125, .20},
+	}
+	for _, c := range cases {
+		t.Run(c.model, func(t *testing.T) {
+			// 1,000 tokens keeps each request below Haiku's context threshold.
+			usages := []agent.Usage{{Input: 1000}, {Output: 1000}, {CacheRead: 1000}, {CacheWrite: 1000}, {CacheWrite: 1000, CacheWrite1h: 1000}}
+			wants := []float64{c.input, c.output, c.read, c.write5m, c.write1h}
+			for i, u := range usages {
+				u.Model = c.model
+				got, ok := Default().Cost(u)
+				if !ok || !near(got, wants[i]/1000) {
+					t.Errorf("%+v: got $%v (priced %v), want $%v", u, got, ok, wants[i]/1000)
+				}
+			}
+		})
+	}
+}
+
+func TestHaiku55PromptLengthPricing(t *testing.T) {
+	cases := []struct {
+		name string
+		u    agent.Usage
+		want float64
+	}{
+		{"below threshold", agent.Usage{Input: 99999}, .0099999},
+		{"at threshold", agent.Usage{Input: 100000, Output: 1000}, .0105},
+		{"above threshold", agent.Usage{Input: 100001, Output: 1000}, .0525005},
+		{"cache hits count toward threshold", agent.Usage{Input: 1, CacheRead: 100000, Output: 1000}, .0075005},
+		{"cache writes count toward threshold", agent.Usage{Input: 1, CacheWrite: 100000, CacheWrite1h: 40000, Output: 1000}, .0800005},
+		{"mixed prompt at threshold", agent.Usage{Input: 10000, CacheRead: 50000, CacheWrite: 40000, CacheWrite1h: 20000, Output: 1000}, .0085},
+		{"output does not select tier", agent.Usage{Input: 1, Output: 100001}, .0500006},
+		{"reasoning does not select tier", agent.Usage{Input: 1, Reasoning: 100001}, .0000001},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			c.u.Model = "claude-haiku-5-5-20261001"
+			got, ok := Default().Cost(c.u)
+			if !ok || !near(got, c.want) {
+				t.Fatalf("got $%v (priced %v), want $%v", got, ok, c.want)
+			}
+		})
+	}
+}
+
+func TestOpencodeDoesNotInheritVendorPrices(t *testing.T) {
+	if cost, ok := Default().Cost(agent.Usage{Agent: "opencode", Model: "claude-haiku-4-5", Input: million}); ok || cost != 0 {
+		t.Fatalf("priced a token-only agent at %f", cost)
+	}
+}

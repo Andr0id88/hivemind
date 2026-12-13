@@ -50,3 +50,41 @@ func TestCustomEditorAndRemoteExpression(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPrepareSkipsEmptyGitMarkersAndKeepsWorktrees(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	path := filepath.Join(sub, "file")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		p, err := Prepare(path, 1, "", "")
+		if err != nil || p.Dir != want {
+			t.Fatalf("directory = %q, want %q, err %v", p.Dir, want, err)
+		}
+	}
+	check(sub)
+	if err := os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(root)
+	if err := os.Rename(filepath.Join(root, ".git"), filepath.Join(root, "metadata")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".git"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(sub)
+	if err := os.WriteFile(filepath.Join(root, ".git"), []byte("gitdir: metadata\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(root)
+}

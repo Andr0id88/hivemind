@@ -31,8 +31,12 @@ type Group struct {
 	Cost        float64 `json:"cost"`
 	Unpriced    int64   `json:"unpriced"`
 	CacheHitPct float64 `json:"cacheHitPct"` // cache reads over all input-side tokens
-	sessions    map[string]bool
-	agents      map[string]bool
+	// NoCost is true when every call counted here came from an agent that
+	// reports tokens only (opencode); such a group shows no cost at all.
+	NoCost   bool `json:"noCost"`
+	costed   int
+	sessions map[string]bool
+	agents   map[string]bool
 }
 
 // Tokens is input, output and cache writes: the tokens that were processed
@@ -52,6 +56,7 @@ type Call struct {
 	CacheWrite int64     `json:"cacheWrite"`
 	Cost       float64   `json:"cost"`
 	Priced     bool      `json:"priced"`
+	NoCost     bool      `json:"noCost"`
 	Prompt     string    `json:"prompt"` // the prompt typed before it, trimmed
 }
 
@@ -95,7 +100,11 @@ func BuildProject(st *store.Store, days int, now time.Time, scope string) (Repor
 		if scope != "" && u.Project != scope && !strings.HasPrefix(u.Project, strings.TrimRight(scope, "/")+"/") {
 			continue
 		}
-		cost, ok := price.Cost(u)
+		var cost float64
+		var ok bool
+		if Costed(u.Agent) {
+			cost, ok = price.Cost(u)
+		}
 		project := u.Project
 		if project == "" {
 			project = "(unknown directory)"
@@ -108,7 +117,7 @@ func BuildProject(st *store.Store, days int, now time.Time, scope string) (Repor
 			add(g, u, cost, ok)
 		}
 		calls = append(calls, Call{Agent: u.Agent, Model: u.Model, Project: u.Project, Session: u.Session, At: u.At,
-			Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: cost, Priced: ok})
+			Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Cost: cost, Priced: ok, NoCost: !Costed(u.Agent)})
 	}
 	r.ByAgent, r.ByProject, r.ByModel = sorted(byAgent), sorted(byProject), sorted(byModel)
 	finish(total)
@@ -149,6 +158,14 @@ func get(m map[string]*Group, k string) *Group {
 	return g
 }
 
+// Costed reports whether an agent's usage is priced. Agents marked NoCost
+// (opencode) count tokens only, whatever their model is called; pricing is
+// keyed by model alone, so this must be decided before any price lookup.
+func Costed(agentID string) bool {
+	info, ok := agent.Lookup(agentID)
+	return !ok || !info.NoCost
+}
+
 func add(g *Group, u agent.Usage, cost float64, priced bool) {
 	if g.sessions == nil {
 		g.sessions, g.agents = map[string]bool{}, map[string]bool{}
@@ -160,6 +177,10 @@ func add(g *Group, u agent.Usage, cost float64, priced bool) {
 	g.Calls++
 	g.sessions[u.Agent+"/"+u.Session] = true
 	g.agents[u.Agent] = true
+	if !Costed(u.Agent) {
+		return // token-only calls contribute neither a price nor unpriced tokens
+	}
+	g.costed++
 	if priced {
 		g.Cost += cost
 	} else {
@@ -169,6 +190,7 @@ func add(g *Group, u agent.Usage, cost float64, priced bool) {
 
 func finish(g *Group) {
 	g.Sessions = len(g.sessions)
+	g.NoCost = g.Calls > 0 && g.costed == 0
 	g.Agents = nil
 	for a := range g.agents {
 		g.Agents = append(g.Agents, a)
@@ -254,6 +276,9 @@ func Markdown(r Report) string {
 	w("\n## Most expensive calls\n\n")
 	for _, c := range r.TopCalls {
 		cost := "no published price"
+		if c.NoCost {
+			cost = "tokens only"
+		}
 		if c.Priced {
 			cost = fmt.Sprintf("$%.2f", c.Cost)
 		}
@@ -273,6 +298,8 @@ func Markdown(r Report) string {
 
 func money(g Group) string {
 	switch {
+	case g.NoCost:
+		return ""
 	case g.Cost == 0 && g.Unpriced > 0:
 		return "—"
 	case g.Unpriced > 0:

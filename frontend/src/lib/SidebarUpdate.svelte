@@ -40,7 +40,7 @@
 {#if open}
  <div class="update-layer" popover="manual" bind:this={frame} data-build-updates>
   <BuildUpdatesFrame onbusy={value=>forceBusy=value} {restoreFocus} onclose={()=>open=false} onNavigate={navigate}>
-   <BuildSourceCard busy={busy||forceBusy} onbuild={rebuild} onsettings={()=>{navigate();nav.settingsGroup='Build & updates';go('settings');}}/>
+   <BuildSourceCard busy={busy||forceBusy} onbuild={rebuild} onsettings={()=>{navigate();nav.settingsGroup='About';go('settings');}}/>
   </BuildUpdatesFrame>
  </div>
 {/if}

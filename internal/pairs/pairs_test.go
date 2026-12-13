@@ -3,6 +3,7 @@ package pairs
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -111,5 +112,23 @@ func TestAddOnAMissingFileCreatesIt(t *testing.T) {
 	}
 	if fi, err := os.Stat(path + ".lock"); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("lock file: %v %v", fi, err)
+	}
+}
+
+func TestBriefHeadRoundTripsThroughPairFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pairs.json")
+	for _, test := range []struct{ prefix, tail string }{
+		{strings.Repeat("a", 199), "ø"},
+		{strings.Repeat("a", 198), "🐝"},
+		{strings.Repeat("ø", 100), "more"},
+	} {
+		brief := test.prefix + test.tail
+		if err := Open(path).Add(Pair{PartnerPane: "%7", Brief: BriefHead(brief)}); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := Open(path).ByPartner("%7")
+		if !ok || got.Brief != test.prefix || !got.MatchesBrief(brief) || got.MatchesBrief("different") {
+			t.Errorf("saved %d bytes, want %d matching the original prompt", len(got.Brief), len(test.prefix))
+		}
 	}
 }

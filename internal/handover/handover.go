@@ -16,6 +16,7 @@ import (
 
 	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/handoff"
+	"github.com/Andr0id88/hivemind/internal/launch"
 )
 
 // Keep is how long a handover directory stays after it was made.
@@ -41,6 +42,10 @@ var idRE = regexp.MustCompile(`^h-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`)
 func Start(root string, r Request, now time.Time) (Handover, error) {
 	if strings.TrimSpace(r.Task) == "" {
 		return Handover{}, errors.New("hand over what? the task is empty")
+	}
+	// The partner writes into the handover directory.
+	if err := launch.CheckAddDirs(r.To); err != nil {
+		return Handover{}, fmt.Errorf("%s cannot take a handover: %w", agent.DisplayName(r.To), err)
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return Handover{}, err

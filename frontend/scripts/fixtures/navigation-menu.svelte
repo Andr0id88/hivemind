@@ -22,6 +22,7 @@
  <button onclick={()=>commands.get('navigation.menu')?.run({list:null})}>Navigate from command</button>
  <button onclick={()=>rejectMemory=!rejectMemory}>Fixture toggle failed destination</button>
  <output aria-label="Preview opened">{String(nav.preview)}</output>
+ {#if nav.note}<span role="status">{nav.note}</span>{/if}
 </main>
 <NavigationMenu/><ImagePreview/><KeyHints/><NewTerminal/><Palette now={Date.now()}/>
 <style>main{padding:var(--sp-6);display:grid;gap:var(--sp-4);min-width:0}input,textarea{max-width:100%;box-sizing:border-box}label{display:grid;gap:var(--sp-3)}</style>

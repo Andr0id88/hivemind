@@ -127,12 +127,25 @@ func New(r *hive.Runner, dataDir string) *Councils {
 	return &Councils{runner: r, dir: filepath.Join(dataDir, "councils")}
 }
 
+// joins is whether the settings put an agent on the council: a manual agent
+// (agent.Info.Manual) only when council.include lists it, every other one
+// unless council.leave_out does. council.leave_out wins over both.
+func joins(id string, leaveOut, include []string) bool {
+	if slices.Contains(leaveOut, id) {
+		return false
+	}
+	if a, _ := agent.Lookup(id); a.Manual {
+		return slices.Contains(include, id)
+	}
+	return true
+}
+
 // Plan is who a council would ask (every installed agent with a headless
-// run, but those the settings leave out) and who would write the synthesis
-// (the router's pick among them), with why.
-func Plan(agents []overview.Agent, available func(string) bool, leaveOut ...string) (ask []string, synth, why string) {
+// run that the settings put on it, see joins) and who would write the
+// synthesis (the router's pick among them), with why.
+func Plan(agents []overview.Agent, available func(string) bool, leaveOut, include []string) (ask []string, synth, why string) {
 	for _, id := range agent.IDs {
-		if hive.Supports(id) && available(id) && !slices.Contains(leaveOut, id) {
+		if hive.Supports(id) && available(id) && joins(id, leaveOut, include) {
 			ask = append(ask, id)
 		}
 	}

@@ -139,7 +139,7 @@
   // Live sessions plus recorded failed work, so a failure shows on its agent's row.
   const activity = (id: string) => inbox.error ? "Last known session state" : !inbox.loaded ? "Reading sessions…" : sidebarActivity(inbox.attention.filter(i => i.agent === id), id === 'codex' && !!inbox.discovery?.error);
   const quota = (a: (typeof agents)[number]) => sidebarQuota(a, now, !!status?.lastScan);
-  const providerName = (a: (typeof agents)[number]) => ({claude:"Claude",codex:"Codex",copilot:"Copilot",gemini:"Gemini"} as Record<string,string>)[a.id] ?? a.name;
+  const providerName = (a: (typeof agents)[number]) => ({claude:"Claude",codex:"Codex",copilot:"Copilot",gemini:"Gemini",opencode:"opencode"} as Record<string,string>)[a.id] ?? a.name;
   // A word value (Reset, Unknown, Unavailable…) takes the state's room; the
   // frame colour and the accessible name still carry the state then.
   const alert = (id: string) => /approval|failed/i.test(activity(id));

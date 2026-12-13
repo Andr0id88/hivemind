@@ -3,11 +3,12 @@
   import codex from "../../assets/agents/codex.svg?raw";
   import copilot from "../../assets/agents/copilot.svg?raw";
   import gemini from "../../assets/agents/gemini.svg?raw";
+  import opencode from "../../assets/agents/opencode.svg?raw";
 
   // framed: the mark inside the same chamfered casing as Icon's framed
   // glyphs, so a provider row lines up with a view row.
   let { agent, framed = false }: { agent: string; framed?: boolean } = $props();
-  const marks: Record<string, string> = { claude, codex, copilot, gemini };
+  const marks: Record<string, string> = { claude, codex, copilot, gemini, opencode };
   const id = $props.id();
 </script>
 

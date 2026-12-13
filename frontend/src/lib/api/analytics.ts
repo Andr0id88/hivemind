@@ -2,11 +2,11 @@ import { service } from "./rpc";
 
 export interface Group {
   key: string; agents: string[] | null; input: number; output: number; cacheRead: number; cacheWrite: number;
-  calls: number; sessions: number; cost: number; unpriced: number; cacheHitPct: number;
+  calls: number; sessions: number; cost: number; unpriced: number; cacheHitPct: number; noCost?: boolean;
 }
 export interface CallRow {
   agent: string; model: string; project: string; session: string; at: string;
-  input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; priced: boolean; prompt: string;
+  input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; priced: boolean; noCost?: boolean; prompt: string;
 }
 export interface Report {
   from: string; to: string; days: number; byAgent: Group[] | null; byProject: Group[] | null; byModel: Group[] | null;
@@ -19,11 +19,7 @@ export const markdown = (days: number, project = ""): Promise<string> => project
 
 export const tokens = (g: { input: number; output: number; cacheWrite: number }) => g.input + g.output + g.cacheWrite;
 
-export function money(g: { cost: number; unpriced: number }): string {
-  if (g.cost === 0 && g.unpriced > 0) return "—";
-  const c = g.cost >= 100 ? `$${Math.round(g.cost).toLocaleString()}` : `$${g.cost.toFixed(2)}`;
-  return g.unpriced > 0 ? `${c} + unpriced` : c;
-}
+export { money } from "../money";
 
 /** One way a session wasted tokens. */
 export interface WasteFinding { kind: string; text: string; tokens: number; cost: number; hasCost: boolean; suggestion: string }

@@ -11,6 +11,10 @@
 //     .claude/skills/ in a project.
 //   - Gemini (agy), its customization guide read on 2026-11-15:
 //     ~/.gemini/config/skills/<name>/, and .agents/skills/ in a project.
+//   - opencode 2.5.0, observed in a sandbox on 2026-12-09: <config>/skills/
+//     (also skill/), ~/.agents/skills/, and .opencode/skills/ in a project.
+//     It reads Claude's ~/.claude/skills/ and .claude/skills/ too; those stay
+//     Claude's roots here.
 //
 // A copy goes into the target's first personal directory, only when no skill
 // of that name is there: it is built in a temporary directory beside it and
@@ -46,6 +50,9 @@ func RootsOf(h agent.Homes) Roots {
 	}
 	if c := h.GeminiConfig(); c != "" {
 		r["gemini"] = []string{filepath.Join(c, "skills")}
+	}
+	if c := h.OpencodeConfig; c != "" {
+		r["opencode"] = []string{filepath.Join(c, "skills"), agents}
 	}
 	return r
 }

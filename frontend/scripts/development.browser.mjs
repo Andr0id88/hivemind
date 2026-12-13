@@ -54,8 +54,14 @@ await page.route('**/wails/runtime',async route=>{
 const base=`http://127.0.0.1:${server.address().port}/`;
 const buildCalls=()=>calls.filter(c=>c.method==='DeveloperService.Build');
 const button=name=>page.getByRole('button',{name,exact:true});
-async function open(){await page.goto(base);await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'Build & updates',exact:true}).click();}
-async function rebuild(){await button('Rebuild & reload').focus();await page.keyboard.press('Enter');await page.getByRole('dialog',{name:'Rebuild & reload'}).waitFor();}
+async function open(){await page.goto(base);await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'About & updates',exact:true}).click();}
+async function rebuild(moveAfterOpening=false){
+ await page.getByRole('button',{name:/Build and updates$/}).click();
+ const action=page.getByRole('dialog',{name:'Build & updates'}).getByRole('button',{name:'Rebuild & reload',exact:true});
+ await action.focus();
+ // Simulate losing the checkout between displaying the source and starting the build.
+ if(moveAfterOpening)moved=true;
+ await page.keyboard.press('Enter');await page.getByRole('dialog',{name:'Rebuild & reload'}).waitFor();}
 async function capture(name,locator=page.locator('.development')){
  await locator.scrollIntoViewIfNeeded();const box=await locator.boundingBox();assert(box.x>=0&&box.x+box.width<=page.viewportSize().width+1,`${name}: fits viewport`);
  await page.screenshot({path:`${output}/${name}.png`,fullPage:true});
@@ -77,8 +83,8 @@ try{
  await rebuild();await page.getByRole('heading',{name:'Building your changes'}).waitFor();assert.deepEqual(buildCalls().at(-1).args,[choice]);
  assert.equal(await page.getByRole('dialog',{name:'Rebuild & reload'}).locator('input').count(),0,'build requires no path confirmation');
  phase='failed';await page.getByRole('heading',{name:'Build failed',exact:true}).waitFor();assert.equal(calls.some(c=>c.method==='DeveloperService.Restart'),false);
- await button('Close').click();moved=true;
- await rebuild();await button('Open Development settings').waitFor();const count=buildCalls().length;assert.equal(count,1,'moved override blocks automatic fallback');
+ await button('Close build and updates').click();
+ await rebuild(true);await button('Open Development settings').waitFor();const count=buildCalls().length;assert.equal(count,1,'moved override blocks automatic fallback');
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));await capture('rebuild-source-error-large',page.getByRole('dialog',{name:'Rebuild & reload'}));
  await button('Open Development settings').focus();await page.screenshot({path:`${output}/rebuild-recovery-large.png`,fullPage:true});await page.keyboard.press('Enter');await page.getByRole('dialog',{name:'Rebuild & reload'}).waitFor({state:'detached'});await page.getByText('Saved source is unavailable or invalid.',{exact:false}).waitFor();
  await button('Use automatic source').focus();await page.keyboard.press('Enter');await page.getByRole('status').filter({hasText:'Automatic source selected'}).waitFor();await page.waitForFunction(()=>document.activeElement?.id==='development-source');assert.equal(saved,'');assert.equal(buildCalls().length,count,'reset never builds');

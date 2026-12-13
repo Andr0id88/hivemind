@@ -120,12 +120,12 @@
           {@const m = max(gs)}
           <ul class="bars">
             {#each gs as g (g.key)}
-              <li title="{g.key}: {human(tokens(g))} tokens, {human(g.cacheRead)} cache reads, {g.calls} calls, {money(g)}">
+              <li title="{g.key}: {human(tokens(g))} tokens, {human(g.cacheRead)} cache reads, {g.calls} calls{money(g) ? `, ${money(g)}` : ""}">
                 <div class="lab"><span class="name">{label(g.key, (r.byProject ?? []).map((x) => x.key))}</span>
                   <span class="dots">{#each g.agents ?? [] as a}<Dot agent={a} size={6} title={agentName(a)} />{/each}</span>
                 </div>
                 <div class="track"><div class="bar" style="width: {(100 * tokens(g)) / m}%"></div></div>
-                <div class="val">{human(tokens(g))} · {money(g)}</div>
+                <div class="val">{[human(tokens(g)), money(g)].filter(Boolean).join(" · ")}</div>
               </li>
             {/each}
           </ul>
@@ -139,10 +139,10 @@
           {@const m = max(gs)}
           <ul class="bars">
             {#each gs as g (g.key)}
-              <li title="{g.key}: {human(tokens(g))} tokens, {Math.round(g.cacheHitPct)}% cache hit, {g.calls} calls, {money(g)}">
+              <li title="{g.key}: {human(tokens(g))} tokens, {Math.round(g.cacheHitPct)}% cache hit, {g.calls} calls{money(g) ? `, ${money(g)}` : ""}">
                 <div class="lab"><span class="name mono">{g.key}</span></div>
                 <div class="track"><div class="bar" style="width: {(100 * tokens(g)) / m}%"></div></div>
-                <div class="val">{human(tokens(g))} · {Math.round(g.cacheHitPct)}% hit · {money(g)}</div>
+                <div class="val">{[human(tokens(g)), `${Math.round(g.cacheHitPct)}% hit`, money(g)].filter(Boolean).join(" · ")}</div>
               </li>
             {/each}
           </ul>
@@ -157,7 +157,7 @@
           <tbody>
             {#each r.topCalls ?? [] as c, i (i)}
               <tr>
-                <td class="n strong">{c.priced ? `$${c.cost.toFixed(2)}` : "—"}</td>
+                <td class="n strong">{c.noCost ? "" : c.priced ? `$${c.cost.toFixed(2)}` : "—"}</td>
                 <td class="mono"><Dot agent={c.agent} gap />{c.model}</td>
                 <td>{base(c.project)}</td>
                 <td class="n" title={exact(c.input + c.cacheWrite)}>{human(c.input + c.cacheWrite)}</td><td class="n" title={exact(c.output)}>{human(c.output)}</td><td class="n" title={exact(c.cacheRead)}>{human(c.cacheRead)}</td>

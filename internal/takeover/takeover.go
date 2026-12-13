@@ -60,8 +60,11 @@ func (s Summary) filesUnknown() string {
 
 // Read reads a transcript's changed files, last plan and last message.
 func Read(agentID, path, dir string) (Summary, error) {
-	if agentID == "gemini" {
+	switch agentID {
+	case "gemini":
 		return readAntigravity(path, dir)
+	case "opencode":
+		return readOpencode(path, dir)
 	}
 	f, err := os.Open(path)
 	if err != nil {

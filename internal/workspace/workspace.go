@@ -10,7 +10,9 @@ package workspace
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -205,13 +207,18 @@ func (w *Workspace) ServerID() string {
 func (w *Workspace) Paste(paneID, text string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	buf := "hivemind-handback"
+	buf := "hivemind-handback-" + rand.Text()
 	load := exec.CommandContext(ctx, "tmux", append(w.base(), "load-buffer", "-b", buf, "-")...)
 	load.Stdin = strings.NewReader(text)
 	if out, err := load.CombinedOutput(); err != nil {
 		return fmt.Errorf("tmux load-buffer: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	return w.run("paste-buffer", "-p", "-d", "-b", buf, "-t", paneID)
+	if err := w.run("paste-buffer", "-p", "-d", "-b", buf, "-t", paneID); err != nil {
+		// -d only consumes the buffer on success (the pane may be gone).
+		_ = w.run("delete-buffer", "-b", buf)
+		return err
+	}
+	return nil
 }
 
 // Pane is one pane of the workspace.
@@ -231,7 +238,13 @@ type Pane struct {
 	Dead         bool   `json:"dead"`
 }
 
-const paneFormat = "#{pane_id}\t#{pane_tty}\t#{pane_pid}\t#{?pane_current_path,#{pane_current_path},#{pane_start_path}}\t#{window_index}\t#{window_name}\t#{pane_active}\t#{window_active}\t#{pane_current_command}\t#{pane_index}\t#{window_layout}\t#{@hivemind_recovery}\t#{pane_dead}"
+// Quote the field and row separators inside tmux before joining the
+// columns. Escape percent first so a literal "%09" round-trips too.
+const paneEscape = "s/%/%25/g;s/\t/%09/g;s/\n/%0A/g:"
+const paneFormat = "#{pane_id}\t#{pane_tty}\t#{pane_pid}\t" +
+	"#{?pane_current_path,#{" + paneEscape + "pane_current_path},#{" + paneEscape + "pane_start_path}}\t" +
+	"#{window_index}\t#{" + paneEscape + "window_name}\t#{pane_active}\t#{window_active}\t" +
+	"#{" + paneEscape + "pane_current_command}\t#{pane_index}\t#{window_layout}\t#{" + paneEscape + "@hivemind_recovery}\t#{pane_dead}"
 
 // Panes lists every pane of the session, or none if it is not running.
 func (w *Workspace) Panes() ([]Pane, error) {
@@ -279,6 +292,12 @@ func (w *Workspace) PanesChecked() ([]Pane, error) {
 		f := strings.Split(line, "\t")
 		if len(f) != 13 {
 			return nil, fmt.Errorf("invalid tmux pane status")
+		}
+		for _, i := range []int{3, 5, 8, 11} {
+			f[i], err = url.PathUnescape(f[i])
+			if err != nil {
+				return nil, fmt.Errorf("invalid tmux pane field: %w", err)
+			}
 		}
 		idx, _ := strconv.Atoi(f[9])
 		pid, _ := strconv.Atoi(f[2])

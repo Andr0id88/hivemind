@@ -2,7 +2,7 @@
   // What can follow a prefix: after g and a short pause, or at once with
   // Ctrl Space (which works in a terminal and a text field too). It waits for
   // the next key or Esc; a click picks one, a click elsewhere closes it.
-  import { keys } from "./keys/keys.svelte";
+  import { keys, runCommand } from "./keys/keys.svelte";
   import { commands } from "./keys/commands.svelte";
   import { completions, leaderCompletions, LEADER_ACTIONS, label } from "./keys/bindings";
   import { popup } from "./popups.svelte";
@@ -11,14 +11,14 @@
 
   function pick(command: string) {
     keys.reset();
-    void commands.get(command)?.run({ list: null });
+    void runCommand(commands.get(command));
   }
 </script>
 
 <svelte:window onpointerdown={(e) => { if (keys.hints && !(e.target as HTMLElement).closest?.(".hints")) keys.reset(); }} />
 
 {#if shown.length}
-  <div use:popup class="hints popup-surface" role="dialog" aria-label="Keys after {label(keys.pending)}">
+  <div use:popup class="hints popup-surface" class:leader={keys.pending === "leader"} role="dialog" aria-label="Keys after {label(keys.pending)}">
     <div class="content">
       <div class="head"><span><kbd>{label(keys.pending)}</kbd> then</span><span class="dismiss"><kbd>Esc</kbd> closes</span></div>
       <ul>
@@ -26,7 +26,6 @@
           <li><button class="menu-row" type="button" onclick={() => pick(c.command)}><kbd>{label(c.key)}</kbd><span>{keys.pending === "leader" ? LEADER_ACTIONS[c.command] : commands.get(c.command)?.title ?? c.command}</span></button></li>
         {/each}
       </ul>
-      {#if keys.pending === "leader"}<div class="more">Search Commands for everything else.</div>{/if}
     </div>
   </div>
 {/if}
@@ -43,6 +42,12 @@
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   button kbd { min-width: calc(28px * var(--ui-scale)); min-height: calc(24px * var(--ui-scale)); text-align: center; }
-  .more { color: var(--text-faint); font-size: var(--fs-xs); border-top: 1px solid var(--border-dialog-divider); margin-top: var(--sp-4); padding: var(--sp-6) var(--sp-4) var(--sp-1); }
+  .leader { width: calc(744px * var(--ui-scale)); }
+  .leader ul {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(218px * var(--ui-scale))), 1fr));
+    row-gap: 0;
+  }
+  .leader button span { white-space: normal; overflow-wrap: anywhere; }
+  .leader button kbd { color: var(--accent); min-width: calc(46px * var(--ui-scale)); }
   @media (max-width: 600px) { .hints { width: calc(100% - var(--sp-8)); min-width: 0; max-height: 75vh; overflow-y: auto; } ul { grid-template-columns: minmax(0, 1fr); } }
 </style>

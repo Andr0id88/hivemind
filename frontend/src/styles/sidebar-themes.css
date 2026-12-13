@@ -43,10 +43,27 @@
 .side[data-sidebar-theme][data-sidebar-theme="orion"] .views {padding-inline:var(--sp-2)}
 .side[data-sidebar-theme][data-sidebar-theme="orion"] .views .icon .casing {stroke-opacity:.45}
 
+/* Stealth: a substantial machined shell surrounding inset black compartments. */
+.side[data-sidebar-theme][data-sidebar-theme="industrial"] {padding:var(--sidebar-stealth-padding);border:0;background:var(--sidebar-shell);box-shadow:none}
+.side[data-sidebar-theme][data-sidebar-theme="industrial"] .brand {background:var(--sidebar-stealth-plate);clip-path:polygon(0 18%,7% 0,92% 0,100% 20%,100% 80%,92% 100%,0 100%);padding:var(--sp-5) var(--sp-2) var(--sp-6);border-bottom:2px solid var(--sidebar-metal-mid);box-shadow:var(--shadow-sidebar-recess)}
+.side[data-sidebar-theme][data-sidebar-theme="industrial"] .provider-section {border-color:var(--sidebar-metal-light);border-radius:var(--r-lg);background:var(--sidebar-stealth-inset);box-shadow:var(--shadow-sidebar-deep)}
+.side[data-sidebar-theme][data-sidebar-theme="industrial"] .views {padding:var(--sp-6) var(--sp-2);background:var(--sidebar-stealth-inset);border:1px solid var(--sidebar-metal-mid);border-radius:var(--r-lg);box-shadow:var(--shadow-sidebar-deep)}
+.side[data-sidebar-theme][data-sidebar-theme="industrial"] .views .item {border-radius:var(--r-lg)}
+.side[data-sidebar-theme][data-sidebar-theme="industrial"] .views .active {background:var(--sidebar-stealth-selection);box-shadow:var(--shadow-sidebar-choice);border-radius:var(--r-pill)}
+.side[data-sidebar-theme][data-sidebar-theme="industrial"] .views .icon .casing,.side[data-sidebar-theme][data-sidebar-theme="industrial"] .views .icon .edge {opacity:0}
+.side[data-sidebar-theme][data-sidebar-theme="industrial"] .sidebar-needs,.side[data-sidebar-theme][data-sidebar-theme="industrial"] .sidebar-utilities>.item,.side[data-sidebar-theme][data-sidebar-theme="industrial"] .update-footer {border-color:var(--sidebar-metal-light);border-radius:var(--r-lg);background:var(--sidebar-stealth-inset);box-shadow:var(--shadow-sidebar-deep)}
+.side[data-sidebar-theme][data-sidebar-theme="industrial"].large {padding:var(--sp-8) var(--sp-6)}
+
 /* Aurora keeps the frame thin, with cooler highlights inside the violet light. */
 .side[data-sidebar-theme][data-sidebar-theme="aurora"] .provider-section {border-radius:var(--r-lg);border-top-color:var(--sidebar-theme-line)}
 .side[data-sidebar-theme][data-sidebar-theme="aurora"] .views .item {border-radius:var(--r-lg)}
 .side[data-sidebar-theme][data-sidebar-theme="aurora"] .views .active {border-bottom:1px solid var(--sidebar-secondary)}
+
+/* Circuit uses recessed compartments and bevelled corners. */
+.side[data-sidebar-theme][data-sidebar-theme="circuit"] .provider-section {border-radius:var(--r-sm);border-bottom:3px double var(--sidebar-theme-rim)}
+.side[data-sidebar-theme][data-sidebar-theme="circuit"] .views {padding-inline:var(--sp-4)}
+.side[data-sidebar-theme][data-sidebar-theme="circuit"] .views .item {border-radius:var(--r-sm)}
+.side[data-sidebar-theme][data-sidebar-theme="circuit"] .views .active::after {content:"";position:absolute;right:var(--sp-3);bottom:var(--sp-2);width:var(--sp-8);height:var(--sp-5);background:repeating-linear-gradient(135deg,transparent 0 4px,var(--sidebar-theme-line) 5px 6px);clip-path:polygon(100% 0,100% 100%,0 100%)}
 
 .side[data-sidebar-theme="leaves"][data-sidebar-glow="subtle"] .neural-light {opacity:.55}
 .side[data-sidebar-theme="leaves"][data-sidebar-glow="vivid"] .neural-light {filter:brightness(1.6)}

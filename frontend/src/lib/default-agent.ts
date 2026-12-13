@@ -1,4 +1,4 @@
-import { AGENTS } from './agents.ts';
+import { AGENTS, isManual } from './agents.ts';
 
 /** The agent new work starts with. An explicit defaults.agent always wins.
  *  Empty means the first installed agent in the order Claude Code, Codex,
@@ -6,5 +6,5 @@ import { AGENTS } from './agents.ts';
  *  Claude Code. */
 export function resolveDefaultAgent(choice: string, installed: readonly string[] | null): string {
   if (choice) return choice;
-  return AGENTS.find((a) => installed?.includes(a.id))?.id ?? 'claude';
+  return AGENTS.find((a) => !isManual(a.id) && installed?.includes(a.id))?.id ?? 'claude';
 }

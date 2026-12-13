@@ -10,6 +10,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // Place is where an agent runs: a workspace pane ("%N") or a terminal tab.
@@ -155,10 +156,26 @@ func (b *Book) Prune(alive func(Pair) bool) error {
 	})
 }
 
+const briefLimit = 200
+
 // BriefHead is how a brief begins, for telling the partner's session apart.
 func BriefHead(brief string) string {
-	if len(brief) > 200 {
-		return brief[:200]
+	if len(brief) > briefLimit {
+		end := briefLimit
+		for end > 0 && !utf8.RuneStart(brief[end]) {
+			end--
+		}
+		return brief[:end]
 	}
 	return brief
+}
+
+// MatchesBrief also recognizes pairs saved by older versions. When the
+// byte cut split a rune, JSON expanded each invalid byte to U+FFFD. Only
+// such saved heads can exceed the limit. Compare the exact old encoding.
+func (p Pair) MatchesBrief(prompt string) bool {
+	if len(p.Brief) > briefLimit && len(prompt) > briefLimit {
+		return p.Brief == string([]rune(prompt[:briefLimit]))
+	}
+	return p.Brief == BriefHead(prompt)
 }

@@ -13,9 +13,9 @@ await page.route('**/src/lib/api/rpc.ts*',r=>r.fulfill({contentType:'text/javasc
 await page.route('**/fixture-rpc',async r=>{const{name,method,args}=r.request().postDataJSON();calls.push({name,method,args});let value=null,status=200;try{switch(name+'.'+method){
  case'UserConfigService.Get':value={keys:{},path:'/fixture/config'};break;
  case'SessionsService.Favourite':if(delayFavouriteList)deferNextList=true;value=null;break;
- case'SessionsService.List':case'SessionsService.ListProject':if(deferNextList){deferNextList=false;pendingFavouriteList={route:r,args};return;}value=args[2]==='/fixture/other'?[{...row,id:'two',project:'/fixture/other',title:'Different project session'}]:[row,...['Refine the memory map','Investigate a failed build','Review terminal shortcuts','Plan the next release'].map((title,i)=>({...row,id:'history-'+i,title,agent:i%2?'codex':'claude',prompts:12+i,last:'2026-11-03T10:00:00Z'}))];if(args[0])value=value.filter(row=>row.agent===args[0]);break;
+ case'SessionsService.List':case'SessionsService.ListProject':if(deferNextList){deferNextList=false;pendingFavouriteList={route:r,args};return;}value=args[2]==='/fixture/other'?[{...row,id:'two',project:'/fixture/other',title:'Different project session'}]:[row,{...row,id:'ses_fixture123',agent:'opencode',title:'Read the project layout'},...['Refine the memory map','Investigate a failed build','Review terminal shortcuts','Plan the next release'].map((title,i)=>({...row,id:'history-'+i,title,agent:i%2?'codex':'claude',prompts:12+i,last:'2026-11-03T10:00:00Z'}))];if(args[0])value=value.filter(row=>row.agent===args[0]);break;
  case'SessionsService.SearchContent':value=[{agent:'claude',session:args[3]==='/fixture/other'?'two':'one',project:args[3]||row.project,title:args[3]==='/fixture/other'?'Different project session':row.title,at,text:'Check navigation keyboard paths',kind:'prompt'}];break;
- case'SessionsService.Get':if(deferDetails){pendingDetails.push({route:r,args});return;}value={...row,id:args[1],title:args[1]==='two'?'Different project session':row.title,promptList:[{at,text:'Check navigation keyboard paths'}],answerList:[],resume:'claude -r one'};break;
+ case'SessionsService.Get':if(args[0]==='opencode'){value={...row,agent:'opencode',id:args[1],title:'Read the project layout',promptList:[{at,text:'Explain this package'}],answerList:[],resume:'opencode --session ses_fixture123'};break;}if(deferDetails){pendingDetails.push({route:r,args});return;}value={...row,id:args[1],title:args[1]==='two'?'Different project session':row.title,promptList:[{at,text:'Check navigation keyboard paths'}],answerList:[],resume:'claude -r one'};break;
  case'SessionsService.Timeline':value={rows:[{at,kind:'prompt',text:'Check navigation keyboard paths'}],dropped:0,note:timelineNote};break;
  case'SessionsService.Files':case'SessionsService.Directories':value=[];break;
  case'SessionsService.Writers':if(failWriters)throw Error('fixture writers read failed');value=[];break;
@@ -24,7 +24,20 @@ await page.route('**/fixture-rpc',async r=>{const{name,method,args}=r.request().
  }}catch(e){status=500;value={error:e.message};}await r.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});});
 const tabs=()=>page.getByRole('tablist',{name:'Sessions sections'});async function choose(name){await tabs().getByRole('tab',{name,exact:true}).click();}
 try{
- await page.goto(base+'/');await page.getByLabel('Fixture ready').filter({hasText:'true'}).waitFor();await page.getByText(row.title,{exact:true}).first().waitFor();const input=page.getByPlaceholder('Search conversations… fuzzy, \'exact, ^prefix, !not');await input.fill('navigation');await page.getByRole('button',{name:'Answers',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.list li button')?.textContent?.includes('Check navigation'));
+ await page.goto(base+'/');await page.getByLabel('Fixture ready').filter({hasText:'true'}).waitFor();await page.getByText(row.title,{exact:true}).first().waitFor();const ocRow=page.locator('[data-key="opencode/ses_fixture123"]');
+ await ocRow.waitFor();
+ await page.getByRole('button',{name:'opencode',exact:true}).first().click();
+ await ocRow.waitFor();await page.locator('[data-key="claude/one"]').waitFor({state:'detached'});
+ await page.getByText('Explain this package',{exact:true}).waitFor({timeout:3000});
+ for(const width of [1600,420]){
+   await page.setViewportSize({width,height:960});await ocRow.waitFor();
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow at '+width);
+   await page.screenshot({path:out+'/opencode-'+width+'.png'});
+ }
+ await page.setViewportSize({width:1600,height:1000});
+ await page.getByRole('button',{name:'All',exact:true}).first().click();await page.locator('[data-key="claude/one"]').waitFor();
+ await page.locator('[data-key="claude/one"]').click();
+ const input=page.getByPlaceholder('Search conversations… fuzzy, \'exact, ^prefix, !not');await input.fill('navigation');await page.getByRole('button',{name:'Answers',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.list li button')?.textContent?.includes('Check navigation'));
  await page.screenshot({path:out+'/conversations-desktop.png'});
  await tabs().getByRole('tab',{name:'Conversations',exact:true}).focus();await page.keyboard.press(']');await page.getByRole('button',{name:command.text,exact:false}).first().waitFor();assert.equal(await tabs().getByRole('tab',{name:'All activity',exact:true}).getAttribute('aria-selected'),'true');
  await choose('Conversations');assert.equal(await input.inputValue(),'navigation');assert.equal(await page.getByRole('button',{name:'Answers',exact:true}).getAttribute('aria-pressed'),'true');

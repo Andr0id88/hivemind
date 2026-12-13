@@ -32,17 +32,18 @@ test("every agent has a colour token, checked for contrast", () => {
   assert.match(read("../src/lib/hive/render.ts"), /AGENTS\.map\(\(a\) => \[a\.id, v\(`--agent-\$\{a\.id\}`\)\]\)/, "the hive scene colours every agent");
 });
 
-test("the Agent menu offers every other agent, another vendor first", () => {
+test("the Agent menu offers every other agent, another vendor first, a manual one last", () => {
   for (const id of ids) {
     const order = partnerOrder(id);
     assert.deepEqual([...order].sort(), ids.filter((x) => x !== id).sort(), id);
   }
-  assert.deepEqual(partnerOrder("claude"), ["codex", "copilot", "gemini"]);
-  assert.deepEqual(partnerOrder("gemini"), ["claude", "codex", "copilot"]);
+  assert.deepEqual(partnerOrder("claude"), ["codex", "copilot", "gemini", "opencode"]);
+  assert.deepEqual(partnerOrder("gemini"), ["claude", "codex", "copilot", "opencode"]);
+  assert.deepEqual(partnerOrder("opencode"), ["claude", "codex", "copilot", "gemini"]);
   assert.deepEqual(partnerOrder("shell"), ids);
 });
 
-test("New terminal offers every agent fourth-in-order with its own key, and help lists them", () => {
+test("New terminal offers every agent in order with its own key, and help lists them", () => {
   assert.deepEqual(agentChoices.map((c) => c.value), [...ids, "shell"]);
   const keys = agentChoices.map((c) => c.key);
   assert.equal(new Set(keys).size, keys.length, "keys are unique");
@@ -50,8 +51,8 @@ test("New terminal offers every agent fourth-in-order with its own key, and help
   for (const k of keys) assert.ok(!"wrdtfmnhl".includes(k), `${k} is free in the dialog`);
   assert.equal(agentChoices.find((c) => c.value === "gemini")?.key, "g");
   const help = read("../src/lib/Help.svelte");
-  assert.ok(help.includes(`["Agent: Claude Code, Codex, Copilot CLI, Gemini, Shell", ["c", "x", "p", "g", "s"]]`));
-  assert.ok(read("../../docs/keyboard.md").includes("| New terminal popup | `c` / `x` / `p` / `g` / `s` | Agent: Claude Code, Codex, Copilot CLI, Gemini, Shell |"));
+  assert.ok(help.includes(`["Agent: Claude Code, Codex, Copilot CLI, Gemini, opencode, Shell", ["c", "x", "p", "g", "o", "s"]]`));
+  assert.ok(read("../../docs/keyboard.md").includes("| New terminal popup | `c` / `x` / `p` / `g` / `o` / `s` | Agent: Claude Code, Codex, Copilot CLI, Gemini, opencode, Shell |"));
 });
 
 test("the Hive execution line is a flag line or the declared reason", () => {

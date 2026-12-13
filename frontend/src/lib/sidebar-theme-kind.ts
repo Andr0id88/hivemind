@@ -6,9 +6,9 @@ export const DEFAULT_THEME = 'leaves';
 
 export const LIVING_THEMES: readonly string[] = ['living', 'iris', 'vault', 'tidal', 'scale'];
 
-export const SCENE_THEMES: readonly string[] = ['spine', 'wall', ...LIVING_THEMES];
+export const SCENE_THEMES: readonly string[] = ['wall', ...LIVING_THEMES];
 
-export const MATERIAL_THEMES: readonly string[] = ['orion', 'aurora', 'motion'];
+export const MATERIAL_THEMES: readonly string[] = ['orion', 'industrial', 'aurora', 'circuit'];
 
 export function sidebarScene(theme: string): boolean {
   return SCENE_THEMES.includes(theme);

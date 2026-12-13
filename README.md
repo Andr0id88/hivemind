@@ -1,7 +1,7 @@
 # Hivemind
 
 A Linux desktop workspace for the AI coding agents already on your machine:
-Claude Code, Codex, Copilot CLI and Gemini, each running in a real terminal,
+Claude Code, Codex, Copilot CLI, Gemini and OpenCode, each running in a real terminal,
 with one view of what they are all doing.
 
 <picture>
@@ -56,6 +56,7 @@ Where it is going: [docs/roadmap.md](docs/roadmap.md).
 | Codex | `codex` | `~/.codex` (or `CODEX_HOME`) |
 | Copilot CLI | `copilot` | `~/.copilot` (or `COPILOT_HOME`) |
 | Gemini | `agy` (Antigravity CLI) | `~/.gemini/antigravity-cli` |
+| OpenCode 2 | `opencode` | `~/.local/share/opencode` and `~/.config/opencode/opencode.json` |
 
 Usage, quota and session history come from each agent's own transcripts and
 session files. Claude Code reports its plan limits only to its statusline, so
@@ -64,15 +65,61 @@ Claude quota needs the optional statusline tap (`hive tap enable`, see
 
 **Privacy.** Hivemind has no telemetry and never calls a vendor API for usage
 data. It reads local files. Release builds check GitHub Releases for a newer
-version about once a day (Settings → About turns it off); development builds
+version about once a day (Settings → About & updates turns it off); development builds
 never do. Features that run an agent (reviews, councils, teams) use that agent's
 own CLI and quota.
+
+## OpenCode 2
+
+Hivemind looks for `opencode` on PATH first, then checks the official
+installer location at `~/.opencode/bin/opencode`. It reads models from
+`$XDG_CONFIG_HOME/opencode/opencode.json` (normally
+`~/.config/opencode/opencode.json`) and reads sessions from a snapshot of
+the OpenCode v2 database. It counts tokens and omits price and quota.
+
+If you use Goophy as a local proxy, sign in with `goophy login` and
+keep `goophy serve` running while you use the models. For a new setup,
+preview `goophy configure opencode --dry-run` first. Running it without
+`--dry-run` rewrites the JSON, selects Goophy as the only enabled provider
+and sets a default model. Skip this step if you already have it configured.
+The local proxy forwards model requests to the upstream service.
+
+- Press **Ctrl Space**, release, then **n**, **o** for OpenCode. Press **m**
+  to pick a `provider/model`, or **Enter** to use the default.
+  Search by provider, model name, description or capabilities. Each row
+  shows the configured context and output token limits when known.
+- With a Goophy model selected, Hivemind checks `GET /v1/models` through
+  the local proxy. Goophy can forward this request upstream using its own
+  login. This checks model listing access without sending a prompt or any
+  project files. A successful check cannot guarantee that generation will
+  succeed. Use **Recheck** after starting the proxy or signing in. You can
+  still open the terminal while offline.
+- Press **Ctrl Space** then **b** for **Bug hunt**. Choose a Git working
+  directory and model, optionally narrow the review, then press **Ctrl Enter**.
+  **Settings → Agents → Bug hunt model** saves a preferred model. If that
+  model disappears, select another explicitly before starting a review.
+  The picker lists enabled OpenCode models with an explicit loopback `options.baseURL`
+  in `opencode.json`, with the configured default first when eligible. A local
+  endpoint may forward code upstream and use quota. The run is read-only.
+  Read the results or cancel under **Work → Tools → Single run**.
+- In **Sessions**, select **opencode**. Enable **Include short and automated**
+  to see brief conversations, or run `hive sessions list --agent opencode --all`.
+- **Ctrl Space** then **a** opens the Agent menu. Choosing OpenCode for a
+  second opinion, review or pair opens an interactive terminal with the
+  normal OpenCode permissions. Team and handover targets exclude OpenCode
+  because it lacks the extra writable directory flag.
+- Automatic routing skips OpenCode. Add `"opencode"` to `council.include`
+  to opt in. Headless runs allow only read, list, grep and glob. They use
+  an isolated database and ignore project config, plugins and MCP. Choose
+  a model explicitly or set `model` in the JSON file. Authentication must
+  work through the provider configuration, environment or local proxy.
+  Logins saved only in the interactive database are unavailable.
 
 ## Requirements
 
 - Linux, amd64 or arm64. Other platforms are not supported.
 - tmux.
-- At least one supported agent CLI on your `PATH`.
+- At least one supported agent CLI on your `PATH` or OpenCode in its installer directory.
 - For the desktop window: GTK 4 and WebKitGTK 6. Without them, use
   `hivemind-server`, the same app in your browser on a loopback address.
 - Optional: `gh` for GitHub issues and pull requests, `fzf` for `hive pick`
@@ -118,7 +165,7 @@ hive update            # download, verify against checksums.txt, replace
 ```
 
 `hivemind update` does the same from the app binary. In the app, the version
-at the bottom of the sidebar opens **Build & updates**; Settings → About →
+at the bottom of the sidebar opens **Build & updates**. Settings → About & updates →
 **Check for updates daily** turns the daily background check off (a manual
 check still works). No sign-in is needed: requests are anonymous, and only
 when GitHub answers with a rate limit is the request repeated once with a
@@ -145,7 +192,8 @@ terminal. Then:
 | `j` | Jump to the next agent that needs you |
 | `a` | Agent menu: second opinion, review, pair, council, take over |
 | `m` | Go to any view |
-| `Space` | Search all commands |
+| `b` | Review a repository with an OpenCode model on a local endpoint |
+| `Space` | Search commands, settings, prompts and sessions |
 
 Press `?` for the active bindings. The leader key and every binding can be
 changed; the full reference is [docs/keyboard.md](docs/keyboard.md).

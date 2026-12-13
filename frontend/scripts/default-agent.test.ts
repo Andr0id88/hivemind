@@ -20,3 +20,8 @@ test('empty with nothing known or nothing installed falls back to Claude Code', 
   assert.equal(resolveDefaultAgent('', []), 'claude');
   assert.equal(resolveDefaultAgent('', ['unknown-agent']), 'claude');
 });
+
+test('manual agents require an explicit preference even when installed alone', () => {
+  assert.equal(resolveDefaultAgent('', ['opencode']), 'claude');
+  assert.equal(resolveDefaultAgent('opencode', ['claude']), 'opencode');
+});

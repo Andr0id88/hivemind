@@ -11,3 +11,7 @@ export interface ModelChoices {
   catalogError?: string;
 }
 export const modelChoices = (agent: string, dir: string): Promise<ModelChoices> => M("Choices", agent, dir);
+
+export type GoophyHealth = "" | "ready" | "offline" | "login" | "denied" | "missing" | "timeout"
+  | "upstream" | "invalid" | "unreachable" | "config" | "unconfigured" | "disabled" | "failed";
+export const goophyHealth = (model: string): Promise<GoophyHealth> => M("GoophyHealth", model);

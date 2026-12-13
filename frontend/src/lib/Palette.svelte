@@ -1,18 +1,23 @@
 <script lang="ts">
   import FileReferences from "./FileReferences.svelte";
   import { searchContent, getSession, type SearchContent, type Hit } from "./api/overview";
-  import { untrack } from "svelte";
+  import Icon from "./ui/Icon.svelte";
+  import { settings } from "./settings.svelte";
+  import { formatValue, groupName } from "./settings-model";
+  import { groupIcons, requirement } from "./settings-navigation";
+  import { label } from "./keys/bindings";
+  import { tick, untrack } from "svelte";
   import { paletteRows } from "./keys/palette";
   import { terminals } from "./terminals.svelte";
   import { listPrompts, type PromptView } from "./api/prompts";
- import { promptCommands } from "./prompt-commands";
- import { fullPrompt } from "./savedprompts";
+  import { promptCommands } from "./prompt-commands";
+  import { fullPrompt } from "./savedprompts";
   import { searchNotes, type NoteView } from "./api/brain";
   import { asOf, base } from "./format";
   import { commands, type Command } from "./keys/commands.svelte";
 
-  import { keys } from "./keys/keys.svelte";
-  import { nav, openSession, note } from "./nav.svelte";
+  import { keys, runCommand } from "./keys/keys.svelte";
+  import { nav, openSession } from "./nav.svelte";
   import { errText } from "./api/rpc";
   import Dot from "./ui/Dot.svelte";
   import { popup } from "./popups.svelte";
@@ -20,15 +25,16 @@
   let { now }: { now: number } = $props();
 
   let query = $state("");
- let content = $state<SearchContent>("both");
- let saved = $state<PromptView[]>([]), savedError = $state("");
- const namedPrompts = $derived(promptCommands(saved, id => { nav.savedPromptID = id; nav.savedPrompts = true; }));
- $effect(() => {
-  if (!nav.palette || nav.paletteMode !== "commands") return;
-  let active = true; savedError = "";
-  void listPrompts().then(p => { if (active) saved = p.prompts ?? []; }, e => { if (active) { saved = []; savedError = errText(e); } });
-  return () => { active = false; };
- });
+  let content = $state<SearchContent>("both");
+  let saved = $state<PromptView[]>([]), savedError = $state("");
+  const namedPrompts = $derived(promptCommands(saved, id => { nav.savedPromptID = id; nav.savedPrompts = true; }));
+  $effect(() => {
+    if (!nav.palette || nav.paletteMode !== "commands") return;
+    let live = true;
+    saved = []; savedError = "";
+    void listPrompts().then(p => { if (live) saved = p.prompts ?? []; }, e => { if (live) savedError = errText(e); });
+    return () => { live = false; };
+  });
   let hits = $state<Hit[]>([]);
   let notes = $state<NoteView[]>([]);
   let active = $state(0);
@@ -39,7 +45,15 @@
   // every prompt and vault note that matches (Ctrl P). Tab flips between them.
   const prompts = $derived(nav.paletteMode === "prompts");
   let recent = $state<string[]>([]);
-  const suggestions = $derived(prompts ? [] : paletteRows([...commands.all, ...namedPrompts], query, recent, nav.view));
+  const filters = ["All", "Actions", "Settings", "Saved prompts"];
+  let filter = $state("All");
+  const category = (c: Command) => c.id.startsWith("prompt.saved.") ? "Saved prompts" :
+    c.settingGroup || c.id === "settings.open" ? "Settings" : "Actions";
+  const suggestions = $derived.by(() => {
+    if (!nav.palette || prompts) return [];
+    const all = [...commands.all, ...namedPrompts].filter(c => c.id !== "palette.open" && (filter === "All" || category(c) === filter));
+    return paletteRows(all, query, recent, nav.view, filter);
+  });
   const cmds = $derived(suggestions.map(r => r.command));
   const origin = $derived(nav.view === "terminals" ? terminals.tabs.find(t => t.id === terminals.active)?.title : "");
   const rows = $derived<({ kind: "cmd"; c: Command } | { kind: "note"; n: NoteView } | { kind: "hit"; h: Hit })[]>([
@@ -48,6 +62,28 @@
     ...hits.map((h) => ({ kind: "hit" as const, h })),
   ]);
 
+  const current = $derived(rows[active]);
+  const selected = $derived(current?.kind === "cmd" ? current.c : undefined);
+  const def = $derived(selected?.settingKey ? settings.def(selected.settingKey) : undefined);
+  const source = $derived(def ? settings.source(def.key) : "");
+  const action = $derived(def ? "Open setting" : selected && category(selected) === "Saved prompts" ? "Review prompt" :
+    selected && category(selected) === "Actions" && selected.group !== "Go to" ? "Run command" : "Open");
+  const icons: Record<string,string> = { "Go to":"overview", "Saved prompts":"sessions", "Work":"tasks", "Workspace":"folder", "Terminal":"terminals", "Terminals":"terminals", "Settings":"settings", "Knowledge":"brain" };
+  function symbol(c: Command) {
+    return c.settingKey ? groupIcons[settings.def(c.settingKey)?.group ?? ""] ?? "settings" : icons[c.group] ?? "commands";
+  }
+  function hover(e: MouseEvent, i: number) {
+    if (e.movementX || e.movementY) active = i;
+  }
+
+  function setMode(search: boolean) {
+    nav.paletteMode = search ? "prompts" : "commands";
+    active = 0; input?.focus();
+  }
+  function selectFilter(index: number) {
+    filter = filters[index]; active = 0; input?.focus();
+  }
+
   // Whatever had focus before -- often a terminal -- gets it back when the
   // palette closes, or the next keystrokes go nowhere. A command that moves
   // focus itself (going to a view) keeps the focus it chose.
@@ -55,7 +91,7 @@
   $effect(() => {
     if (nav.palette) {
       returnTo = document.activeElement as HTMLElement | null;
-      active = 0; recent = untrack(() => [...commands.recent]);
+      query = ""; filter = "All"; active = 0; recent = untrack(() => [...commands.recent]);
       queueMicrotask(() => { input?.focus(); input?.select(); });
     } else if (returnTo) {
       const el = returnTo;
@@ -68,21 +104,25 @@
   // search in flight stale, so a late reply cannot fill the wrong mode.
   let seq = 0;
   let failed = $state("");
+  let pending = $state(false);
   $effect(() => {
-    const q = query, mode = content;
+    const q = query.trim(), mode = content;
     const mine = ++seq;
-    if (!nav.palette || !prompts) { hits = []; notes = []; failed = ""; return; }
+    hits = []; notes = []; failed = ""; pending = false;
+    if (!nav.palette || !prompts || !q) return;
+    pending = true;
     const t = setTimeout(async () => {
-      try {
-        const [r, n] = q.trim()
-          ? await Promise.all([searchContent(q, "", 60, "", mode).then((x) => x ?? []), searchNotes(q, 6).then((x) => x ?? [], () => [])])
-          : [[], []];
-        if (mine === seq) { hits = r; notes = n; failed = ""; }
-      } catch (e) {
-        if (mine === seq) { hits = []; notes = []; failed = errText(e); }
-      }
+      const [messages, vault] = await Promise.allSettled([searchContent(q, "", 60, "", mode), searchNotes(q, 6)]);
+      if (mine !== seq) return;
+      const errors: string[] = [];
+      if (messages.status === "fulfilled") hits = messages.value ?? [];
+      else errors.push("Conversation search failed: " + errText(messages.reason));
+      if (vault.status === "fulfilled") notes = vault.value ?? [];
+      else errors.push("Note search failed: " + errText(vault.reason));
+      failed = errors.join(" · ");
+      pending = false;
     }, 60);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); seq++; };
   });
 
   // A command that moves focus itself (going to a view) keeps it; after any
@@ -95,7 +135,7 @@
     const back = returnTo;
     returnTo = null;
     nav.palette = false;
-    try { await r.c.run({ list: null }); } catch (e) { note(`Could not run command: ${errText(e)}`, 4000); }
+    await runCommand(r.c);
     setTimeout(() => {
       const a = document.activeElement;
       if ((!a || a === document.body) && back?.isConnected) back.focus();
@@ -103,11 +143,28 @@
   }
 
   // The rows change on every keystroke; the highlight starts at the top again.
-  $effect(() => { void query; active = 0; });
+  $effect(() => { void query; void filter; void prompts; void content; active = 0; if (list) list.scrollTop = 0; });
+
+  function move(to: number) {
+    active = Math.max(0, Math.min(to, rows.length - 1));
+    scroll();
+  }
 
   function key(e: KeyboardEvent) {
     if (e.isComposing) return;
+    if (e.key === "Tab" && e.target !== input) {
+      const box = input?.closest('[role="dialog"]');
+      // At narrow widths the preview action stays mounted but cannot take focus.
+      const items = [...(box?.querySelectorAll<HTMLElement>('button:not([tabindex="-1"]):not(:disabled),input') ?? [])]
+        .filter(item => item.getClientRects().length > 0);
+      if (items.length && e.target === items[e.shiftKey ? 0 : items.length - 1]) {
+        e.preventDefault(); items[e.shiftKey ? items.length - 1 : 0].focus();
+      }
+    }
     if (e.key === "Escape") { nav.palette = false; e.preventDefault(); }
+    else if (!prompts && e.altKey && /^[1-4]$/.test(e.key)) {
+      e.preventDefault(); selectFilter(Number(e.key) - 1);
+    }
     else if (e.key === "s" && e.ctrlKey && rows[active]?.kind === "hit") {
       e.preventDefault();
       const h = (rows[active] as { kind: "hit"; h: Hit }).h;
@@ -115,18 +172,23 @@
       void (h.kind === "answer" ? Promise.resolve(h.prompt || h.text) : getSession(h.agent, h.session).then((d) => fullPrompt(h, d.promptList), () => h.text))
         .then((text) => { nav.promptEditor = { id: "", text }; });
     }
-    else if (e.key === "Tab" && e.target === input && !e.shiftKey && !e.ctrlKey && !e.altKey) { nav.paletteMode = prompts ? "commands" : "prompts"; active = 0; e.preventDefault(); }
+    else if (e.key === "Tab" && e.target === input && !e.shiftKey && !e.ctrlKey && !e.altKey) { setMode(!prompts); e.preventDefault(); }
     else if (e.target !== input) return;
-    else if (e.key === "ArrowDown" || (e.ctrlKey && (e.key === "j" || e.key === "n"))) { active = Math.max(0, Math.min(active + 1, rows.length - 1)); scroll(); e.preventDefault(); }
-    else if (e.key === "ArrowUp" || (e.ctrlKey && (e.key === "k" || e.key === "p"))) { active = Math.max(active - 1, 0); scroll(); e.preventDefault(); }
+    else if (e.key === "ArrowDown" || (e.ctrlKey && (e.key === "j" || e.key === "n"))) { move(active + 1); e.preventDefault(); }
+    else if (e.key === "ArrowUp" || (e.ctrlKey && (e.key === "k" || e.key === "p"))) { move(active - 1); e.preventDefault(); }
+    else if (e.key === "PageDown" || e.key === "PageUp") { move(active + (e.key === "PageDown" ? 6 : -6)); e.preventDefault(); }
     else if (e.key === "Enter") { if (!e.repeat) void run(active); e.preventDefault(); }
   }
 
   function scroll() {
-    queueMicrotask(() => list?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: "nearest" }));
+    void tick().then(() => list?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: "nearest" }));
   }
 
-  const shortcut = (id: string) => keys.keysFor(id).find((k) => k.startsWith("leader ")) ?? keys.keysFor(id)[0] ?? "";
+  function shortcut(id: string) {
+    const bindings = keys.keysFor(id);
+    if (!bindings.length) return "";
+    return label(bindings.find(k => k.startsWith("leader ")) ?? bindings[0] ?? "").replace(" then ", " ");
+  }
 
 </script>
 
@@ -135,88 +197,219 @@
   <div class="scrim" onclick={() => (nav.palette = false)}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div use:popup class="box popup-surface" role="dialog" aria-label={prompts ? "Search conversations" : "Commands"} aria-modal="true" tabindex="-1" onkeydown={key} onclick={(e) => e.stopPropagation()}>
-      {#if !prompts}<header><div><h2>Commands</h2>{#if origin}<p>From {origin}</p>{/if}</div><kbd aria-hidden="true">Esc</kbd></header>{/if}
-      {#if prompts}<div class="content-filter" aria-label="Search content">{#each ["prompts", "answers", "both"] as mode}<button type="button" aria-pressed={content === mode} onclick={() => { content = mode as SearchContent; active = 0; }}>{mode === "both" ? "Both" : mode === "answers" ? "Answers" : "Prompts"}</button>{/each}<span>Shift Tab from search to filters</span></div>{/if}
-      {#if !prompts && savedError}<p role="alert" class="none">Could not load saved prompts: {savedError}</p>{/if}
-      <input bind:this={input} bind:value={query} aria-label={prompts ? "Search conversations and notes" : "Find a command"} placeholder={prompts ? "Search conversations and notes…" : "Run a command…"} spellcheck="false" />
-      <ul bind:this={list}>
-        {#each cmds as c, i (c.id)}
-          {#if i === 0 || suggestions[i].section !== suggestions[i-1].section}<li class="sect">{suggestions[i].section}</li>{/if}
-          <li class:on={i === active} data-row={i}>
-            <button class="menu-row cmd" tabindex="-1" onfocus={() => (active = i)} onclick={() => run(i)}>
-              <span class="command"><span class="p">{c.label?.() ?? c.title}</span><span class="description">{c.description ?? c.group}</span></span>
-              {#if shortcut(c.id)}<kbd>{shortcut(c.id)}</kbd>{:else if c.status}<span class="m">{c.status()}</span>{/if}
-            </button>
-          </li>
-        {/each}
-        {#if notes.length}<li class="sect">Notes in the vault</li>{/if}
-        {#each notes as n, j (n.path)}
-          {@const i = cmds.length + j}
-          <li class:on={i === active} data-row={i}>
-            <button class="menu-row" tabindex="-1" onfocus={() => (active = i)} onclick={() => run(i)}>
-              <span class="g">{n.type || "note"}</span>
-              <span class="p">{n.title}</span>
-              <span class="m">{n.path}</span>
-              <span></span>
-            </button>
-          </li>
-        {/each}
-        {#if hits.length}<li class="sect">Conversation matches</li>{/if}
-        {#each hits as h, j (h.agent + h.session + h.at + j)}
-          {@const i = cmds.length + notes.length + j}
-          <li class:on={i === active} data-row={i}>
-            <button class="menu-row" tabindex="-1" onfocus={() => (active = i)} onclick={() => run(i)}>
-              <Dot agent={h.agent} />
-              <span class="p">{h.kind === "answer" ? "Answer: " : ""}{h.text.split("\n")[0]}{#if h.kind === "answer"}<small>To: {h.prompt || "Prompt unavailable"}</small>{/if}</span>
-              <span class="m">{h.title ? h.title + " · " : ""}{base(h.project)}</span>
-              <span class="w" class:live={!!h.live}>{h.live ? "● live" : asOf(h.at, now)}</span>
-            </button>
-            <FileReferences text={h.text} dir={h.project} />
-          </li>
-        {/each}
-        {#if failed}<li class="none" role="alert">Search failed: {failed}</li>
-        {:else if !rows.length}<li class="none">{query ? (prompts ? "No message or note matches." : "No command matches.") : prompts ? "Type to search your conversations." : "Type to find a command."}</li>{/if}
-      </ul>
-      <div class="foot">
-        <span><kbd>↑</kbd> <kbd>↓</kbd> Move · <kbd>Enter</kbd> {prompts ? "Open" : "Run"}</span>
-        <span><kbd>Tab</kbd> {prompts ? "Commands" : "Search"} · <kbd>Esc</kbd> Close</span>
-        {#if prompts}<span><kbd>Ctrl S</kbd> Save as prompt · <code>'exact ^prefix !not</code></span>{/if}
+      <header>
+        <div class="modes">
+          <button aria-pressed={!prompts} onclick={() => setMode(false)}><Icon name="commands"/> Commands</button>
+          <button aria-pressed={prompts} onclick={() => setMode(true)}><Icon name="sessions"/> Conversations</button>
+        </div>
+        {#if origin}<span class="origin">{origin}</span>{/if}
+        <button class="close" aria-label="Close" onclick={() => nav.palette = false}>Esc</button>
+      </header>
+      <div class="filters" aria-label={prompts ? "Search content" : "Filter commands"}>
+        {#if prompts}
+          {#each ["prompts", "answers", "both"] as mode}
+            <button aria-pressed={content === mode} onclick={() => content = mode as SearchContent}>{mode === "both" ? "Both" : mode === "answers" ? "Answers" : "Prompts"}</button>
+          {/each}
+        {:else}
+          {#each filters as f, i}
+            <button aria-pressed={filter === f} title={`Alt + ${i+1}`} onclick={() => selectFilter(i)}>{f}</button>
+          {/each}
+        {/if}
       </div>
+      <div class="search">
+        <Icon name="search"/>
+        <input bind:this={input} bind:value={query} aria-controls="palette-results" aria-describedby="palette-status"
+          aria-label={prompts ? "Search conversations and notes" : "Find a command"}
+          placeholder={prompts ? "Search conversations and notes…" : filter === "All" ? "Run a command…" : `Search ${filter.toLowerCase()}…`} spellcheck="false" />
+        {#if query}<button aria-label="Clear search" onclick={() => { query = ""; input?.focus(); }}>×</button>{/if}
+        <span class="count">{pending ? "…" : rows.length}</span>
+      </div>
+      <span id="palette-status" class="sr" aria-live="polite">
+        {#if current}{active + 1} of {rows.length}. {selected?.label?.() ?? selected?.title ?? (current.kind === "note" ? current.n.title : current.kind === "hit" ? current.h.text : "")}{/if}
+      </span>
+      {#if !prompts && savedError}<p role="alert">Could not load saved prompts: {savedError}</p>{/if}
+      {#if !prompts && filter !== "Actions" && (settings.schemaError || settings.loadError)}
+        <p role="alert">Could not refresh settings. {settings.schemaError || settings.loadError}</p>
+      {/if}
+      {#if failed}<p role="alert">{failed}</p>{/if}
+      <div class="results" class:empty={!rows.length}>
+        <ul bind:this={list} id="palette-results" aria-label="Results">
+          {#each cmds as c, i (c.id)}
+            {#if i === 0 || suggestions[i].section !== suggestions[i-1].section}<li class="sect">{suggestions[i].section}</li>{/if}
+            <li class:on={i === active} data-row={i}>
+              <button class="entry" tabindex="-1" onfocus={() => active = i} onmousemove={e => hover(e, i)} onclick={() => run(i)}>
+                <span class="glyph"><Icon name={symbol(c)} /></span>
+                <span class="copy"><strong>{c.label?.() ?? c.title}</strong><small>{c.settingKey ? c.description : c.group}</small></span>
+                {#if shortcut(c.id)}<kbd>{shortcut(c.id)}</kbd>{:else if c.status}<small>{c.status()}</small>{/if}
+              </button>
+            </li>
+          {/each}
+          {#if notes.length}<li class="sect">Notes in the vault</li>{/if}
+          {#each notes as n, i (n.path)}
+            <li class:on={i === active} data-row={i}>
+              <button class="entry" tabindex="-1" onfocus={() => active = i} onmousemove={e => hover(e, i)} onclick={() => run(i)}>
+                <span class="glyph"><Icon name="brain"/></span><span class="copy"><strong>{n.title}</strong><small>{n.path}</small></span>
+              </button>
+            </li>
+          {/each}
+          {#if hits.length}<li class="sect">Conversation matches</li>{/if}
+          {#each hits as h, j (h.agent + h.session + h.at + j)}
+            {@const i = notes.length + j}
+            <li class:on={i === active} data-row={i}>
+              <button class="entry" tabindex="-1" onfocus={() => active = i} onmousemove={e => hover(e, i)} onclick={() => run(i)}>
+                <Dot agent={h.agent}/>
+                <span class="copy"><strong>{h.kind === "answer" ? "Answer: " : ""}{h.text.split("\n")[0]}</strong>
+                  {#if h.kind === "answer"}<small>To: {h.prompt || "Prompt unavailable"}</small>{/if}
+                  <small>{h.title ? h.title + " · " : ""}{base(h.project)}</small>
+                </span>
+                <small>{h.live ? "Live" : asOf(h.at, now)}</small>
+              </button>
+              <FileReferences text={h.text} dir={h.project} />
+            </li>
+          {/each}
+          {#if !rows.length}
+            <li class="none" role="status">
+              <Icon name="search"/>
+              {#if pending}Searching conversations and notes…
+              {:else if failed}Search incomplete
+              {:else if prompts && !query.trim()}Type to search your conversations and notes.
+              {:else if filter === "Saved prompts" && !query.trim()}No saved prompts available.
+              {:else}No matches. Try a shorter search or another filter.{/if}
+            </li>
+          {/if}
+        </ul>
+        {#if current}
+          {#key current}
+          <aside aria-label="Selection details">
+            {#if selected}
+              <div class="category"><Icon name={symbol(selected)}/>{def ? `Settings / ${groupName(def.group)}` : selected.group}</div>
+              <h2>{selected.label?.() ?? selected.title}</h2>
+              {#if def}
+                <p>{def.help ?? "Open this control in Settings."}</p>
+                <dl>
+                  <dt>Current</dt><dd>{formatValue(def, settings.get(def.key, def.default))}</dd>
+                  <dt>Default</dt><dd>{formatValue(def, def.default)}</dd>
+                  <dt>Source</dt><dd>{source === "toml" ? "config.toml" : source === "ui" ? "Saved here" : "Built-in"}</dd>
+                </dl>
+                <code>{def.toml && def.toml !== "-" ? def.toml : def.key}</code>
+                {#if !settings.applies(def)}<p class="warning">{requirement(def, settings.defs)?.text}</p>{/if}
+              {:else}
+                <p>{selected.description ?? (selected.group === "Go to" ? "Open this view in the current workspace." : "")}</p>
+                {#if selected.status}<p>{selected.status()}</p>{/if}
+                {#if keys.keysFor(selected.id).length}
+                  <div class="keys">{#each keys.keysFor(selected.id) as seq}<kbd>{label(seq)}</kbd>{/each}</div>
+                {/if}
+                {#if selected.id.startsWith("prompt.saved.")}
+                  <p class="excerpt">{saved.find(p => "prompt.saved." + p.id === selected?.id)?.text}</p>
+                {/if}
+              {/if}
+            {:else if current.kind === "note"}
+              <div class="category"><Icon name="brain"/>Vault note</div>
+              <h2>{current.n.title}</h2><code>{current.n.path}</code>
+            {:else if current.kind === "hit"}
+              <div class="category">{current.h.agent} · {current.h.kind === "answer" ? "Answer" : "Prompt"}</div>
+              <h2>{current.h.title || base(current.h.project)}</h2><p class="excerpt">{current.h.text}</p>
+            {/if}
+            <button class="execute" onclick={() => run(active)}>{action}<kbd>Enter</kbd></button>
+          </aside>
+          {/key}
+        {/if}
+      </div>
+      <footer>
+        <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>
+        <span><kbd>Tab</kbd> {prompts ? "Commands" : "Conversations"}</span>
+        {#if prompts && current?.kind === "hit"}<span><kbd>Ctrl S</kbd> Save prompt</span>
+        {:else if !prompts}<span class="alt"><kbd>Alt 1–4</kbd> Filter</span>{/if}
+        <span class="compact"><kbd>Enter</kbd> {action}</span>
+      </footer>
     </div>
   </div>
 {/if}
-
 <style>
- .content-filter { display:flex; flex-wrap:wrap; gap:var(--sp-3); padding:var(--sp-4) var(--sp-8); align-items:center; }
- .content-filter button { font:inherit; color:var(--text-dim); background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--r-sm); padding:var(--sp-3) var(--sp-5); cursor:pointer; }
- .content-filter button[aria-pressed="true"] { color:var(--accent); background:var(--accent-soft); }
- .content-filter button:focus-visible { outline:2px solid var(--accent); }
- .content-filter span, .p small { font-size:var(--fs-xs); color:var(--text-faint); }
- .p small { display:block; overflow:hidden; text-overflow:ellipsis; }
-
-  .scrim { position: fixed; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding: 15vh var(--sp-8) var(--sp-8); z-index: 50; }
-  .box { position: relative; isolation: isolate; width: min(calc(680px * var(--ui-scale)), calc(100vw - calc(32px * var(--ui-scale)))); background: var(--surface-dialog); border: 1px solid var(--border-dialog); border-radius: var(--r-xl); box-shadow: var(--shadow-dialog); max-height: calc(85vh - var(--sp-8)); display: flex; flex-direction: column; overflow: hidden; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-6); padding: var(--sp-12) var(--sp-12) var(--sp-4); }
-  h2 { margin: 0; font-size: var(--fs-dialog-title); font-weight: 550; }
-  header p { margin: var(--sp-2) 0 0; color: var(--text-faint); font-size: var(--fs-xs); }
-  .command { display: flex; flex-direction: column; min-width: 0; gap: var(--sp-2); }
-  .description { font-size: var(--fs-xs); color: var(--text-faint); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  li button.cmd { grid-template-columns: minmax(0, 1fr) auto; }
-  input { width: 100%; font-size: var(--fs-lg); background: transparent; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; padding: var(--sp-10) var(--sp-12); flex-shrink: 0; }
-  input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  ul { list-style: none; margin: 0; padding: var(--sp-5); min-height: 0; max-height: 55vh; overflow-y: auto; }
-  li.none { color: var(--text-faint); padding: var(--sp-7); }
-  li.sect { color: var(--text-faint); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: 0.08em; padding: var(--sp-3) var(--sp-5) var(--sp-1); }
-  li button { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--sp-5); align-items: center; min-height: var(--menu-row-h); font-size: var(--fs-lg); padding: var(--sp-6); border-radius: var(--r-md); }
-  li.on button { background: var(--surface-menu-selected); }
-  li.on .g { color: var(--accent); }
-  li button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .g { color: var(--text-faint); font-size: var(--fs-xs); min-width: calc(72px * var(--ui-scale)); }
-  .p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .m { color: var(--text-faint); font-size: var(--fs-xs); white-space: nowrap; max-width: calc(220px * var(--ui-scale)); overflow: hidden; text-overflow: ellipsis; }
-  .w { color: var(--text-faint); font-size: var(--fs-xs); white-space: nowrap; }
-  .w.live { color: var(--ok); }
-  .foot { border-top: 1px solid var(--border-soft); padding: var(--sp-6) var(--sp-10); display: flex; justify-content: space-between; gap: var(--sp-2) var(--sp-8); flex-wrap: wrap; flex-shrink: 0; color: var(--text-faint); font-size: var(--fs-xs); line-height: 1.8; }
-  .foot kbd { margin: 0 var(--sp-1); }
-  code { font: var(--fs-xs) var(--mono); }
+  .scrim {
+    position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+    background: var(--scrim); padding: 0;
+  }
+  .box {
+    position: relative; isolation: isolate; display: flex; flex-direction: column;
+    width: min(calc(1020px * var(--ui-scale)), 96vw); height: min(calc(650px * var(--ui-scale)), 92dvh);
+    min-width: 0; min-height: 0; overflow: hidden;
+    border-radius: var(--r-xl); border: 1px solid var(--border-dialog);
+    background: var(--surface-dialog); box-shadow: var(--shadow-dialog); color: var(--text);
+  }
+  button { font: inherit; cursor: pointer; padding: 0; color: inherit; background: none; border: none; border-radius: var(--r-md); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  button:hover { color: var(--accent); }
+  header, .modes, .modes button, .search, .filters, .entry, .category, .keys, .execute, footer, footer span {
+    display: flex; align-items: center; gap: var(--sp-4);
+  }
+  header, .filters, footer { flex: none; padding: var(--sp-6) var(--sp-10); }
+  header { gap: var(--sp-8); }
+  .modes { gap: var(--sp-10); min-width: 0; }
+  .modes button { font-size: var(--fs-md); font-weight: 550; padding-block: var(--sp-3); color: var(--text-dim); }
+  .modes button[aria-pressed=true], .modes button:hover, .search :global(svg), .category, .on .glyph { color: var(--accent); }
+  .origin { color: var(--text-faint); font-size: var(--fs-sm); }
+  .close, kbd { font: var(--fs-xs) var(--mono); padding: var(--sp-1) var(--sp-3); border: 1px solid var(--control-border); border-bottom-width: 2px; border-radius: var(--r-sm); color: var(--text-keycap); background: var(--bg-panel); }
+  .close { margin-left: auto; padding: var(--sp-2) var(--sp-4); }
+  .search { margin: 0 var(--sp-10); background: var(--bg-input); border: 1px solid var(--control-border); border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-7); gap: var(--sp-6); flex: none; }
+  .search:focus-within { border-color: var(--accent); box-shadow: var(--shadow-selected-tile); }
+  .search input { border: 0; flex: 1; min-width: 0; padding: var(--sp-5) 0; background: transparent; color: var(--text); font: var(--fs-lg) var(--font); outline: none; box-shadow: none; }
+  .count { font: var(--fs-xs) var(--mono); color: var(--text-dim); }
+  .search button { font-size: var(--fs-lg); padding: 0 var(--sp-3); }
+  .filters { order: 1; overflow: auto; scrollbar-width: thin; }
+  .filters button { font-size: var(--fs-sm); color: var(--text-dim); padding: var(--sp-3) var(--sp-6); white-space: nowrap; }
+  .filters button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+  .filters button:hover { background: var(--bg-hover); }
+  .results { order: 2; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); border-block: 1px solid var(--control-border); flex: 1; min-height: 0; }
+  .results.empty { grid-template-columns: minmax(0,1fr); }
+  ul { list-style: none; overflow: auto; margin: 0; min-width: 0; padding: var(--sp-4); scroll-padding: var(--sp-4); }
+  .sect { color: var(--text-faint); font-size: var(--fs-xs); letter-spacing: .08em; text-transform: uppercase; font-weight: 600; padding: var(--sp-5) var(--sp-6) var(--sp-3); }
+  .entry { width: 100%; text-align: left; padding: var(--sp-5) var(--sp-6); gap: var(--sp-6); }
+  .glyph { padding: var(--sp-4); display: grid; place-items: center; border-radius: var(--r-md); color: var(--text-dim); background: var(--control-surface); border: 1px solid var(--border-soft); flex: none; }
+  .on .entry { background: var(--surface-menu-selected); box-shadow: var(--shadow-menu-selected); color: var(--text); }
+  .copy { flex: 1; min-width: 0; display: grid; gap: var(--sp-1); }
+  .origin, strong, small, .entry kbd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  strong { font-size: var(--fs-md); font-weight: 520; }
+  small { color: var(--text-dim); font-size: var(--fs-xs); }
+  .entry kbd { max-width: 38%; }
+  aside { overflow: auto; background: var(--control-surface); padding: var(--sp-12); border-left: 1px solid var(--control-border); display: flex; flex-direction: column; gap: var(--sp-8); overflow-wrap: anywhere; }
+  aside > * { flex: none; }
+  .category { font-size: var(--fs-sm); }
+  h2 { margin: 0; font-size: var(--fs-dialog-title); font-weight: 600; line-height: 1.3; }
+  p { color: var(--text-dim); font-size: var(--fs-md); line-height: 1.55; margin: 0; }
+  p:empty { display: none; }
+  .excerpt { white-space: pre-wrap; }
+  .warning, p[role=alert] { color: var(--warn); }
+  p[role=alert] { margin: var(--sp-3) var(--sp-10); font-size: var(--fs-sm); max-height: 12vh; overflow: auto; overflow-wrap: anywhere; }
+  .keys { flex-wrap: wrap; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-5); border-block: 1px solid var(--border-soft); margin: 0; padding-block: var(--sp-7); font-size: var(--fs-sm); }
+  dt, code { color: var(--text-dim); }
+  code { font: var(--fs-sm) var(--mono); }
+  dd { margin: 0; text-align: right; }
+  .execute { justify-content: space-between; margin-top: auto; color: var(--accent); background: var(--accent-soft); padding: var(--sp-6) var(--sp-7); font-size: var(--fs-md); font-weight: 550; }
+  .execute:hover { outline: 1px solid var(--accent); }
+  .none { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-8); font-size: var(--fs-md); color: var(--text-dim); }
+  footer { order: 3; gap: var(--sp-10); color: var(--text-dim); font-size: var(--fs-xs); flex-wrap: wrap; }
+  footer span { gap: var(--sp-3); }
+  .compact { display: none; }
+  .sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  @media (max-width: 820px), (max-height: 470px) {
+    .results { grid-template-columns: minmax(0,1fr); }
+    aside, .alt, .origin { display: none; }
+    .compact { display: flex; }
+    .box { height: 95dvh; }
+    header, .filters, footer { padding: var(--sp-3) var(--sp-5); gap: var(--sp-3); }
+    .search { margin: 0 var(--sp-5); }
+    .modes { gap: var(--sp-5); overflow-x: auto; }
+    .modes button { font-size: var(--fs-sm); }
+    .entry { padding: var(--sp-4); gap: var(--sp-4); }
+    .filters button { padding: var(--sp-2) var(--sp-4); }
+  }
+  @media (max-width: 530px), (max-height: 430px) {
+    .filters { flex-wrap: wrap; gap: var(--sp-1); }
+    .filters button { font-size: var(--fs-xs); padding: var(--sp-2) var(--sp-3); }
+    .glyph, .entry kbd, .modes :global(svg), .count, footer span:not(.compact) { display: none; }
+    .search input { font-size: var(--fs-md); padding-block: var(--sp-3); }
+    .sect { padding-block: var(--sp-2); }
+  }
 </style>

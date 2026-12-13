@@ -31,7 +31,7 @@ type Current struct {
 // Keep it beside Default's switch and the catalogs.
 func Supports(agentID string) bool {
 	switch agentID {
-	case "claude", "codex", "copilot", "gemini":
+	case "claude", "codex", "copilot", "gemini", "opencode":
 		return true
 	}
 	return false
@@ -40,7 +40,7 @@ func Supports(agentID string) bool {
 // Default is the model agentID starts with in dir. Claude Code's nearest
 // settings file wins: the project's local one, the project's, the user's.
 // Codex's top-level model (a profile's is not followed), Copilot's
-// settings.json. Gemini (agy) keeps no model in a file: its own default.
+// settings.json, opencode's opencode.json model. Gemini (agy) keeps no model in a file: its own default.
 func Default(agentID, dir string, h agent.Homes) Current {
 	var files []string
 	switch agentID {
@@ -64,6 +64,8 @@ func Default(agentID, dir string, h agent.Homes) Current {
 		return Current{c.Model, p}
 	case "copilot":
 		files = []string{filepath.Join(h.Copilot, "settings.json")}
+	case "opencode":
+		return opencodeDefault(h)
 	}
 	for _, p := range files {
 		if m := jsonModel(p); m != "" {

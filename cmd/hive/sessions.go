@@ -51,12 +51,6 @@ func checkAgent(id string) error {
 	return usagef("no agent %q; the agents are %s", id, strings.Join(agent.IDs, ", "))
 }
 
-// agentList names every agent for usage text: "claude, codex or copilot".
-func agentList(last string) string {
-	ids := agent.IDs
-	return strings.Join(ids[:len(ids)-1], ", ") + last + ids[len(ids)-1]
-}
-
 type sessionRow struct {
 	Agent   string    `json:"agent"`
 	Session string    `json:"session"`

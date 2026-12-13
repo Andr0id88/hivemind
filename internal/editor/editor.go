@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Andr0id88/hivemind/internal/gitroot"
 	"github.com/Andr0id88/hivemind/internal/shell"
 )
 
@@ -44,16 +45,9 @@ func Prepare(path string, line int, dir, command string) (Plan, error) {
 	if !st.Mode().IsRegular() {
 		return Plan{}, errors.New("the selected path is not a regular file")
 	}
-	// Walk metadata instead of running repository-controlled Git configuration.
-	root := filepath.Dir(path)
-	for d := root; ; d = filepath.Dir(d) {
-		if git, e := os.Stat(filepath.Join(d, ".git")); e == nil && (git.IsDir() || git.Mode().IsRegular()) {
-			root = d
-			break
-		}
-		if filepath.Dir(d) == d {
-			break
-		}
+	root, _ := gitroot.Find(filepath.Dir(path))
+	if root == "" {
+		root = filepath.Dir(path)
 	}
 	p := Plan{Path: path, Dir: root, Line: line}
 	command = strings.TrimSpace(command)

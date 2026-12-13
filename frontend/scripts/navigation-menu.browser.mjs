@@ -8,9 +8,22 @@ try{
  await open();await focusName('Terminals');await page.keyboard.press('End');await page.keyboard.press('Enter');await page.getByRole('heading',{level:1,name:'Settings',exact:true}).waitFor();await open();await focusName('Settings');await close();
  await page.locator('main').focus();await page.keyboard.press('g');await page.keyboard.press('m');await page.getByRole('heading',{level:1,name:'Knowledge',exact:true}).waitFor();await open();await focusName('Knowledge');await close();
  await page.getByRole('button',{name:'Fixture toggle failed destination'}).click();await open();await focusName('Knowledge');await page.keyboard.press('Enter');await menu().getByText('Fixture Knowledge destination unavailable',{exact:true}).waitFor();await focusName('Knowledge');await close();await page.getByRole('button',{name:'Fixture toggle failed destination'}).click();
+ // A failed direct shortcut must show the error without an unhandled rejection.
+ await page.getByRole('button',{name:'Fixture toggle failed destination'}).click();
+ await page.locator('main').focus();
+ await page.keyboard.press('g');
+ await page.keyboard.press('m');
+ await page.getByText('Could not run command: Fixture Knowledge destination unavailable',{exact:true}).waitFor({timeout:2500});
+ await page.getByRole('button',{name:'Fixture toggle failed destination'}).click();
  // The same command is discoverable through the real palette.
  await page.locator('main').focus();await page.keyboard.press('Control+k');await page.getByRole('dialog').filter({has:page.locator('input')}).waitFor();await page.locator('[role="dialog"] input').fill('Navigate Hivemind');await page.keyboard.press('Enter');await menu().waitFor();await close();
  overrides={'go.brain':['g m','leader m']};await page.reload();await page.getByLabel('Fixture ready').filter({hasText:'true'}).waitFor();await page.locator('main').focus();await page.keyboard.press('Control+Space');await page.keyboard.press('m');await page.getByRole('heading',{level:1,name:'Knowledge',exact:true}).waitFor();assert.equal(await menu().count(),0,'explicit old Leader m assignment wins');
+ // The leader shortcut has the same failure behavior.
+ await page.getByRole('button',{name:'Fixture toggle failed destination'}).click();
+ await page.locator('main').focus();
+ await page.keyboard.press('Control+Space');
+ await page.keyboard.press('m');
+ await page.getByText('Could not run command: Fixture Knowledge destination unavailable',{exact:true}).waitFor({timeout:2500});
  overrides={'navigation.menu':['leader z']};await page.reload();await page.getByLabel('Fixture ready').filter({hasText:'true'}).waitFor();await open('z');await close();overrides={};await page.reload();await page.getByLabel('Fixture ready').filter({hasText:'true'}).waitFor();
  await page.locator('main').focus();await page.keyboard.press('g');await page.keyboard.press('m');await page.getByRole('heading',{level:1,name:'Knowledge',exact:true}).waitFor();
  await open();await page.keyboard.press('End');await page.keyboard.press('k');await focusName('Previews');await page.keyboard.press('Enter');const previews=page.getByRole('dialog',{name:'Previews',exact:true});await previews.waitFor();await page.waitForFunction(()=>document.activeElement?.closest('[role=dialog]')?.getAttribute('aria-label')==='Previews');assert.equal(await menu().count(),0);await page.keyboard.press('Escape');await previews.waitFor({state:'hidden'});await page.waitForFunction(()=>document.activeElement?.tagName==='MAIN');await open();await focusName('Knowledge');await close();

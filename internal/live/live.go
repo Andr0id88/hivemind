@@ -73,7 +73,7 @@ type Candidate struct {
 // beside Classify: an agent added there is added here.
 func Supports(agentID string) bool {
 	switch agentID {
-	case "claude", "codex", "copilot", "gemini":
+	case "claude", "codex", "copilot", "gemini", "opencode":
 		return true
 	}
 	return false
@@ -97,6 +97,12 @@ func Classify(comm, args string) string {
 		// itself started as /proc/self/exe (comm "exe"), whose command
 		// line is the bare agy path.
 		return "gemini"
+	case comm == "opencode" || hasBin(args, "opencode"):
+		// Background services and one-shot commands have no terminal to resume.
+		if opencodeNonInteractive(args) {
+			return ""
+		}
+		return "opencode"
 	}
 	return ""
 }
@@ -105,6 +111,27 @@ func Classify(comm, args string) string {
 // its own may be matched to the one session in its directory. Not agy's:
 // its conversation is taken only from the process itself.
 func matchedByFolder(agentID string) bool { return agentID != "gemini" }
+
+func opencodeNonInteractive(args string) bool {
+	w := strings.Fields(args)
+	// Only global flags can precede a command. Stop at any TUI
+	// argument, especially a prompt containing a subcommand name.
+	for i := 1; i < len(w); i++ {
+		switch w[i] {
+		case "--print-logs", "--wizard":
+			continue
+		case "--log-level":
+			i++
+		case "serve", "service", "run", "web", "acp", "api", "debug", "models", "session", "auth", "mcp", "plugin", "stats", "reload", "machine", "pair", "upgrade", "update", "uninstall", "--version", "-v", "--help", "-h", "--completions":
+			return true
+		default:
+			if !strings.HasPrefix(w[i], "--log-level=") {
+				return false
+			}
+		}
+	}
+	return false
+}
 
 func codexServer(args string) bool {
 	w := strings.Fields(args)
@@ -244,8 +271,13 @@ func Scan() []Proc {
 
 var sessionID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+// opencodeSessionID is an opencode session id, "ses_" first: one it made,
+// or one Hivemind picked for a new session (launch.NewOpencodeSessionID).
+var opencodeSessionID = regexp.MustCompile(`^ses_[A-Za-z0-9]{8,64}$`)
+
 // sessionFromArgs is the session a command line resumes: claude -r <id>,
-// --resume <id> or --resume=<id>, codex resume <id>. Only an id counts:
+// --resume <id> or --resume=<id>, codex resume <id>, opencode -s/--session
+// <id> (also a new session Hivemind named up front). Only an id counts:
 // claude -r alone opens a picker, and -r with a word searches.
 func sessionFromArgs(agent, args string) string {
 	w := strings.Fields(args)
@@ -274,6 +306,23 @@ func sessionFromArgs(agent, args string) string {
 				return id(i + 1)
 			}
 			return "" // another subcommand, or a prompt
+		}
+	case "opencode":
+		for i, a := range w {
+			if a == "--prompt" || a == "-p" || strings.HasPrefix(a, "--prompt=") || strings.HasPrefix(a, "-p=") || a == "--" {
+				return "" // the rest is the prompt's words, not flags
+			}
+			if a == "-s" || a == "--session" {
+				if i+1 < len(w) && opencodeSessionID.MatchString(w[i+1]) {
+					return w[i+1]
+				}
+				return ""
+			}
+			for _, f := range []string{"-s=", "--session="} {
+				if v, ok := strings.CutPrefix(a, f); ok && opencodeSessionID.MatchString(v) {
+					return v
+				}
+			}
 		}
 	}
 	return ""

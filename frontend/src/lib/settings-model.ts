@@ -2,13 +2,15 @@
 // reads, one key as config.toml text, search grouping and highlighting,
 // sections, and what undo does. No runes and no backend, so node tests it.
 import type { Def, Source, Val } from "./settings.svelte";
+import { agentName, isManual } from "./agents.ts";
 
 /** A value counts as changed only when the Settings view saved it. */
 export const isChanged = (source: Source): boolean => source === "ui";
 
 /** Whether a row shows as changed; the Views row also owns the hidden views (views.hidden has no row). */
+export const rowKeys = (d: Def): string[] => d.key === "views.order" ? [d.key, "views.hidden"] : [d.key];
 export const rowChanged = (d: Def, sourceOf: (key: string) => Source): boolean =>
-  isChanged(sourceOf(d.key)) || (d.key === "views.order" && isChanged(sourceOf("views.hidden")));
+  rowKeys(d).some(k => isChanged(sourceOf(k)));
 
 /** The key whose row shows a setting: views.hidden is edited on the Views row. */
 export const rowKey = (key: string): string => (key === "views.hidden" ? "views.order" : key);
@@ -18,9 +20,9 @@ export function groupStatus(rows: Def[], sourceOf: (key: string) => Source): Map
   const out = new Map<string, { changed: number; locked: boolean }>();
   for (const d of rows) {
     const s = out.get(d.group) ?? { changed: 0, locked: false };
-    const src = sourceOf(d.key);
+    const locked = rowKeys(d).some(k => sourceOf(k) === "toml");
     if (rowChanged(d, sourceOf)) s.changed++;
-    if (src === "toml") s.locked = true;
+    if (locked) s.locked = true;
     out.set(d.group, s);
   }
   return out;
@@ -30,6 +32,7 @@ const percent = (d: Def) => d.key === "ui.scale" || d.key.endsWith("_opacity");
 
 /** A value as the controls show it: choice labels, On/Off, percentages. */
 export function formatValue(def: Def, value: unknown): string {
+  if (def.key === "bug_hunt.model" && !value) return "First available local model";
   if (def.kind === "enum") return choiceLabel(def, value);
   if (def.kind === "bool") return value ? "On" : "Off";
   if (def.kind === "list") return Array.isArray(value) && value.length ? value.join(", ") : "None";
@@ -86,6 +89,8 @@ export function highlight(text: string, words: string[]): { text: string; hit: b
 /** The card a setting sits in within its group's page. */
 export function sectionFor(def: Def, group: string): string {
   const k = def.key;
+  if (group === "Agents") return k.startsWith("council.") || k === "pair.opens" ? "Pair & council" : k === "prompts.dir" ? "Saved prompts" : "Agent defaults";
+  if (group === "Notifications") return k.startsWith("notify.quiet") ? "Quiet hours" : k.startsWith("notify.quota") ? "Usage warnings" : "Activity";
   if (group === "Sidebar") return k === "sidebar.theme" ? "Theme" : k === "sidebar.accent" || k === "sidebar.glow" ? "Colour & light" : "Layout & navigation";
   if (group === "Appearance") return k === "ui.workspace_background" || k === "ui.reduce_motion" ? "Artwork & motion" : "Typography & layout";
   if (group === "Terminals") {
@@ -95,7 +100,6 @@ export function sectionFor(def: Def, group: string): string {
     if (/hive_|terminal\.motion/.test(k)) return "Hive art";
     return "Interaction";
   }
-  if (group === "Agents") return k === "pair.opens" || k === "council.leave_out" ? "Second opinions and councils" : "New agents";
   if (group === "Startup") return k === "startup.recovery" ? "Workspace recovery" : "Views";
   if (group === "Knowledge") return k === "brain.vault" ? "Memory vault" : "Session sweep";
   if (group === "About") return "Updates";
@@ -114,10 +118,8 @@ export function orderSections(titles: string[], group: string): string[] {
   return [...titles].sort((a, b) => at(a) - at(b));
 }
 
-/** Whether a row matches every search word: its label, help, TOML key, and the
- *  category and section names it is shown under. */
-export function matches(d: Def, words: string[], section = sectionFor(d, d.group)): boolean {
-  const text = `${d.label} ${d.help ?? ""} ${d.group} ${section} ${d.key} ${d.toml && d.toml !== "-" ? d.toml : ""}`.toLowerCase();
+export const matchesSetting = (d: Def, words: string[]) => {
+  const text = settingKeywords(d);
   return words.every((w) => text.includes(w));
 }
 
@@ -125,8 +127,8 @@ export function matches(d: Def, words: string[], section = sectionFor(d, d.group
 export function searchGroups(rows: Def[], words: string[], section: (d: Def) => string): { group: string; section: string; rows: Def[] }[] {
   const out: { group: string; section: string; rows: Def[] }[] = [];
   for (const d of rows) {
+    if (!matchesSetting(d, words)) continue;
     const s = section(d);
-    if (!matches(d, words, s)) continue;
     const g = out.find((x) => x.group === d.group && x.section === s);
     if (g) g.rows.push(d); else out.push({ group: d.group, section: s, rows: [d] });
   }
@@ -142,4 +144,25 @@ export function undoAction(before: Val | undefined): { kind: "reset" } | { kind:
 export function useSelect(def: Def): boolean {
   const c = def.choices ?? [];
   return c.length > 3 || c.reduce((n, x) => n + String(x.label).length, 0) > 28;
+}
+
+/** A members list's choices. council.leave_out offers no manual agent (those
+ *  join through council.include), but one it already lists stays offered,
+ *  unticked, so it can be ticked back out of the list. */
+export function memberChoices(d: Def, value: string[]): { value: string; label: string }[] {
+  const choices = (d.choices ?? []).map((c) => ({ value: c.value, label: String(c.label) }));
+  if (d.key !== "council.leave_out") return choices;
+  const kept = value.filter((v) => isManual(v) && !choices.some((c) => c.value === v));
+  return [...choices, ...kept.map((v) => ({ value: v, label: agentName(v) }))];
+}
+
+const names: Record<string, string> = {
+  Startup: "Workspace",
+  About: "About & updates", Health: "Installation health", Approvals: "Command approvals",
+};
+export const groupName = (group: string) => names[group] ?? group;
+
+export function settingKeywords(d: Def) {
+  return [d.label, d.key, d.toml, d.group, groupName(d.group), sectionFor(d, d.group), d.help,
+    d.key === "views.order" ? "views.hidden" : "", d.choices?.map(c => c.label + " " + c.value).join(" ")].join(" ").toLowerCase();
 }

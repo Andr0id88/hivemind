@@ -14,7 +14,7 @@ await page.route('**/src/lib/api/rpc.ts',r=>r.fulfill({contentType:'text/javascr
   const path='/config/instructions/global.md';
   const doc=()=>({path,resolved:path,text:window.body,revision:window.revision});
   const diff=(before,after)=>({lines:[{op:'-',text:before},{op:'+',text:after}],added:1,removed:1,same:before===after,tooLong:false});
-  if(method==='List')return {entries:[{path,name:'Shared instructions',kind:'instructions',description:'Shared source',shared:true,exists:true,agents:['claude','codex']}],warnings:[],vault:'/memory',source:{name:'global',source:path,sourceExists:true,targets:[{name:'Claude',path:'/claude/CLAUDE.md',readBy:['claude'],state:'in-sync',managed:true},{name:'Codex',path:'/codex/AGENTS.md',readBy:['codex'],state:'in-sync',managed:true},{name:'~/.gemini/config/GEMINI.md',path:'/gemini/config/GEMINI.md',readBy:['gemini'],state:'in-sync',managed:true,also:'Gemini also loads ~/.gemini/GEMINI.md.'}]},audit:['claude','codex'].map(agent=>({agent,mode:'default',files:[{path:agent==='claude'?'/claude/CLAUDE.md':'/codex/AGENTS.md',state:'expected',reason:'Personal instructions'}],notes:['Not verified in a running session']}))};
+  if(method==='List')return {entries:[{path,name:'Shared instructions',kind:'instructions',description:'Shared source',shared:true,exists:true,agents:['claude','codex']}],warnings:[],vault:'/memory',source:{name:'global',source:path,sourceExists:true,targets:[{name:'Claude',path:'/claude/CLAUDE.md',readBy:['claude'],state:'in-sync',managed:true},{name:'Codex',path:'/codex/AGENTS.md',readBy:['codex'],state:'in-sync',managed:true},{name:'~/.config/opencode/AGENTS.md',path:'/opencode/AGENTS.md',readBy:['opencode'],state:'in-sync',managed:true},{name:'~/.gemini/config/GEMINI.md',path:'/gemini/config/GEMINI.md',readBy:['gemini'],state:'in-sync',managed:true,also:'Gemini also loads ~/.gemini/GEMINI.md.'}]},audit:['claude','codex'].map(agent=>({agent,mode:'default',files:[{path:agent==='claude'?'/claude/CLAUDE.md':'/codex/AGENTS.md',state:'expected',reason:'Personal instructions'}],notes:['Not verified in a running session']}))};
   if(method==='SyncStatus')return {scopes:['global'],checked:new Date().toISOString(),worker:'app',updated:0,errors:[]};
   if(method==='Open')return doc();
   if(method==='ReviewSave')return {diff:diff(window.body,args[2]),targets:[{path:'/codex/AGENTS.md',state:'in-sync',managed:true,diff:diff(window.body,args[2])}]};
@@ -28,6 +28,7 @@ await page.route('**/src/lib/api/rpc.ts',r=>r.fulfill({contentType:'text/javascr
 try {
  await page.goto(base);const editor=page.getByRole('textbox',{name:'File contents'});await editor.waitFor();
  // Gemini's global target row says, in plain words, that agy also loads the old global rules file.
+ await page.locator('.agent-target').filter({hasText:/opencode/i}).waitFor();
  const gemini=page.locator('.agent-target').filter({hasText:'Gemini'});await gemini.waitFor();
  assert.equal(await gemini.locator('.target-also').innerText(),'Gemini also loads ~/.gemini/GEMINI.md.');
  assert.equal(await page.locator('.target-also').count(),1,'only the Gemini row carries the note');

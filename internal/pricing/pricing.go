@@ -22,9 +22,19 @@ const million = 1_000_000
 
 // Price is USD per million tokens.
 type Price struct {
-	Input     float64  `json:"input"`
-	Output    float64  `json:"output"`
-	CacheRead *float64 `json:"cacheRead,omitempty"` // default 0.1x input
+	Input       float64           `json:"input"`
+	Output      float64           `json:"output"`
+	CacheRead   *float64          `json:"cacheRead,omitempty"` // default 0.1x input
+	LongContext *LongContextPrice `json:"longContext,omitempty"`
+}
+
+// LongContextPrice applies to the entire request when its input, cache reads
+// and cache writes together exceed AboveInputTokens. Output is not prompt length.
+type LongContextPrice struct {
+	AboveInputTokens int64   `json:"aboveInputTokens"`
+	Input            float64 `json:"input"`
+	Output           float64 `json:"output"`
+	CacheRead        float64 `json:"cacheRead"`
 }
 
 type Table struct {
@@ -56,11 +66,18 @@ func (t *Table) lookup(model string) (Price, bool) {
 }
 
 // Cost is the usage's API-equivalent cost in USD, and whether the model has a
-// known price.
+// known price. Uses standard API token rates, excluding fast mode, regional
+// modifiers and server-side tool fees. Apply per request, before aggregation.
 func (t *Table) Cost(u agent.Usage) (float64, bool) {
+	if info, _ := agent.Lookup(u.Agent); info.NoCost {
+		return 0, false
+	}
 	p, ok := t.lookup(u.Model)
 	if !ok {
 		return 0, false
+	}
+	if tier := p.LongContext; tier != nil && u.Input+u.CacheRead+u.CacheWrite > tier.AboveInputTokens {
+		p.Input, p.Output, p.CacheRead = tier.Input, tier.Output, &tier.CacheRead
 	}
 	read := 0.1 * p.Input
 	if p.CacheRead != nil {

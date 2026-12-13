@@ -117,6 +117,10 @@ func validate(r Request) (Request, error) {
 		if !slices.Contains(agent.IDs, m.Agent) {
 			return r, fmt.Errorf("unknown agent %q", m.Agent)
 		}
+		// Every member writes into the team's handoff folder.
+		if err := launch.CheckAddDirs(m.Agent); err != nil {
+			return r, fmt.Errorf("%s cannot join a team: %w", agent.DisplayName(m.Agent), err)
+		}
 		// Validate models before creating any panes or launching any processes.
 		if _, err := launch.WithTerm(launch.Request{Kind: m.Agent, Dir: r.Dir, Model: m.Model}, "/bin/sh", home, ""); err != nil {
 			return r, err

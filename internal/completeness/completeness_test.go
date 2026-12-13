@@ -1,6 +1,7 @@
 package completeness
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,8 @@ import (
 	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/agent/antigravity"
 	"github.com/Andr0id88/hivemind/internal/agent/antigravity/agytest"
+	"github.com/Andr0id88/hivemind/internal/agent/opencode"
+	"github.com/Andr0id88/hivemind/internal/agent/opencode/octest"
 	"github.com/Andr0id88/hivemind/internal/approvals"
 	"github.com/Andr0id88/hivemind/internal/brain/sweep"
 	"github.com/Andr0id88/hivemind/internal/contextwindow"
@@ -43,7 +46,8 @@ func probes(t *testing.T) map[agent.Capability]func(id string) bool {
 	tmp := t.TempDir()
 	home := filepath.Join(tmp, "home")
 	homes := agent.Homes{Home: home, Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Copilot: filepath.Join(home, ".copilot"),
-		Antigravity: filepath.Join(home, ".gemini", "antigravity-cli"), ClaudeJSON: filepath.Join(home, ".claude.json")}
+		Antigravity: filepath.Join(home, ".gemini", "antigravity-cli"), ClaudeJSON: filepath.Join(home, ".claude.json"),
+		OpencodeData: filepath.Join(home, ".local", "share", "opencode"), OpencodeConfig: filepath.Join(home, ".config", "opencode")}
 	project := filepath.Join(tmp, "project")
 	os.MkdirAll(project, 0o700)
 	empty := filepath.Join(tmp, "empty.jsonl")
@@ -55,9 +59,26 @@ func probes(t *testing.T) map[agent.Capability]func(id string) bool {
 		Steps: append(agytest.Exchange("conv-probe", "/work/repo", agyProbeAt, [2]string{"hi", "hello"}),
 			agytest.Step{Type: 999, Payload: agytest.Concat(agytest.Uint(1, 999), agytest.Meta("conv-probe", agyProbeAt))},
 			agytest.Step{Type: 998, Payload: []byte{0xff, 0xff, 0xff}})})
+	// opencode keeps every session in one database: a session is
+	// addressed inside it (agent.SessionPath). Its probe session has a
+	// part of a known kind it does not read and one of a kind never seen.
+	ocHome := filepath.Join(tmp, "opencode")
+	ocDB := octest.BuildDB(t, ocHome, octest.Session{ID: "ses_probe", Slug: "probe", Directory: "/work/repo", Created: agyProbeAt, Updated: agyProbeAt,
+		Messages: []octest.Message{
+			{ID: "msg_1", Type: "user", Seq: 1, At: agyProbeAt, Text: "hi"},
+			{ID: "msg_2", Type: "assistant", Seq: 2, At: agyProbeAt, Model: "probe-model", Tokens: octest.Tokens{Input: 3, Output: 1},
+				Parts: []octest.Part{
+					{Ordinal: 0, Type: "text", Data: json.RawMessage(`{"text":"hello"}`)},
+					{Ordinal: 1, Type: "reasoning", Data: json.RawMessage(`{"text":"hmm"}`)},
+					{Ordinal: 2, Type: "probe-unknown", Data: json.RawMessage(`{}`)},
+				}},
+		}})
 	session := func(id string) string {
-		if id == "gemini" {
+		switch id {
+		case "gemini":
 			return filepath.Join(agyHome, "conversations", "conv-probe.db")
+		case "opencode":
+			return agent.SessionPath(ocDB, "ses_probe")
 		}
 		return empty
 	}
@@ -126,6 +147,17 @@ func probes(t *testing.T) map[agent.Capability]func(id string) bool {
 				_, stats, err := srcs[0].Read()
 				return err == nil && stats.Unread == 1 && stats.Unknown == 1 && stats.Warns()
 			}
+			if id == "opencode" {
+				// Like Gemini's: counted from its sources' reads. The part
+				// of a known kind is unread, the unseen one unknown, with a
+				// warning.
+				srcs, err := (&opencode.Adapter{Home: ocHome}).Sources()
+				if err != nil || len(srcs) != 1 {
+					return false
+				}
+				_, stats, err := srcs[0].Read()
+				return err == nil && stats.Unread == 1 && stats.Unknown == 1 && stats.Warns()
+			}
 			return slices.ContainsFunc(overview.Adapters(""), func(a agent.Adapter) bool {
 				_, ok := a.(agent.FormatParser)
 				return ok && a.ID() == id
@@ -141,6 +173,8 @@ func TestEveryAgentImplementsOrDeclaresEveryCapability(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("COPILOT_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
 	ps := probes(t)
 	for _, c := range agent.Capabilities {
 		if ps[c] == nil {

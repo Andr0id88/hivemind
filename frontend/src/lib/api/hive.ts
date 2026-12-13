@@ -5,6 +5,8 @@ export interface Run {
   started: string; ended?: string; exitCode: number; output: string; error?: string; session?: string; why?: string;
 }
 const H = service("HiveService");
+export const bugHuntModels = (): Promise<string[] | null> => H("BugHuntModels");
+export const startBugHunt = (dir: string, model: string, focus: string): Promise<Run> => H("StartBugHunt", dir, model, focus);
 export const startRun = (agent: string, dir: string, prompt: string): Promise<Run> => H("Start", { agent, dir, prompt });
 export const startAuto = (dir: string, prompt: string, expected: string): Promise<Run> => H("StartAuto", dir, prompt, expected);
 export const listRuns = (n = 50): Promise<Run[] | null> => H("List", n);

@@ -137,23 +137,47 @@ func assess(a overview.Agent, available bool) Candidate {
 	return c
 }
 
+// manual reports whether an agent is only started by an explicit choice.
+func manual(id string) bool {
+	a, _ := agent.Lookup(id)
+	return a.Manual
+}
+
+// ManualNote is how a manual agent's candidate says it is never the pick.
+const ManualNote = "starts only when chosen, never automatically"
+
 // Pick chooses. available reports whether an agent's CLI is installed.
+// A manual agent (agent.Info.Manual) is never the pick: it stays among the
+// candidates, after every other agent, so callers that read the first
+// candidate as the pick's standing still do.
 func Pick(agents []overview.Agent, available func(string) bool) Decision {
 	var cs []Candidate
 	for _, a := range agents {
 		c := assess(a, available(a.ID))
 		c.TierName = c.Tier.String()
+		if manual(a.ID) && c.Tier != Unavailable {
+			c.Note = ManualNote + "; " + c.Note
+		}
 		cs = append(cs, c)
 	}
 	sort.SliceStable(cs, func(i, j int) bool {
+		if mi, mj := manual(cs[i].Agent), manual(cs[j].Agent); mi != mj {
+			return mj
+		}
 		if cs[i].Tier != cs[j].Tier {
 			return cs[i].Tier < cs[j].Tier
 		}
 		return cs[i].Left > cs[j].Left
 	})
 	d := Decision{Candidates: cs}
-	if len(cs) == 0 || cs[0].Tier == Unavailable {
+	if len(cs) == 0 || cs[0].Tier == Unavailable || manual(cs[0].Agent) {
 		d.Why = "no agent is installed"
+		for _, c := range cs {
+			if manual(c.Agent) && c.Tier != Unavailable {
+				d.Why = fmt.Sprintf("no agent that can be chosen automatically is installed; %s %s", c.Name, ManualNote)
+				break
+			}
+		}
 		return d
 	}
 	best := cs[0]
@@ -206,7 +230,7 @@ func strongWithoutHistory(d Decision, rec record.Record, w Work, lang string) (D
 	var best Candidate
 	bm, bn := 0, 0
 	for _, c := range d.Candidates {
-		if c.Agent == d.Agent || c.Tier != Room {
+		if c.Agent == d.Agent || c.Tier != Room || manual(c.Agent) {
 			continue
 		}
 		m, n := rec.For(c.Agent, w.Kind, lang)
@@ -270,7 +294,7 @@ func PickFor(agents []overview.Agent, available func(string) bool, rec record.Re
 		}
 		best, bm, bn := "", 0, 0
 		for _, c := range d.Candidates {
-			if c.Agent == d.Agent || c.Tier > Unknown {
+			if c.Agent == d.Agent || c.Tier > Unknown || manual(c.Agent) {
 				continue
 			}
 			m, n := rec.For(c.Agent, w.Kind, lang)

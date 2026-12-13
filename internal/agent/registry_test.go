@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,7 +13,7 @@ import (
 // The display strings are what the window, settings and CLI show for the
 // three existing agents; the registry must not change a letter of them.
 func TestRegistryKeepsExistingAgentsAndAddsAntigravityFourth(t *testing.T) {
-	if want := []string{"claude", "codex", "copilot", "gemini"}; !slices.Equal(IDs, want) {
+	if want := []string{"claude", "codex", "copilot", "gemini", "opencode"}; !slices.Equal(IDs, want) {
 		t.Fatalf("IDs = %v, want %v", IDs, want)
 	}
 	for id, want := range map[string]string{"claude": "Claude Code", "codex": "Codex", "copilot": "Copilot CLI", "gemini": "Gemini", "not-an-agent": "not-an-agent"} {
@@ -39,12 +40,13 @@ func TestRegistryKeepsExistingAgentsAndAddsAntigravityFourth(t *testing.T) {
 func TestConfigHomesFromRegistry(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"} {
+	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"} {
 		t.Setenv(k, "")
 	}
 	h := ConfigHomes()
 	want := Homes{Home: home, Claude: filepath.Join(home, ".claude"), Codex: filepath.Join(home, ".codex"), Copilot: filepath.Join(home, ".copilot"),
-		Antigravity: filepath.Join(home, ".gemini", "antigravity-cli"), ClaudeJSON: filepath.Join(home, ".claude.json")}
+		Antigravity: filepath.Join(home, ".gemini", "antigravity-cli"), ClaudeJSON: filepath.Join(home, ".claude.json"),
+		OpencodeData: filepath.Join(home, ".local", "share", "opencode"), OpencodeConfig: filepath.Join(home, ".config", "opencode")}
 	if h != want {
 		t.Fatalf("defaults:\n got %+v\nwant %+v", h, want)
 	}
@@ -76,20 +78,20 @@ func TestUnsupportedDeclarationsAreWellFormed(t *testing.T) {
 }
 
 // agents.ts is the frontend's static copy of the registry: same ids, same
-// names, same order.
+// names, same manual flag, same order.
 func TestFrontendAgentsMatchRegistry(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "lib", "agents.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := regexp.MustCompile(`\{\s*id:\s*"([^"]+)",\s*name:\s*"([^"]+)"\s*\}`)
-	var got [][2]string
+	entry := regexp.MustCompile(`\{\s*id:\s*"([^"]+)",\s*name:\s*"([^"]+)"(,\s*manual:\s*true)?\s*\}`)
+	var got [][3]string
 	for _, m := range entry.FindAllStringSubmatch(string(b), -1) {
-		got = append(got, [2]string{m[1], m[2]})
+		got = append(got, [3]string{m[1], m[2], fmt.Sprint(m[3] != "")})
 	}
-	var want [][2]string
+	var want [][3]string
 	for _, a := range Registry {
-		want = append(want, [2]string{a.ID, a.Name})
+		want = append(want, [3]string{a.ID, a.Name, fmt.Sprint(a.Manual)})
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("agents.ts lists %v, the registry %v", got, want)
@@ -128,5 +130,33 @@ func TestGeminiDirIsTheParentOfItsHome(t *testing.T) {
 	}
 	if got := (Homes{}).GeminiConfig(); got != "" {
 		t.Fatalf("empty Homes: GeminiConfig = %q, want \"\"", got)
+	}
+}
+
+func TestOpencodeHomesFollowXDG(t *testing.T) {
+	t.Setenv("HOME", "/h")
+	t.Setenv("XDG_DATA_HOME", "/x/data")
+	t.Setenv("XDG_CONFIG_HOME", "/x/cfg")
+	h := ConfigHomes()
+	if h.OpencodeData != "/x/data/opencode" || h.OpencodeConfig != "/x/cfg/opencode" {
+		t.Fatalf("with XDG set: %+v", h)
+	}
+	if OpencodeDataDir() != "/x/data/opencode" || OpencodeConfigDir() != "/x/cfg/opencode" {
+		t.Fatalf("dir helpers with XDG set: %q %q", OpencodeDataDir(), OpencodeConfigDir())
+	}
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	h = ConfigHomes()
+	if h.OpencodeData != "/h/.local/share/opencode" || h.OpencodeConfig != "/h/.config/opencode" {
+		t.Fatalf("with XDG unset: %+v", h)
+	}
+}
+
+func TestOnlyOpencodeIsManualAndNoCost(t *testing.T) {
+	for _, a := range Registry {
+		want := a.ID == "opencode"
+		if a.Manual != want || a.NoCost != want {
+			t.Errorf("%s: Manual=%v NoCost=%v, want both %v", a.ID, a.Manual, a.NoCost, want)
+		}
 	}
 }

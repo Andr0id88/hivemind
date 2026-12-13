@@ -196,8 +196,11 @@ type Result struct {
 
 // ReadSteps reads a transcript's steps.
 func ReadSteps(agentID, path, dir string, prices *pricing.Table) (Result, error) {
-	if agentID == "gemini" {
+	switch agentID {
+	case "gemini":
 		return readAntigravity(path)
+	case "opencode":
+		return readOpencode(path, dir)
 	}
 	rows, dropped, err := readTranscript(agentID, path, dir, prices)
 	return Result{Rows: rows, Dropped: dropped}, err

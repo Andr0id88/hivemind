@@ -64,6 +64,10 @@ try{
  await exportDialog.getByLabel('I reviewed the masked preview').check();assert(await save.isEnabled());
  await page.setViewportSize({width:600,height:1000});await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));
  await page.screenshot({path:`${output}/export-narrow.png`,fullPage:true});
+ assert(await exportDialog.evaluate(el=>[...document.querySelectorAll('aside.side .views button')].every(button=>{
+   const r=button.getBoundingClientRect();
+   return !document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('aside.side');
+ })), 'pinned sidebar must not paint above the modal or receive clicks');
  assert(await exportDialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'export dialog has no horizontal overflow');
  failSave=true;await save.click();await exportDialog.getByText(/Fixture file already exists/).waitFor();
  failSave=false;await save.click();await exportDialog.getByText('Saved locally to',{exact:false}).waitFor();

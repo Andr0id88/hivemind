@@ -19,14 +19,22 @@
   import Dialog from "./ui/Dialog.svelte";
   import Notice from "./ui/Notice.svelte";
   import DirectoryPicker from "./DirectoryPicker.svelte";
+  import GoophyStatus from "./GoophyStatus.svelte";
   import ModelPicker from "./ModelPicker.svelte";
   import { favDigit, starKey, folderName } from "./projectfavs";
   import { projectFavs, loadProjectFavs, toggleProjectFav } from "./projectfavs.svelte";
   import type { ModelChoice } from "./models";
   import { windowName, validWindowName } from "./window-name";
 
+  let { opencodeMissing = false }: { opencodeMissing?: boolean } = $props();
   // Mounted with the app: agent survives closing; placement starts with a new window.
   let kind = $state("");
+  // Keep a missing default visible until the user chooses a replacement.
+  // Enter must never silently start a different agent.
+  const missingSelection = $derived(opencodeMissing && kind === "opencode");
+  const availableChoices = $derived(opencodeMissing && !missingSelection
+    ? agentChoices.filter((a) => a.value !== "opencode") : agentChoices);
+
   let where = $state<Where>("window");
   let name = $state("");
   let editedName = $state(false);
@@ -93,7 +101,7 @@
   $effect(() => { if (nav.newTerminal && !editedName) name = windowName(target, kind); });
 
   async function open() {
-    if (busy || kind === "codex" && permissionBlocked && !permissionReading) return;
+    if (busy || missingSelection || kind === "codex" && permissionBlocked && !permissionReading) return;
     busy = true;
     error = "";
     try {
@@ -138,13 +146,15 @@
 
   let asked = 0;
   function loadModels() {
-    if (kind === "shell") return;
     const n = ++asked;
+    if (kind === "shell" || missingSelection) { modelsLoading = false; return; }
     modelsLoading = true;
     modelChoices(kind, target).then((c) => {
       if (n !== asked) return;
       choices = c.models ?? []; current = c.current.model; source = c.current.source; catalogError = c.catalogError ?? "";
-    }).catch(() => {}).finally(() => { if (n === asked) modelsLoading = false; });
+    }).catch((e) => {
+      if (n === asked) { choices = []; current = ""; source = ""; catalogError = errText(e); }
+    }).finally(() => { if (n === asked) modelsLoading = false; });
   }
 
   // Claude Code's project settings can set its model: the default follows
@@ -178,7 +188,7 @@
       if (!busy && !e.repeat) void star();
       return true;
     }
-    const agent = agentChoices.find((a) => fieldJump(e, a.key, typing));
+    const agent = availableChoices.find((a) => fieldJump(e, a.key, typing));
     const placement = placements.find((p) => fieldJump(e, p.key, typing));
     if (agent || placement) {
       e.preventDefault(); e.stopPropagation();
@@ -245,7 +255,7 @@
 </script>
 
 {#if nav.newTerminal}
-  <Dialog title={picking === "folder" ? "Find project folder" : picking === "model" ? `Choose ${agentName(kind)} model` : "New terminal"} onclose={() => (nav.newTerminal = false)} {busy} {restoreFocus} onkey={shortcut}>
+  <Dialog width="min(calc(800px * var(--ui-scale)), 100%)" title={picking === "folder" ? "Find project folder" : picking === "model" ? `Choose ${agentName(kind)} model` : "New terminal"} onclose={() => (nav.newTerminal = false)} {busy} {restoreFocus} onkey={shortcut}>
     {#if picking === "folder"}
       <DirectoryPicker onchoose={(path) => { void back(path); }} onclose={() => { void back(); }} />
     {:else if picking === "model"}
@@ -256,7 +266,7 @@
       <fieldset disabled={busy}>
         <div class="field agents">
           <span>Agent</span>
-          <RadioRow label="Agent" options={agentChoices} bind:value={kind} onchange={agentChanged} autofocus launch>
+          <RadioRow label="Agent" options={availableChoices} bind:value={kind} onchange={agentChanged} autofocus launch>
             {#snippet lead(o)}{#if o.value === "shell"}<span class="prompt" aria-hidden="true">$</span>{:else}<AgentIcon agent={o.value} />{/if}{/snippet}
           </RadioRow>
         </div>
@@ -302,16 +312,18 @@
             </div>
           </div>
         </div>
+        {#if kind === "opencode" && !missingSelection}<GoophyStatus {model} />{/if}
         {#if kind === "codex"}
           <CodexPermissions dir={target} bind:value={codexPermission} bind:blocked={permissionBlocked} bind:reading={permissionReading} compact />
         {/if}
       </fieldset>
+      {#if missingSelection}<Notice>Could not find opencode. Install it or select another agent.</Notice>{/if}
       {#if error}<Notice>{error}</Notice>{/if}
       <footer>
         <div class="summary" aria-label="What opens" title="Enter opens this. Ctrl Enter opens from any button; Alt and a letter choose while typing.">{summary}</div>
         <div class="actions">
           <Button disabled={busy} onclick={() => (nav.newTerminal = false)}>Cancel</Button>
-          <Button variant="primary" type="submit" disabled={busy || kind === "codex" && permissionBlocked && !permissionReading}>{busy ? "Opening…" : "Open"} <kbd aria-hidden="true">↵</kbd></Button>
+          <Button variant="primary" type="submit" disabled={busy || missingSelection || kind === "codex" && permissionBlocked && !permissionReading}>{busy ? "Opening…" : "Open"} <kbd aria-hidden="true">↵</kbd></Button>
         </div>
       </footer>
     </form>
@@ -322,9 +334,9 @@
 <style>
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: var(--sp-8); }
   .field { min-width: 0; display: grid; gap: var(--sp-3); color: var(--text-dim); font-size: var(--fs-sm); }
-  /* Five agent choices on one line at the dialog's full width; a narrower
+  /* Six choices on one line at the dialog's full width; a narrower
      dialog still wraps them into the shared grid's 2 x 3. Only this row. */
-  .agents :global([role="radiogroup"].row) { grid-template-columns: repeat(auto-fit, minmax(calc(92px * var(--ui-scale)), 1fr)); gap: var(--sp-1); }
+  .agents :global([role="radiogroup"].row) { grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(118px * var(--ui-scale))), 1fr)); gap: var(--sp-1); }
   .agents :global([role="radiogroup"].row > button) { gap: var(--sp-2); padding-inline: var(--sp-2); }
   .pair { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-8); }
   .prompt { width: calc(20px * var(--ui-scale)); flex: none; text-align: center; font-family: var(--mono); color: var(--text-dim); }

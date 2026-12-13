@@ -46,7 +46,8 @@ await page.route('**/wails/runtime',async route=>{
  case 'SettingsService.All':result={values:{},problems:[],path:'/fixture/config.toml'};break;
  case 'SettingsService.Schema':result=[];break;
  case 'SettingsService.Focus':break;
- case 'InboxService.Get':case 'ConflictService.Find':case 'TaskService.List':case 'HiveService.List':case 'SessionsService.ProjectFavourites':case 'TerminalService.List':case 'BrainService.Search':result=[];break;
+ case 'SessionsService.LiveDiscovery':result={error:'',stale:false,observedAt:new Date().toISOString(),limited:[]};break;
+ case 'SessionsService.UnlinkedTerminals':case 'InboxService.Get':case 'ConflictService.Find':case 'TaskService.List':case 'HiveService.List':case 'SessionsService.ProjectFavourites':case 'TerminalService.List':case 'BrainService.Search':result=[];break;
  case 'BoardService.Get':result={items:[],paused:true};break;
  case 'UserConfigService.Get':result={keys:{},path:'/fixture/config.toml'};break;
  case 'PromptService.Save':result=args[0];break;

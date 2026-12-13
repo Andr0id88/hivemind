@@ -8,6 +8,7 @@ export const agentChoices: { value: string; label: string; name?: string; key: s
   { value: "codex", label: "Codex", key: "x" },
   { value: "copilot", label: "Copilot", name: agentName("copilot"), key: "p" },
   { value: "gemini", label: "Gemini", key: "g" },
+  { value: "opencode", label: "opencode", key: "o" },
   { value: "shell", label: "Shell", key: "s" },
 ];
 

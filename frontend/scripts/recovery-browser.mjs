@@ -11,6 +11,7 @@ const mock=`
 let state={revision:'1',saved:'2026-11-02T10:30:00Z',ui:{project:'/projects/hivemind',active:'workspace',tabs:['workspace']},problem:'',invalid:false,decided:false,items:[
 {id:'live',kind:'codex',title:'Hivemind implementation',dir:'/projects/hivemind',conversation:'0199aaaa-saved-conversation',pane:'%1',window:0,index:0,status:'Running in tmux · reattach',available:true},
 {id:'saved',kind:'claude',title:'Saved planning conversation',dir:'/projects/documentation',conversation:'saved-session-123',window:0,index:0,status:'Saved conversation · resume in a new process',available:true},
+{id:'oc',kind:'opencode',title:'Local model conversation',dir:'/projects/atlas',conversation:'ses_fixture123',window:4,index:0,status:'Saved conversation · resume in a new process',available:true},
 {id:'missing',kind:'copilot',title:'Unavailable repository',dir:'/projects/archived/a-very-long-repository-name-that-must-wrap-at-narrow-width',conversation:'copilot-session-456',pane:'%4',window:1,index:1,status:'Repository folder unavailable · restore the folder and retry',available:false},
 {id:'interrupted',kind:'interrupted',title:'Development server',dir:'/projects/hivemind',conversation:'',pane:'%5',window:2,index:0,status:'Interrupted process · cannot be restored',available:false},
 {id:'agy-fail',kind:'gemini',title:'Gemini offline',dir:'/projects/offline',conversation:'',window:0,index:0,status:'Conversation ID not known for certain · Hivemind does not guess it',available:false,continueLatest:'Continue the latest Gemini conversation in this folder'},
@@ -59,7 +60,7 @@ try{
   await page.locator('.choice input:enabled').first().focus();await page.keyboard.press('Space');
   await page.getByRole('button',{name:'Resume last workspace',exact:true}).click();
   const calls=await page.evaluate(()=>window.recoveryCalls);
-  assert.deepEqual(calls.find(c=>c.method==='Resume').args[0],['saved']);
+  assert.deepEqual(calls.find(c=>c.method==='Resume').args[0],['saved','oc']);
   // Continuing the latest Gemini conversation is its own explicit,
   // keyboard-reachable action: never part of Resume.
   assert.equal(calls.some(c=>c.method==='ContinueLatest'),false);
@@ -83,7 +84,7 @@ try{
  const page=await browser.newPage();await page.goto(`http://127.0.0.1:${port}/recovery-test?auto`);
  await page.getByRole('dialog',{name:'Workspace recovery',exact:true}).waitFor();
  const calls=await page.evaluate(()=>window.recoveryCalls);
- assert.deepEqual(calls.find(c=>c.method==='Resume').args[0],['live','saved']);
+ assert.deepEqual(calls.find(c=>c.method==='Resume').args[0],['live','saved','oc']);
  assert.equal(calls.some(c=>['Send','Paste','Open'].includes(c.method)),false);
  await page.close();
  const fresh=await browser.newPage();await fresh.goto(`http://127.0.0.1:${port}/recovery-test?fresh`);

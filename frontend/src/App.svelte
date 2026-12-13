@@ -11,11 +11,14 @@
   import { nav } from "./lib/nav.svelte";
   import URLPicker from "./lib/URLPicker.svelte";
   import Help from "./lib/Help.svelte";
+  import { commands } from "./lib/keys/commands.svelte";
+  import { settingCommands } from "./lib/settings-navigation";
   import { go, registerGlobal } from "./lib/keys/global";
   import { keys } from "./lib/keys/keys.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
   import { startView } from "./lib/viewlist";
   import Palette from "./lib/Palette.svelte";
+  import BugHunt from "./lib/BugHunt.svelte";
   import NewTerminal from "./lib/NewTerminal.svelte";
   import WorkspaceRecovery from "./lib/WorkspaceRecovery.svelte";
   import { recovery } from "./lib/recovery.svelte";
@@ -73,6 +76,15 @@
     }
   }
 
+  $effect(() => {
+    const defs = settings.defs;
+    return untrack(() => commands.add(...settingCommands(defs, (group, key) => {
+      nav.settingsGroup = group;
+      nav.settingsKey = key ?? "";
+      go("settings");
+    })));
+  });
+
   onMount(() => {
     const unregister = registerGlobal();
     // The view to start in, once the settings have answered; not if the
@@ -127,7 +139,7 @@
   });
 
   $effect(() => {
-    keys.modal = recovery.open || (dictation.open && !dictation.minimized) || nav.terminalContext || nav.rebuild || nav.palette || nav.help || nav.urls || nav.newTerminal || nav.startTeam || nav.projectPicker || nav.issueDialog || nav.issuesMenu || nav.navigationMenu || nav.continueTerminal || !!nav.agentMenu || nav.savedPrompts || !!nav.promptEditor || nav.preview || !!nav.picker;
+    keys.modal = recovery.open || (dictation.open && !dictation.minimized) || nav.terminalContext || nav.rebuild || nav.palette || nav.help || nav.urls || nav.newTerminal || nav.bugHunt || nav.startTeam || nav.projectPicker || nav.issueDialog || nav.issuesMenu || nav.navigationMenu || nav.continueTerminal || !!nav.agentMenu || nav.savedPrompts || !!nav.promptEditor || nav.preview || !!nav.picker;
     if (nav.preview) keys.reset();
   });
 
@@ -150,6 +162,7 @@
   // settings alike: counted once.
   const problems = $derived(keys.problems.length + settings.problems.filter((p) => !keys.problems.some((k) => k.endsWith(p))).length);
   const agents = $derived(status?.agents ?? []);
+  const opencodeMissing = $derived(agents.some((a) => a.id === "opencode" && a.probed && !a.binary));
   const found = $derived(agents.filter((a) => a.found));
   const probing = $derived(agents.some((a) => !a.probed));
   const terminalFullscreen = $derived(nav.view === "terminals" && nav.terminalFullscreen);
@@ -223,7 +236,8 @@
 <Palette {now} />
 <Help />
 <URLPicker />
-<NewTerminal />
+<NewTerminal {opencodeMissing} />
+{#if nav.bugHunt}<BugHunt {opencodeMissing} />{/if}
 <Rebuild />
 <Dictation />
 <StartTeam />
@@ -231,7 +245,7 @@
 <IssuesMenu />
 <NavigationMenu />
 <TerminalContinue />
-<AgentMenu />
+<AgentMenu {opencodeMissing} />
 <SavedPrompts />
 <PromptEditor />
 <ImagePreview />
@@ -243,6 +257,9 @@
   .body { flex: 1; display: flex; min-height: 0; position: relative; }
   .main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .view-stage { container: workspace / inline-size; position: relative; isolation: isolate; flex: 1; min-height: 0; min-width: 0; display: flex; overflow: hidden; }
+  /* A view's fixed dialogs share this stacking context. Keep their scrim
+     above pinned navigation and overlays, below the global palette. */
+  .view-stage:has(:global([role="dialog"][aria-modal="true"])) { z-index: 40; }
   .view-content { position: relative; z-index: 1; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .status { height: calc(26px * var(--ui-scale)); flex: none; display: flex; align-items: center; gap: var(--sp-9); padding: 0 var(--sp-6); background: var(--bg-sidebar);
     border-top: 1px solid var(--border-soft); color: var(--text-faint); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }

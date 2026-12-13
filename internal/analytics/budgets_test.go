@@ -86,3 +86,24 @@ func TestBudgetCalendarWeekDST(t *testing.T) {
 		t.Fatal(a, b)
 	}
 }
+
+func TestOpencodeNeverCountsAsUnpricedInBudgets(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	start, _ := BudgetWeek(now)
+	ev := agent.Usage{Agent: "opencode", Key: "o", Project: "/work/cost", At: start.Add(time.Hour), Model: "claude-haiku-4-5", Input: 1000000}
+	if err := st.Apply("fixture", store.FileState{}, []agent.Event{ev}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := BuildBudgets(st, nil, map[string]userconfig.Budget{"/work/cost": {USD: 2}}, now, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Repositories) != 1 || r.Repositories[0].UnpricedCalls != 0 || r.Repositories[0].Used != 0 {
+		t.Fatalf("%+v", r.Repositories)
+	}
+}

@@ -69,10 +69,10 @@ func (s *TakeoverService) Prepare(from, session, to string) (Draft, error) {
 var readTakeover = takeover.Read
 
 // readMustSucceed says whether a failed read of from's conversation is an
-// error rather than a handoff of the prompts alone: for Gemini the database
-// holds every reply, and the store only the prompts. The other agents keep
-// their prompts-only fallback.
-func readMustSucceed(from string) bool { return from == "gemini" }
+// error rather than a handoff of the prompts alone: for Gemini and opencode
+// the database holds every reply, and the store only the prompts. The other
+// agents keep their prompts-only fallback.
+func readMustSucceed(from string) bool { return from == "gemini" || from == "opencode" }
 
 // unreadable is a failed conversation read, said plainly.
 func unreadable(from string, err error) error {

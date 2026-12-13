@@ -4,6 +4,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/pricing"
 	"github.com/Andr0id88/hivemind/internal/timeline"
 )
@@ -30,8 +31,10 @@ type cachedSteps struct {
 
 // logTime is when the write-ahead log beside a database was last written,
 // zero when there is none: agy writes new steps there first, and the
-// database file can keep its size and time.
+// database file can keep its size and time. A session inside a shared
+// database has its database's log.
 func logTime(f string) time.Time {
+	f, _ = agent.SplitSessionPath(f)
 	if fi, err := os.Stat(f + "-wal"); err == nil {
 		return fi.ModTime()
 	}
@@ -40,12 +43,14 @@ func logTime(f string) time.Time {
 
 // Timeline is a session step by step, read from its transcript when asked
 // and kept until the transcript changes: a big one takes seconds.
-func (s *SessionsService) Timeline(agent, id string) (Steps, error) {
-	f := s.hub.Store.SessionFile(agent, id)
+func (s *SessionsService) Timeline(agentID, id string) (Steps, error) {
+	f := s.hub.Store.SessionFile(agentID, id)
 	if f == "" {
 		return Steps{Rows: []timeline.Row{}, NoFile: true}, nil
 	}
-	fi, err := os.Stat(f)
+	// The cache stays keyed by f, the whole session path: sessions that
+	// share one database each keep their own steps.
+	fi, err := agent.StatFile(f)
 	if err != nil {
 		return Steps{}, err
 	}
@@ -57,10 +62,10 @@ func (s *SessionsService) Timeline(agent, id string) (Steps, error) {
 		return c.steps, nil
 	}
 	dir := ""
-	if ps, err := s.hub.Store.SessionPrompts(agent, id); err == nil && len(ps) > 0 {
+	if ps, err := s.hub.Store.SessionPrompts(agentID, id); err == nil && len(ps) > 0 {
 		dir = ps[0].Project
 	}
-	r, err := timeline.ReadSteps(agent, f, dir, pricing.Default())
+	r, err := timeline.ReadSteps(agentID, f, dir, pricing.Default())
 	if err != nil {
 		return Steps{}, err
 	}

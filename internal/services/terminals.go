@@ -114,7 +114,7 @@ func (s *TerminalService) Open(r OpenRequest) (term.Session, error) {
 	if err == nil {
 		s.metadataMu.Lock()
 		// Keep only recovery metadata, never prompts or shell commands.
-		s.metadata[t.ID] = terminalMetadata{Kind: r.Kind, Dir: t.Dir, Resume: r.Resume, PID: t.PID}
+		s.metadata[t.ID] = terminalMetadata{Kind: r.Kind, Dir: t.Dir, Resume: launch.Conversation(r), PID: t.PID}
 		s.metadataMu.Unlock()
 		if s.recovery != nil {
 			s.recovery.wake()
@@ -129,6 +129,8 @@ func (s *TerminalService) spill(r OpenRequest) (OpenRequest, error) {
 	if err != nil {
 		return r, err
 	}
+	// A new opencode session gets its id here, also with prompts inline.
+	r = launch.PickSession(r)
 	if s.prompts == "" {
 		return r, nil
 	}

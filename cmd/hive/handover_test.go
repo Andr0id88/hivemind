@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Andr0id88/hivemind/internal/agent"
+	"github.com/Andr0id88/hivemind/internal/launch"
 )
 
 // isolate points every tmux variable at a throwaway socket, so no handover
@@ -45,17 +46,31 @@ func TestHandoverNeedsTheAgentInstalled(t *testing.T) {
 	}
 }
 
-// The usage text names every agent the registry has, Antigravity too.
+// The usage text names every agent the registry has, Antigravity too; the
+// Team and handover both need agents that accept an extra directory.
 func TestHandoverUsageNamesEveryAgent(t *testing.T) {
 	scratch(t)
 	isolate(t)
 	for _, args := range [][]string{{"handover", "start", "x"}, {"handover", "--to", "not-an-agent", "x"}, {"handover", "start", "--help"}, {"task", "start", "--agent", "not-an-agent", "x"}, {"team", "--help"}, {"review", "."}} {
 		out, errb, _ := hive(t, args...)
 		for _, id := range agent.IDs {
-			if !strings.Contains(out+errb, id) {
-				t.Errorf("%v: %q does not name %s", args, out+errb, id)
+			named := strings.Contains(out+errb, id)
+			want := (args[0] != "handover" && args[0] != "team") || launch.CheckAddDirs(id) == nil
+			if named != want {
+				t.Errorf("%v: %q names %s: %v, want %v", args, out+errb, id, named, want)
 			}
 		}
+	}
+}
+
+// An agent that cannot be given the handover directory is a usage error,
+// before tmux or the agent's installation is looked at.
+func TestHandoverRefusesAnAgentWithoutExtraFolders(t *testing.T) {
+	scratch(t)
+	isolate(t)
+	_, errb, code := hive(t, "handover", "--to", "opencode", "x")
+	if code != exitUsage || !strings.Contains(errb, launch.ErrNoAddDirs.Error()) {
+		t.Errorf("code %d, stderr %q; want usage saying it cannot be given extra folders", code, errb)
 	}
 }
 

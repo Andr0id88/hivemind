@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Andr0id88/hivemind/internal/gitroot"
 	"github.com/Andr0id88/hivemind/internal/store"
 )
 
@@ -33,21 +34,6 @@ type Repo struct {
 	Files []File `json:"files"`
 }
 
-// isRepo is whether dir holds a repository as git would find it: a .git
-// file (a worktree's or submodule's link) or a .git directory with a HEAD.
-// An empty .git directory, which git ignores, is not one.
-func isRepo(dir string) bool {
-	st, err := os.Lstat(filepath.Join(dir, ".git"))
-	if err != nil {
-		return false
-	}
-	if !st.IsDir() {
-		return true
-	}
-	_, err = os.Lstat(filepath.Join(dir, ".git", "HEAD"))
-	return err == nil
-}
-
 // root is the nearest directory above path with a .git in it, or "". It
 // walks the tree without running git: a session can write hundreds of files.
 func root(path string, seen map[string]string) string {
@@ -61,7 +47,7 @@ func root(path string, seen map[string]string) string {
 			return r
 		}
 		walked = append(walked, dir)
-		if isRepo(dir) {
+		if gitroot.Metadata(dir) != "" {
 			for _, w := range walked {
 				seen[w] = dir
 			}

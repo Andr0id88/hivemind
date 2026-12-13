@@ -34,16 +34,20 @@ func Parser(who, id string) agent.Parser {
 }
 
 // Supports is whether who's sessions can be exported: through its export
-// parser, or (Antigravity, whose conversations are databases) its adapter.
-func Supports(who string) bool { return who == "gemini" || Parser(who, "") != nil }
+// parser, or (Antigravity and opencode, whose sessions are databases)
+// their adapter's package.
+func Supports(who string) bool { return who == "gemini" || who == "opencode" || Parser(who, "") != nil }
 
 // Read uses the same agent parsers as ingestion, with full text and tool-output
 // events enabled only for this request. Nothing is written to the search cache.
 // Invalid/unsupported records abort the preview instead of producing an archive
 // that silently omits content. The file size fixes the snapshot boundary.
 func Read(who, id, path string) (Session, error) {
-	if who == "gemini" {
+	switch who {
+	case "gemini":
 		return readAntigravity(id, path)
+	case "opencode":
+		return readOpencode(id, path)
 	}
 	parser := Parser(who, id)
 	if parser == nil {

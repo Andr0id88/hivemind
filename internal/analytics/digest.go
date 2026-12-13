@@ -132,6 +132,9 @@ func BuildDigest(st *store.Store, ts []tasks.Task, period DigestRange, scope str
 		g := group(path, u.Agent)
 		g.Tokens += u.Input + u.Output + u.CacheWrite
 		g.CacheReads += u.CacheRead
+		if !Costed(u.Agent) {
+			continue
+		}
 		cost, priced := pricing.Default().Cost(u)
 		if u.Agent == "claude" && priced {
 			g.Cost += cost
@@ -273,7 +276,9 @@ func DigestMarkdown(r Digest) string {
 	w("## Sessions and usage\n\n| Repository | Agent | Sessions | Tokens | Cache reads | Claude API-equivalent | Corrections |\n|---|---|---:|---:|---:|---:|---:|\n")
 	for _, g := range r.Groups {
 		cost := "Not priced"
-		if g.Agent == "claude" && g.PricedCalls > 0 {
+		if !Costed(g.Agent) {
+			cost = ""
+		} else if g.Agent == "claude" && g.PricedCalls > 0 {
 			cost = fmt.Sprintf("$%.2f", g.Cost)
 			if g.UnpricedCalls > 0 {
 				cost += " + unpriced calls"

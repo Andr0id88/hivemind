@@ -23,6 +23,7 @@
   import Dialog from "./ui/Dialog.svelte";
   import Notice from "./ui/Notice.svelte";
   import Segmented from "./ui/Segmented.svelte";
+  import GoophyStatus from "./GoophyStatus.svelte";
   import ModelPicker from "./ModelPicker.svelte";
   import type { ModelChoice } from "./models";
 
@@ -233,10 +234,11 @@
         <Segmented label="Where it goes" options={TARGETS} bind:value={target} />
         {#if target !== "paste"}
           <div class="where">
-            <label>Agent <Select aria-label="Agent" bind:value={agent} options={[...(AGENTS).map(a => ({value: a.id, label: String(a.name)}))]} /></label>
+            <label>Agent <Select aria-label="Agent" bind:value={agent} onchange={() => (model = "")} options={[...(AGENTS).map(a => ({value: a.id, label: String(a.name)}))]} /></label>
             <label>Project <Select aria-label="Project" bind:value={dir} options={[...(dirs).map(d => ({value: d, label: String(d)}))]} /></label>
             {#if model}<span class="model">model {model}</span>{/if}
           </div>
+          {#if agent === "opencode" && target !== "board"}<GoophyStatus {model} />{/if}
         {/if}
         <pre class="preview" aria-label="The prompt as it will be sent">{filled.out}</pre>
         {#if filled.empty.length}<p class="hint">Left empty: {filled.empty.join(", ")}</p>{/if}

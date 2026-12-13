@@ -41,13 +41,26 @@ frequent actions, including analytics, settings, fullscreen and previews.
 | `i` | Issues: find, create, start/resume and review issue work |
 | `m` | Navigate Hivemind: choose any app view |
 | `r` | Start a team: choose a lead and up to seven specialists in one tmux window |
+| `b` | Bug hunt with a local OpenCode endpoint. Choose a repository, model and optional focus, then press **Ctrl Enter** to start. |
 | `a` | Agent menu: take over, second opinion, review, pair, council, hand back |
 | `p` | Saved prompts: fill one in, then paste it into the agent in focus or launch it |
 | `P` | Search every prompt and vault note (as Ctrl P) |
 | `w` | Working agents: current activity, reported plan progress and background tasks |
 | `j` | Next agent that needs you: permission requests first, then finished turns, longest waiting first; again for the one after |
 | `v` | Voice typing: start recording, or restore the minimized recording panel |
-| Space | Search all commands |
+| Space | Search actions, settings and saved prompts. Tab switches to conversations and notes. |
+
+**Leader Space** opens Commands. Type a setting name, a choice like
+`Obsidian Iris`, or a key like `terminal.font_size` to jump to its control.
+**Alt 3** shows common settings first. Direct settings links open the row
+for review. Existing actions such as zoom still take effect immediately.
+
+Set a preferred Bug hunt model in **Settings → Agents**. If unavailable,
+the dialog waits for an explicit model choice.
+
+**Leader B** starts a read-only review after confirmation and opens the run under Work → Tools →
+Single run. Use **Cancel** there to stop it. A local proxy such as Goophy
+can send code to an upstream service. Remap `"bug.hunt"` under `[keys]` to change the shortcut.
 
 With no open terminals, **Leader T** opens the terminal start view. A workspace
 with several tmux panes still offers a choice even though it has only one
@@ -90,15 +103,16 @@ keep their normal terminal behavior.
 
 ### Workspace recovery and rebuilding
 
-**Settings → Startup** controls recovery at startup: ask which sessions to
+**Settings → Workspace** controls recovery at startup: ask which sessions to
 resume, resume available sessions automatically, or start fresh without prompting.
 Use **Review workspace recovery** there to resume or remove saved entries later.
 Start fresh keeps saved entries and leaves running tmux sessions untouched.
 
 The running version at the bottom of the sidebar opens **Build & updates** by
 click or Enter. Escape closes it and returns focus. This panel contains both
-release updates and **Rebuild & reload**; the command palette keeps its existing
-rebuild action. **Update & restart** is an explicit combined action and checks
+release updates and, when a checkout is available, **Rebuild & reload**.
+Search **Build source** in Commands to open **About & updates** and review
+the checkout. **Update & restart** is an explicit combined action and checks
 unsaved work again immediately before restarting.
 Release updates and local rebuilding share one page, reached with Tab. **Force restart…** opens a
 keyboard-accessible review of separate terminal tabs; **Cancel force restart**
@@ -289,7 +303,11 @@ inactive while typing or using a terminal.
 | Palette | ↓, Ctrl J or Ctrl N | Next result |
 | Palette | ↑, Ctrl K or Ctrl P | Previous result |
 | Palette | Enter | Run/open selected result |
-| Palette | Tab or Shift Tab | Switch commands ↔ prompts/notes |
+| Palette search | Tab | Switch between commands and conversations |
+| Palette search | Shift Tab | Focus filters |
+| Commands | Alt 1 / 2 / 3 / 4 | All, Actions, Settings or Saved prompts |
+| Palette search | Page Up / Page Down | Move six results |
+| Conversation result | Ctrl S | Open the prompt editor |
 | Palette | Esc | Close and restore focus |
 | Keyboard help | Esc, `?` or `q` | Close |
 | Image preview | `f` | Toggle fullscreen within the Hivemind window |
@@ -302,7 +320,7 @@ inactive while typing or using a terminal.
 | Choice dropdown | Tab / Shift Tab | Leave the open list for the next / previous control |
 | New terminal popup | Enter | Open with the shown agent, model, placement and repository. Works as soon as the popup opens, from the choice rows and text fields; a button with its own job (Find, Model, Cancel) keeps Enter |
 | New terminal popup | Ctrl Enter or Meta Enter | Open from anywhere in the popup, including those buttons |
-| New terminal popup | `c` / `x` / `p` / `g` / `s` | Agent: Claude Code, Codex, Copilot CLI, Gemini, Shell |
+| New terminal popup | `c` / `x` / `p` / `g` / `o` / `s` | Agent: Claude Code, Codex, Copilot CLI, Gemini, opencode, Shell |
 | New terminal popup | `w` / `r` / `d` / `t` | Placement: new window, split right, split down, separate tab |
 | New terminal popup | ← / →, `h` / `l`, Home / End | Move within the focused agent or placement row |
 | New terminal popup | `1`–`9` | Repository from the numbered chips: favourites first, then recent folders |
@@ -349,6 +367,11 @@ fzf-style, choose with **Ctrl J / Ctrl K** or **↓ / ↑**, and press
 **Enter**; a name the list does not have can be used as typed. **Default**
 passes no `--model`, and **✕** next to a chosen model returns to it. The
 choice resets each time the popup opens and when the agent changes.
+For OpenCode, search the model list by provider, ID, display name or
+description. A custom choice must include the provider, as in
+`local/coder`. With Goophy selected, **Tab** to **Recheck** and press
+**Enter** to refresh model access without launching the terminal.
+
 Inside this popup, **Ctrl F** opens a project folder search using `fzf`.
 It searches `~/repo` when that folder exists and your home directory
 otherwise, skipping hidden directories. Change **Search folder** to search

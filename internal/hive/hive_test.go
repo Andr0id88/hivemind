@@ -341,7 +341,7 @@ func TestEphemeralRunLeavesNothing(t *testing.T) {
 }
 
 func TestExplicitModelForEveryAgent(t *testing.T) {
-	for _, agent := range []string{"claude", "codex", "copilot"} {
+	for _, agent := range []string{"claude", "codex", "copilot", "opencode"} {
 		args := argv(agent, "/bin/fake", "/tmp", "prompt", "/tmp/out", nil, Spec{Model: "chosen-model"})
 		found := false
 		for i, a := range args {
@@ -381,7 +381,7 @@ func TestStartRefusesAgentWithoutHeadlessRun(t *testing.T) {
 			t.Fatalf("%s: %v", id, err)
 		}
 	}
-	for _, id := range []string{"claude", "codex", "copilot"} {
+	for _, id := range []string{"claude", "codex", "copilot", "opencode"} {
 		if !Supports(id) {
 			t.Fatalf("%s lost its headless run", id)
 		}

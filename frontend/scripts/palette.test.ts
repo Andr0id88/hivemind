@@ -28,3 +28,23 @@ test('old destination names remain searchable as descriptive aliases', () => {
  assert.equal(paletteRows(commands,'Brain',[],'hive')[0].command.id,'go.brain');
  assert.equal(paletteRows(commands,'Knowledge',[],'hive')[0].command.id,'go.config');
 });
+
+test('browsing and searching include every matching command beyond eight rows', () => {
+  const many = Array.from({length: 19}, (_, i) => command('activity.' + i));
+  for (const query of ['', 'activity']) {
+    const rows = paletteRows(many, query, [], 'sessions');
+    assert.equal(rows.length, many.length);
+    assert.equal(new Set(rows.map(r => r.command.id)).size, many.length);
+  }
+});
+
+test('setting control beats incidental mentions of its key and settings browse by category', () => {
+  const settings = [
+    {...command('setting.terminal.font_size'), group:'Settings', settingKey:'terminal.font_size', title:'Font size', description:'Terminals · terminal.font_size'},
+    {...command('setting.notify.waiting'), group:'Settings', settingKey:'notify.waiting', title:'An agent waits for me', description:'Notifications · notify.waiting'},
+  ];
+  const other = {...command('help'), description:'How to edit terminal.font_size'};
+  assert.equal(paletteRows([other,...settings], 'terminal.font_size', [], 'sessions')[0].command.id, settings[0].id);
+  assert.deepEqual(paletteRows(settings, 'font', [], 'sessions').map(r=>r.command.id), [settings[0].id]);
+  assert.equal(paletteRows(settings, '', [], 'sessions', 'Settings')[0].section, 'Common settings');
+});

@@ -148,5 +148,6 @@ func (v *Vault) For(dir string, maps []Mapping) []Gets {
 		{Agent: "codex", Note: "nothing: Codex reads no memory folder"},
 		{Agent: "copilot", Note: "nothing: Copilot reads no memory folder"},
 		{Agent: "gemini", Note: "nothing: Gemini reads no memory folder"},
+		{Agent: "opencode", Note: "nothing: opencode reads no memory folder"},
 	}
 }

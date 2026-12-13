@@ -213,3 +213,62 @@ func TestAnAgentWithoutQuotaSaysWhy(t *testing.T) {
 		t.Errorf("claude = %+v", c)
 	}
 }
+
+// A manual agent is only started by an explicit choice: never the pick,
+// even when it is the only agent with any chance of room.
+func TestPickNeverChoosesManual(t *testing.T) {
+	d := Pick([]overview.Agent{
+		ag("claude", win("5h", quota.Live, 99, false)),
+		ag("codex", win("7d", quota.Live, 99, false)),
+		ag("opencode"), // unknown tier: would rank above exhausted
+	}, all)
+	if d.Agent == "opencode" {
+		t.Fatalf("picked the manual agent: %+v", d)
+	}
+	if d.Agent != "claude" && d.Agent != "codex" {
+		t.Fatalf("decision = %+v; want an exhausted automatic agent over none", d)
+	}
+	if d.Candidates[0].Agent == "opencode" {
+		t.Fatalf("the manual agent leads the candidates: %+v", d.Candidates)
+	}
+	// The only runnable agent is manual: nothing is available.
+	only := Pick([]overview.Agent{ag("claude"), ag("opencode")}, func(a string) bool { return a == "opencode" })
+	if only.Agent != "" || only.Why == "" {
+		t.Fatalf("only the manual agent installed = %+v; want none available", only)
+	}
+	if only.Candidates[0].Tier != Unavailable {
+		t.Fatalf("first candidate %+v; callers read it as the pick's standing", only.Candidates[0])
+	}
+	var oc Candidate
+	for _, c := range only.Candidates {
+		if c.Agent == "opencode" {
+			oc = c
+		}
+	}
+	if oc.Agent == "" || !strings.Contains(oc.Note, "only when chosen") {
+		t.Fatalf("manual candidate = %+v; it stays listed and says why it is never picked", oc)
+	}
+	// The other agents keep their order.
+	d = Pick([]overview.Agent{ag("opencode"), ag("claude", win("5h", quota.Live, 50, false)), ag("codex", win("7d", quota.Live, 20, false))}, all)
+	if d.Agent != "codex" || d.Candidates[0].Agent != "codex" || d.Candidates[1].Agent != "claude" || d.Candidates[2].Agent != "opencode" {
+		t.Fatalf("order = %+v", d.Candidates)
+	}
+}
+
+// A strong track record does not pick a manual agent either.
+func TestPickForRecordIgnoresManual(t *testing.T) {
+	agents := []overview.Agent{
+		ag("claude", win("7d", quota.Live, 10, false)),
+		ag("opencode", overview.Window{Name: "plan", Unlimited: true}),
+	}
+	// Established records: opencode far better.
+	rec := record.Record{Outcomes: append(outcomes("opencode", 9, 9), outcomes("claude", 1, 6)...)}
+	if d := PickFor(agents, all, rec, Work{Kind: "fix", Lang: "Go"}); d.Agent != "claude" || d.ByRecord {
+		t.Fatalf("established record = %+v", d)
+	}
+	// No history for the quota pick: the strong exception does not apply.
+	strong := record.Record{Outcomes: outcomes("opencode", 9, 9)}
+	if d := PickFor(agents, all, strong, Work{Kind: "fix", Lang: "Go"}); d.Agent != "claude" || d.ByRecord {
+		t.Fatalf("no-history record = %+v", d)
+	}
+}

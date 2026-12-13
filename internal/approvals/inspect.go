@@ -144,6 +144,7 @@ func (i Inspector) Inspect(scope string) (Inventory, error) {
 		}
 	}
 	if scope != "global" {
+		add("opencode", "project", filepath.Join(scope, "opencode.json"), "opencode")
 		add("codex", "project", filepath.Join(scope, ".codex", "config.toml"), "codex-config")
 		rules("project", filepath.Join(scope, ".codex"))
 		for _, name := range []string{"settings.json", "settings.local.json"} {
@@ -174,6 +175,11 @@ func (i Inspector) Inspect(scope string) (Inventory, error) {
 		add("gemini", "global", filepath.Join(i.Homes.Antigravity, "settings.json"), "gemini")
 		add("gemini", "saved approvals", filepath.Join(i.Homes.GeminiConfig(), "config.json"), "gemini-saved")
 	}
+	// opencode: the global "permission" key of its opencode.json, a
+	// personal file listed for every scope. Read-only here.
+	if i.Homes.OpencodeConfig != "" {
+		add("opencode", "global", filepath.Join(i.Homes.OpencodeConfig, "opencode.json"), "opencode")
+	}
 	for _, s := range i.Managed {
 		s.Scope = "managed"
 		out.Sources = append(out.Sources, read(s, scope))
@@ -192,6 +198,8 @@ func base(s Source) Source {
 		s.Reload = "Saved location approvals load at session start or when changing working directory. Start a new session after external edits; live reload is not verified."
 	case "gemini":
 		s.Reload = "agy reloads its permissions while it runs, but that is not verified for edits made outside it. Start a new session after external edits."
+	case "opencode":
+		s.Reload = "opencode reads opencode.json when it starts; live reload is not verified. Start a new session after external edits."
 	}
 	return s
 }
@@ -236,6 +244,8 @@ func read(s Source, scope string) Source {
 		err = parseCopilotSettings(&s)
 	case "gemini":
 		err = parseGemini(&s)
+	case "opencode":
+		err = parseOpencode(&s)
 	case "gemini-saved":
 		s.Status = "unsupported"
 		s.Message = "agy saves some of its own approvals here, in a format it does not document, so no decisions were inferred; inspect the source. Change them in agy with /permissions."

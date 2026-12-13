@@ -9,6 +9,10 @@
 //	codex exec --sandbox read-only -c mcp_servers={} --skip-git-repo-check -C <dir> -o <file> -- <prompt>
 //	copilot --prompt=<prompt> --silent --no-ask-user --disable-builtin-mcps --disable-mcp-server <each>
 //
+// OpenCode 2 uses a standalone run with a private configuration, no project
+// config, MCP or plugins, and only read, grep, glob and list permitted.
+// See opencodeEnv and the realagents tests for the isolation checks.
+//
 // Read-only has to cover more than the file tools. Claude's --restricted
 // drops the tools that run code and ignores user, project and local
 // settings, so no hook from a cloned repo runs; --strict-mcp-config keeps its
@@ -31,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,6 +47,7 @@ import (
 	"time"
 
 	agentpkg "github.com/Andr0id88/hivemind/internal/agent"
+	"github.com/Andr0id88/hivemind/internal/agent/opencode"
 )
 
 // Status of a run.
@@ -72,6 +78,8 @@ type Spec struct {
 	// has it, and Wait forgets the run once it has ended. The window cannot
 	// set it.
 	Ephemeral bool `json:"-"`
+	// Set only by StartLocalOpencode. Never persisted in a run or returned to the window.
+	opencodeConfig []byte
 }
 
 // Run is one headless run.
@@ -112,6 +120,7 @@ type Runner struct {
 	// CopilotServers names Copilot's configured MCP servers, to disable them
 	// for a run. Nil means none.
 	CopilotServers func() []string
+	OpencodeConfig string // override for the user's opencode config directory
 
 	binMu  sync.Mutex
 	misses map[string]time.Time // agents not found, and when: looked up again after missTTL
@@ -144,8 +153,8 @@ func (r *Runner) init() {
 	}
 }
 
-// resolve finds an agent's binary: on PATH, or where a login shell would
-// find it, as an absolute path to execute directly.
+// resolve uses the same executable lookup as the adapter, with a login
+// shell as a last resort for commands only available in that environment.
 // missTTL is how long "not installed" is believed: finding a missing agent
 // can mean a login shell, and the view asks every few seconds.
 const missTTL = time.Minute
@@ -191,7 +200,7 @@ func (r *Runner) find(id string) (string, error) {
 	if r.lookup != nil {
 		return r.lookup(agent)
 	}
-	p, err := exec.LookPath(agent)
+	p, err := agentpkg.LookPath(agent)
 	if err != nil {
 		// A profile may print a banner before the path; the path is the
 		// last line.
@@ -228,6 +237,12 @@ func argv(agent, bin, dir, prompt, outFile string, copilotServers []string, s Sp
 		return append(a, "--", prompt)
 	case "codex":
 		a := []string{bin, "exec", "--sandbox", "read-only", "-c", "mcp_servers={}", "--skip-git-repo-check", "-C", dir, "-o", outFile}
+		if s.Model != "" {
+			a = append(a, "--model", s.Model)
+		}
+		return append(a, "--", prompt)
+	case "opencode":
+		a := []string{bin, "run", "--standalone", "--agent", "hivemind-readonly", "--format", "json", "--archived", "--title", opencode.HivemindRunTitle}
 		if s.Model != "" {
 			a = append(a, "--model", s.Model)
 		}
@@ -317,11 +332,11 @@ func (r *Runner) start(s Spec, why string) (Run, error) {
 	if !run.ephemeral {
 		r.save(snapshot)
 	}
-	go r.exec(ctx, id, outFile)
+	go r.exec(ctx, id, outFile, s.Model, s.opencodeConfig)
 	return snapshot, nil
 }
 
-func (r *Runner) exec(ctx context.Context, id, outFile string) {
+func (r *Runner) exec(ctx context.Context, id, outFile, model string, config []byte) {
 	r.mu.Lock()
 	run := *r.runs[id]
 	if run.ephemeral {
@@ -342,27 +357,61 @@ func (r *Runner) exec(ctx context.Context, id, outFile string) {
 	}
 	cmd.WaitDelay = 6 * time.Second
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &limited{b: &stdout}, &limited{b: &stderr}
+	cmd.Stdout, cmd.Stderr = &limited{b: &stdout, keepTail: run.Agent == "opencode"}, &limited{b: &stderr}
 	if run.stdin {
 		cmd.Stdin = strings.NewReader(run.Prompt)
 	}
-	err := cmd.Run()
+	var err error
+	var private string
+	if run.Agent == "opencode" {
+		private, err = os.MkdirTemp("", "hivemind-opencode-")
+		if err == nil {
+			cmd.Env, err = opencodeEnv(r.OpencodeConfig, private, model, config)
+		}
+	}
+	if err == nil {
+		err = cmd.Run()
+	}
 	if cmd.Process != nil {
 		// Whatever the agent left behind in its group ends with the run.
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 
+	if private != "" {
+		if !run.ephemeral && cmd.Process != nil {
+			if e := opencode.RecordRunUsage(filepath.Join(private, "data", "opencode"), r.Store); e != nil {
+				slog.Warn("Could not save opencode token usage", "error", e)
+			}
+		}
+		if e := os.RemoveAll(private); e != nil {
+			slog.Warn("Could not remove private opencode data", "error", e)
+		}
+	}
+
 	r.mu.Lock()
 	cur := r.runs[id]
 	cur.Ended = time.Now()
-	var co claudeOut
-	if cur.Agent == "claude" {
-		co = parseClaude(stdout.Bytes())
+	var reportedError string
+	var failed bool
+	switch cur.Agent {
+	case "claude":
+		co := parseClaude(stdout.Bytes())
+		failed, reportedError = co.isError, co.errText
 		cur.Output, cur.Session, cur.CostUSD, cur.Structured = co.out, co.session, co.cost, co.structured
 		if cur.Output == "" {
 			cur.Output = strings.TrimSpace(stdout.String())
 		}
-	} else {
+	case "opencode":
+		if err == nil || stdout.Len() > 0 {
+			var answer string
+			answer, failed = parseOpencode(stdout.Bytes())
+			if failed {
+				reportedError = answer
+			} else {
+				cur.Output = answer
+			}
+		}
+	default:
 		cur.Output, cur.Session = result(cur.Agent, stdout.Bytes(), outFile)
 	}
 	var exit *exec.ExitError
@@ -370,9 +419,9 @@ func (r *Runner) exec(ctx context.Context, id, outFile string) {
 	case cur.Status == Cancelled:
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		cur.Status, cur.Error = Failed, fmt.Sprintf("stopped after %v", Timeout)
-	case co.isError:
+	case failed:
 		// The CLI's own account of the failure, whatever the exit code.
-		cur.Status, cur.Error = Failed, co.errText
+		cur.Status, cur.Error = Failed, reportedError
 		if errors.As(err, &exit) {
 			cur.ExitCode = exit.ExitCode()
 		}
@@ -547,9 +596,24 @@ func environ(drop ...string) []string {
 	return out
 }
 
-type limited struct{ b *bytes.Buffer }
+type limited struct {
+	b *bytes.Buffer
+	// OpenCode streams large tool results before the final JSON answer.
+	keepTail bool
+}
 
 func (l *limited) Write(p []byte) (int, error) {
+	if l.keepTail {
+		n := len(p)
+		if n > maxOutput {
+			p = p[n-maxOutput:]
+		}
+		if excess := l.b.Len() + len(p) - maxOutput; excess > 0 {
+			l.b.Next(excess)
+		}
+		l.b.Write(p)
+		return n, nil
+	}
 	if room := maxOutput - l.b.Len(); room > 0 {
 		if len(p) > room {
 			l.b.Write(p[:room])

@@ -47,11 +47,12 @@
   <div class="policy"><strong>Configured rules ≠ effective permissions</strong><p>A listed Allow never overrides host or administrator policy. Session flags, sandbox restrictions, trust and hooks can still ask or deny. Hivemind cannot determine a running session’s effective permissions here.</p></div>
   <div class="controls">
     <label>Configuration scope<Select aria-label="Configuration scope" value={scope} onchange={e => void load(e)} options={[{value: "global", label: "Personal files · all saved projects"}, ...(dirs).map(d => ({value: d, label: String(d)})), ...(scope !== "global" && !dirs.includes(scope) ? [{value: scope, label: String(scope)}] : [])]} /></label>
-    <label>Agent<Select aria-label="Agent" bind:value={agent} options={[{value: "", label: "All agents"}, {value: "codex", label: "Codex"}, {value: "claude", label: "Claude Code"}, {value: "copilot", label: "Copilot CLI"}, {value: "gemini", label: "Gemini"}]} /></label>
+    <label>Agent<Select aria-label="Agent" bind:value={agent} options={[{value: "", label: "All agents"}, {value: "codex", label: "Codex"}, {value: "claude", label: "Claude Code"}, {value: "copilot", label: "Copilot CLI"}, {value: "gemini", label: "Gemini"}, {value: "opencode", label: "opencode"}]} /></label>
     <Button onclick={() => void load()} disabled={loading}>Refresh</Button>
-    <Button disabled={loading||!agent||agent==='gemini'||(agent==='copilot'&&scope==='global')} onclick={()=>editing={scope,agent,path:''}}>New rule source</Button>
+    <Button disabled={loading||!agent||agent==='gemini'||agent==='opencode'||(agent==='copilot'&&scope==='global')} onclick={()=>editing={scope,agent,path:''}}>New rule source</Button>
   </div>
   {#if agent === "gemini"}<p class="muted">Gemini's permissions are changed in agy with /permissions. Hivemind shows its rules here without editing them.</p>{/if}
+  {#if agent === "opencode"}<p class="muted">OpenCode permissions are read-only here. Edit opencode.json to change shared or per-agent rules.</p>{/if}
   {#if scope !== "global"}<p class="muted scope-path">Project: <code>{scope}</code></p>{/if}
   <details class="folder"><summary>Choose a project folder</summary><form onsubmit={e => { e.preventDefault(); if (custom.trim()) void load(custom.trim()); }}><label>Absolute project directory<input bind:value={custom} placeholder="/path/to/project" required /></label><Button type="submit">Inspect folder</Button></form></details>
   <label class="search">Filter rules and source files<input bind:value={query} type="search" placeholder="Command, decision or file path…" /></label>

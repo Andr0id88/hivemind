@@ -66,7 +66,7 @@ func (s Snapshot) AtTime(started, now time.Time) Snapshot {
 // Read's switch: a provider added there is added here.
 func Supports(provider string) bool {
 	switch provider {
-	case "claude", "codex", "copilot", "gemini":
+	case "claude", "codex", "copilot", "gemini", "opencode":
 		return true
 	}
 	return false
@@ -77,8 +77,11 @@ func Read(provider, path, session string, started, now time.Time) Snapshot {
 	if path == "" {
 		return Unknown("No transcript is available for this running session")
 	}
-	if provider == "gemini" {
+	switch provider {
+	case "gemini":
 		return readGemini(path).AtTime(started, now)
+	case "opencode":
+		return readOpencode(path).AtTime(started, now)
 	}
 	b, err := readTail(path, TailBytes)
 	if err != nil {

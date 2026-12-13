@@ -16,10 +16,15 @@
 //     transport follows from the fields; streamable HTTP only, no SSE. agy
 //     accepts comments and trailing commas there; Hivemind reads strict JSON
 //     and reports any other file as unreadable.
+//   - opencode 2.5.0, as `opencode mcp add --global` wrote it on 2026-12-09:
+//     <config>/opencode.json, {"mcp": {"servers": {name: {type: local,
+//     command: [cmd, args...], environment} or {type: remote, url,
+//     headers}}}}, no "enabled" key. goophy and the user write the same file
+//     (provider, model), so a copy adds one key and keeps every other.
 //
 // Copies are narrow. To Codex, a new [mcp_servers.<name>] table is appended
-// and nothing else in the hand-edited file changes; to Copilot and Gemini,
-// one key is added; a backup is written first; a server name already there is refused.
+// and nothing else in the hand-edited file changes; to Copilot, Gemini and
+// opencode, one key is added; a backup is written first; a server name already there is refused.
 // Claude's ~/.claude.json is rewritten by Claude Code while it runs, so a copy
 // to Claude is a `claude mcp add-json` command for the user to run, not a
 // write. Every write goes through Plan, whose preview masks secrets, and
@@ -54,6 +59,9 @@ type Homes struct {
 	CopilotConfig string
 	// GeminiConfig is "" when there is no Gemini home.
 	GeminiConfig string
+	// OpencodeConfig is opencode.json, "" when there is no opencode
+	// config folder.
+	OpencodeConfig string
 }
 
 // HomesOf is where each agent keeps its MCP servers.
@@ -62,6 +70,9 @@ func HomesOf(h agent.Homes) Homes {
 		CopilotConfig: filepath.Join(h.Copilot, "mcp-config.json")}
 	if c := h.GeminiConfig(); c != "" {
 		out.GeminiConfig = filepath.Join(c, "mcp_config.json")
+	}
+	if h.OpencodeConfig != "" {
+		out.OpencodeConfig = filepath.Join(h.OpencodeConfig, "opencode.json")
 	}
 	return out
 }
@@ -249,6 +260,17 @@ func Read(h Homes) ([]Server, []error) {
 			errs = append(errs, fmt.Errorf("gemini: %s: %w", h.GeminiConfig, err))
 		}
 	}
+	if h.OpencodeConfig != "" {
+		if b, err := os.ReadFile(h.OpencodeConfig); err == nil {
+			ss, err := readOpencode(b, h.OpencodeConfig)
+			if err != nil {
+				errs = append(errs, err)
+			}
+			out = append(out, ss...)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("opencode: %s: %w", h.OpencodeConfig, err))
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Name != out[j].Name {
 			return out[i].Name < out[j].Name
@@ -323,6 +345,67 @@ func readGemini(b []byte, file string) ([]Server, error) {
 	return out, nil
 }
 
+// opencodeServer is a server as opencode.json holds it under mcp.servers.
+type opencodeServer struct {
+	Type        string            `json:"type"`
+	Command     []string          `json:"command,omitempty"`
+	Environment map[string]string `json:"environment,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+}
+
+// readOpencode reads the servers in opencode.json; a file without "mcp" or
+// "servers" is no servers.
+func readOpencode(b []byte, file string) ([]Server, error) {
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, nil
+	}
+	var d struct {
+		MCP struct {
+			Servers map[string]opencodeServer `json:"servers"`
+		} `json:"mcp"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		return nil, fmt.Errorf("opencode: %s: %w (Hivemind reads strict JSON, without comments or trailing commas)", file, err)
+	}
+	var out []Server
+	var errs []error
+	for n, o := range d.MCP.Servers {
+		s := Server{Agent: "opencode", Name: n, Scope: "user", File: file}
+		switch {
+		case o.Type == "local" && len(o.Command) > 0 && strings.TrimSpace(o.Command[0]) != "":
+			s.Transport, s.Command, s.Env = "stdio", o.Command[0], o.Environment
+			if len(o.Command) > 1 {
+				s.Args = o.Command[1:]
+			}
+		case o.Type == "remote" && strings.TrimSpace(o.URL) != "":
+			s.Transport, s.URL, s.Headers = "http", o.URL, o.Headers
+		default:
+			errs = append(errs, fmt.Errorf("opencode: %s: server %q needs a local command or remote URL", file, n))
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, errors.Join(errs...)
+}
+
+// opencodeEntry is a server as opencode.json holds it.
+func opencodeEntry(s Server) opencodeServer {
+	if s.Transport == "stdio" {
+		return opencodeServer{Type: "local", Command: append([]string{s.Command}, s.Args...), Environment: s.Env}
+	}
+	return opencodeServer{Type: "remote", URL: s.URL, Headers: s.Headers}
+}
+
+// opencodeAdd is opencode.json with one server added under mcp.servers.
+func opencodeAdd(before []byte, s Server) ([]byte, error) {
+	entry, err := json.Marshal(opencodeEntry(s))
+	if err != nil {
+		return nil, err
+	}
+	return jsonAddAt(before, "mcp.servers", s.Name, entry)
+}
+
 // Copy is a planned copy of a server to another agent.
 type Copy struct {
 	Target  string `json:"target"`
@@ -369,6 +452,9 @@ func Plan(h Homes, src Server, target string) (Copy, error) {
 	if target == "gemini" && src.Transport == "sse" {
 		return Copy{}, errors.New("Gemini speaks streamable HTTP, not the legacy SSE transport, so an SSE server would not connect there")
 	}
+	if target == "opencode" && src.Transport == "sse" {
+		return Copy{}, errors.New("opencode's remote servers were verified with streamable HTTP, not SSE; copy an SSE server by hand")
+	}
 	existing, _ := Read(h)
 	for _, s := range existing {
 		if s.Agent == target && s.Name == src.Name {
@@ -392,6 +478,16 @@ func Plan(h Homes, src Server, target string) (Copy, error) {
 			}
 		}
 		return planFile(h.GeminiConfig, target, src, geminiAdd)
+	case "opencode":
+		if h.OpencodeConfig == "" {
+			return Copy{}, errors.New("no opencode configuration folder is known")
+		}
+		if b, err := os.ReadFile(h.OpencodeConfig); err == nil {
+			if _, err := readOpencode(b, h.OpencodeConfig); err != nil {
+				return Copy{}, fmt.Errorf("%w; Hivemind only adds to a config it can read", err)
+			}
+		}
+		return planFile(h.OpencodeConfig, target, src, opencodeAdd)
 	}
 	return Copy{}, fmt.Errorf("unknown agent %q", target)
 }
@@ -448,14 +544,22 @@ func planFile(file, target string, src Server, render func(before []byte, s Serv
 		if err != nil {
 			return Copy{}, err
 		}
-		preview = fmt.Sprintf("… everything already in %s, unchanged, plus under \"mcpServers\":\n%s", file, entry)
+		under := `"mcpServers"`
+		if target == "opencode" {
+			under = `"mcp" → "servers"`
+		}
+		preview = fmt.Sprintf("… everything already in %s, unchanged, plus under %s:\n%s", file, under, entry)
 	}
 	return Copy{Target: target, File: file, Preview: preview, Secrets: hasSecrets(src), Creates: creates, Token: tok}, nil
 }
 
-// addedEntry is the one entry a Copilot or Gemini copy adds, as it will be
-// written.
+// addedEntry is the one entry a Copilot, Gemini or opencode copy adds, as it
+// will be written.
 func addedEntry(s Server, target string) (string, error) {
+	if target == "opencode" {
+		b, err := json.MarshalIndent(map[string]opencodeServer{s.Name: opencodeEntry(s)}, "", "  ")
+		return string(b), err
+	}
 	if target == "gemini" {
 		b, err := json.MarshalIndent(map[string]geminiServer{s.Name: geminiEntry(s)}, "", "  ")
 		return string(b), err
@@ -485,7 +589,7 @@ func Apply(h Homes, token string) error {
 	if !ok || time.Since(p.created) > planTTL {
 		return errors.New("that preview has expired; preview the copy again")
 	}
-	if p.file != h.CodexConfig && p.file != h.CopilotConfig && (h.GeminiConfig == "" || p.file != h.GeminiConfig) {
+	if p.file != h.CodexConfig && p.file != h.CopilotConfig && (h.GeminiConfig == "" || p.file != h.GeminiConfig) && (h.OpencodeConfig == "" || p.file != h.OpencodeConfig) {
 		return errors.New("not an MCP config file")
 	}
 	now, err := os.ReadFile(p.file)
@@ -603,7 +707,7 @@ func copilotAdd(before []byte, s Server) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jsonAdd(before, s.Name, entry)
+	return jsonAddAt(before, "mcpServers", s.Name, entry)
 }
 
 // geminiEntry is a server as agy's mcp_config.json holds it: a command for
@@ -621,56 +725,109 @@ func geminiAdd(before []byte, s Server) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return jsonAdd(before, s.Name, entry)
+	return jsonAddAt(before, "mcpServers", s.Name, entry)
 }
 
-// jsonAdd is a JSON config with one entry added under mcpServers; every
-// other key is kept as it was, in its order.
-func jsonAdd(before []byte, name string, entry []byte) ([]byte, error) {
-	top := map[string]json.RawMessage{}
-	order := []string{}
+// jsonAddAt is a JSON config with one entry added under key, a dotted path
+// of objects ("mcpServers", or opencode's "mcp.servers"); a missing or null
+// object on the way is created, and every other key at every level is kept
+// as it was, in its order.
+func jsonAddAt(before []byte, key, name string, entry []byte) ([]byte, error) {
+	var top json.RawMessage
 	if len(bytes.TrimSpace(before)) > 0 {
-		if err := json.Unmarshal(before, &top); err != nil {
+		if !json.Valid(before) {
+			var v any
+			err := json.Unmarshal(before, &v)
 			return nil, fmt.Errorf("%w; Hivemind only adds to a config it can read", err)
 		}
-		dec := json.NewDecoder(bytes.NewReader(before))
-		dec.Token()
-		for dec.More() {
-			k, _ := dec.Token()
-			order = append(order, k.(string))
-			var skip json.RawMessage
-			dec.Decode(&skip)
-		}
+		top = before
 	}
-	servers := map[string]json.RawMessage{}
-	if raw, ok := top["mcpServers"]; ok {
-		if err := json.Unmarshal(raw, &servers); err != nil {
-			return nil, err
-		}
-		if servers == nil { // "mcpServers": null
-			servers = map[string]json.RawMessage{}
-		}
-	} else {
-		order = append(order, "mcpServers")
-	}
-	servers[name] = entry
-	sb, err := json.Marshal(servers)
+	path := append(strings.Split(key, "."), name)
+	keys, values, err := setAt(top, path, entry)
 	if err != nil {
 		return nil, err
 	}
-	top["mcpServers"] = sb
 	var b bytes.Buffer
 	b.WriteString("{\n")
-	for i, k := range order {
+	for i, k := range keys {
 		kb, _ := json.Marshal(k)
 		var v bytes.Buffer
-		json.Indent(&v, top[k], "  ", "  ")
+		json.Indent(&v, values[k], "  ", "  ")
 		fmt.Fprintf(&b, "  %s: %s", kb, v.Bytes())
-		if i < len(order)-1 {
+		if i < len(keys)-1 {
 			b.WriteByte(',')
 		}
 		b.WriteByte('\n')
 	}
 	b.WriteString("}\n")
 	return b.Bytes(), nil
+}
+
+// setAt sets path in the JSON object raw (absent or null: a new object) to
+// value, returning the object's keys in order and their values.
+func setAt(raw json.RawMessage, path []string, value []byte) ([]string, map[string]json.RawMessage, error) {
+	keys, values, err := ordered(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	k := path[0]
+	if _, ok := values[k]; !ok {
+		keys = append(keys, k)
+	}
+	if len(path) == 1 {
+		values[k] = value
+		return keys, values, nil
+	}
+	ck, cv, err := setAt(values[k], path[1:], value)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", k, err)
+	}
+	values[k] = encodeOrdered(ck, cv)
+	return keys, values, nil
+}
+
+// ordered is a JSON object's keys in order and their raw values; absent or
+// null is an empty object, anything else that is no object an error.
+func ordered(raw json.RawMessage) ([]string, map[string]json.RawMessage, error) {
+	values := map[string]json.RawMessage{}
+	keys := []string{}
+	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
+		return keys, values, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, nil, errors.New("not a JSON object; Hivemind only adds to a config it can read")
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, nil, err
+		}
+		k := tok.(string)
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, nil, err
+		}
+		if _, dup := values[k]; !dup {
+			keys = append(keys, k)
+		}
+		values[k] = v
+	}
+	return keys, values, nil
+}
+
+func encodeOrdered(keys []string, values map[string]json.RawMessage) json.RawMessage {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		kb, _ := json.Marshal(k)
+		b.Write(kb)
+		b.WriteByte(':')
+		b.Write(values[k])
+	}
+	b.WriteByte('}')
+	return b.Bytes()
 }

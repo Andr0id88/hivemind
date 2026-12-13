@@ -195,7 +195,7 @@ func (s *PairService) partnerAnswer(p pairs.Pair) (string, error) {
 			// another of the same agent may be working in the directory too.
 			if p.Brief != "" {
 				ps, _ := s.hub.Store.SessionPrompts(p.Partner, x.ID)
-				if len(ps) == 0 || pairs.BriefHead(ps[0].Text) != p.Brief {
+				if len(ps) == 0 || !p.MatchesBrief(ps[0].Text) {
 					continue
 				}
 			}

@@ -127,7 +127,7 @@ needs the rules installed again and its trust reviewed. See the
 
 ### Inspect approvals in Hivemind
 
-Open **Settings → Agents → Approvals**, or use **Command approvals** in Knowledge.
+Open **Settings → Command approvals**, or use **Command approvals** in Knowledge.
 The Knowledge shortcut keeps your selected project and retains unsaved drafts in
 this window. Choose a project folder to inspect its configuration alongside
 personal files, or choose personal files to see saved Copilot locations together.

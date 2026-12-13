@@ -40,3 +40,15 @@ test("only a model name can be used, never a flag", () => {
   assert.equal(modelName("-p"), false);
   assert.equal(modelName("$(id)"), false);
 });
+
+test("searches provider names and descriptions but returns the exact launch ID", () => {
+  const details = { label: "Project helper", provider: "Local proxy", description: "Tools and image input", context: 1048576, output: 32768 };
+  const models = [{name:"goophy/coder", recent:true, details}, {name:"other/coder",recent:false}];
+  for(const q of ["helper","Local proxy","image input"]) {
+    const [row] = modelRows(q,models,"other/coder",fuzzy,true);
+    assert.deepEqual(row,{kind:"model",...models[0]});
+  }
+  assert.deepEqual(modelRows("unlisted",models,"",fuzzy,true),[]);
+  assert.deepEqual(modelRows("x/unlisted",models,"",fuzzy,true),[{kind:"custom",name:"x/unlisted"}]);
+  assert.deepEqual(modelRows("x/",models,"",fuzzy,true),[]);
+});

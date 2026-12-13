@@ -86,7 +86,7 @@
           {/each}
         </tr>
       {:else}
-        <tr><td colspan={AGENTS.length + 1}>{#if !loaded}<Placeholder>Reading every agent's skills…</Placeholder>{:else if !readError}<EmptyState compact title={showSystem ? "No skills found" : "No personal skills found"} description="Skills are folders containing SKILL.md in ~/.claude/skills, ~/.codex/skills, ~/.copilot/skills, ~/.gemini/config/skills or ~/.agents/skills. Installed skills can be compared and copied here." action={!showSystem ? "Show built-in skills" : "New terminal"} command={showSystem ? "terminal.new" : ""} onaction={() => { if (!showSystem) showSystem = true; else nav.newTerminal = true; }} />{/if}</td></tr>
+        <tr><td colspan={AGENTS.length + 1}>{#if !loaded}<Placeholder>Reading every agent's skills…</Placeholder>{:else if !readError}<EmptyState compact title={showSystem ? "No skills found" : "No personal skills found"} description="Skills are folders containing SKILL.md in ~/.claude/skills, ~/.codex/skills, ~/.copilot/skills, ~/.gemini/config/skills, ~/.config/opencode/skills or ~/.agents/skills. Installed skills can be compared and copied here." action={!showSystem ? "Show built-in skills" : "New terminal"} command={showSystem ? "terminal.new" : ""} onaction={() => { if (!showSystem) showSystem = true; else nav.newTerminal = true; }} />{/if}</td></tr>
       {/each}
     </tbody>
   </Table>

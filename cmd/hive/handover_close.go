@@ -35,8 +35,13 @@ func settlePane(r *handover.Result, dir string, keep bool, recorded string, pc p
 				r.PaneNote = "the pane runs a different conversation than this handover's partner; left open"
 				return
 			}
+			resume := launch.Resume(r.Agent, id, dir)
+			if len(resume.Argv) == 0 {
+				r.PaneNote = "invalid conversation ID for resume; left open"
+				return
+			}
 			r.Conversation = id
-			r.Resume = shell.Join(launch.Resume(r.Agent, id, dir).Argv)
+			r.Resume = shell.Join(resume.Argv)
 		}
 	}
 	d := handover.DecideClose(r.Status, keep, r.Conversation)

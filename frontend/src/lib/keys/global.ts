@@ -8,6 +8,8 @@ import { nextNeed } from "../needs";
 import { errText } from "../api/rpc";
 import { terminalTargets } from "../terminal-targets";
 import { terminals } from "../terminals.svelte";
+import { settingsTools, toolKeywords } from "../settings-navigation";
+import { groupName } from "../settings-model";
 import { settings } from "../settings.svelte";
 import { zoomUI } from "../appearance.svelte";
 import { commands, type Command } from "./commands.svelte";
@@ -42,6 +44,7 @@ export function go(view: View) {
   nav.help = false;
   nav.urls = false;
   nav.newTerminal = false;
+  nav.bugHunt = false;
   nav.startTeam = false;
   nav.projectPicker = false;
   nav.issueDialog = false;
@@ -52,8 +55,7 @@ export function go(view: View) {
   nav.savedPrompts = false;
   nav.promptEditor = null;
   nav.picker = null;
-  nav.preview = false;
-  nav.previewFullscreen = false;
+  if (nav.preview) previews.close();
   setTimeout(() => {
     if (visit !== navigation || nav.view !== view) return;
     if (view === "terminals" && terminals.focusActive()) return;
@@ -71,7 +73,7 @@ export async function switchTerminal() {
   let cancelled = false;
   const cancel = (e: KeyboardEvent) => { if (e.key === "Escape") cancelled = true; };
   window.addEventListener("keydown", cancel);
-  const current = () => !cancelled && visit === navigation && nav.view === from && !nav.picker && !nav.newTerminal && !nav.startTeam && !nav.projectPicker && !nav.help && !nav.preview && !nav.agentMenu && !nav.continueTerminal && !nav.issueDialog && !nav.issuesMenu && !nav.navigationMenu && !nav.palette && !nav.urls;
+  const current = () => !cancelled && visit === navigation && nav.view === from && !nav.picker && !nav.newTerminal && !nav.bugHunt && !nav.startTeam && !nav.projectPicker && !nav.help && !nav.preview && !nav.agentMenu && !nav.continueTerminal && !nav.issueDialog && !nav.issuesMenu && !nav.navigationMenu && !nav.palette && !nav.urls;
   try {
     const panes = terminals.tabs.some(t => terminals.isWorkspace(t.id)) ? await terminals.panes() : [];
     if (!current()) return;
@@ -100,17 +102,18 @@ export function registerGlobal(): () => void {
   const list: Command[] = [
     { id: "voice.open", title: "Voice typing", group: "Workspace", run: openDictation },
     { id: "team.start", title: "Start a team: lead and specialists in one tmux window", group: "Workspace", run: () => { nav.startTeam = true; } },
-    { id: "project.choose", title: "Choose project or All projects", group: "Workspace", run: () => { nav.projectPicker = true; } },
+    { id: "project.choose", description: "Filter the workspace to one project or return to all projects.", title: "Choose project or All projects", group: "Workspace", run: () => { nav.projectPicker = true; } },
     { id: "team.dashboard", title: "Show team dashboard", group: "Work", run: () => { nav.workTab = "teams"; go("tasks"); } },
     { id: "navigation.menu", title: "Navigate Hivemind", description: "Choose an app view with J/K and Enter", group: "Go to", run: () => { nav.palette = false; nav.navigationMenu = true; } },
-    { id: "issues.menu", title: "Issues: development control center", group: "Workspace", run: () => { nav.issuesMenu = true; } },
+    { id: "issues.menu", description: "Find, create or review a GitHub issue in the selected repository.", title: "Issues: development control center", group: "Workspace", run: () => { nav.issuesMenu = true; } },
     ...(["find", "create", "start", "review"] as const).map(intent => ({ id: `issues.${intent}`, title: ({find:"Find issue",create:"Create issue",start:"Start or resume issue work",review:"Review completed issue work"})[intent], group: "Issues", run: () => { nav.workTab = intent === "review" ? "review" : "issues"; go("tasks"); nav.issueIntent = intent === "review" ? "" : intent; } })),
     { id: "work.issues", title: "Open GitHub issue board", group: "Work", run: () => { nav.workTab = "issues"; go("tasks"); } },
     { id: "work.review", title: "Open review queue", group: "Work", run: () => { nav.workTab = "review"; go("tasks"); } },
-    { id: "sessions.open", title: "Find and open a session", group: "Workspace", run: () => { nav.picker = "sessions"; } },
+    { id: "sessions.open", description: "Search session titles and projects, then open a conversation to read its history.", title: "Find and open a session", group: "Workspace", run: () => { nav.picker = "sessions"; } },
     { id: "terminal.switch", title: "Switch terminal or pane", description: "Return to another workspace", group: "Workspace", run: switchTerminal },
     { id: "terminal.context", title: "Show active terminal context", group: "Workspace", available: () => nav.view === "terminals", run: () => { if (nav.view === "terminals") nav.terminalContext = true; } },
     { id: "agents.working", title: "Show agent activity", description: "Sessions, attention requests and recorded work failures", group: "Workspace", run: () => { nav.picker = "working"; } },
+    { id: "bug.hunt", title: "Bug hunt", description: "Review a repository with OpenCode through a local endpoint", group: "Workspace", run: () => { nav.bugHunt = true; } },
     { id: "agent.menu", title: "Ask another agent about this session", description: "Second opinion, review or pair", group: "Workspace", run: () => { nav.agentMenu = "menu"; } },
     { id: "agent.opinion", title: "Second opinion on this session", group: "Workspace", run: () => { nav.agentMenu = "opinion"; } },
     { id: "agent.review", title: "Review this session's changes", group: "Workspace", run: () => { nav.agentMenu = "review"; } },
@@ -123,7 +126,7 @@ export function registerGlobal(): () => void {
       try { await inbox.show(next); } catch (e) { note(`Could not go to it: ${errText(e)}`, 4000); }
     } },
     { id: "palette.open", title: "Command palette", group: "App", run: () => { nav.paletteMode = "commands"; nav.palette = true; }, palette: false },
-    { id: "prompts.open", title: "Search every prompt", group: "App", run: () => { nav.paletteMode = "prompts"; nav.palette = true; } },
+    { id: "prompts.open", description: "Search previous prompts, answers and Knowledge notes in one place.", title: "Search every prompt", group: "App", run: () => { nav.paletteMode = "prompts"; nav.palette = true; } },
     { id: "prompts.saved", title: "Open saved prompts", description: "Fill in a prompt and paste or launch it", group: "Workspace", run: () => { nav.savedPrompts = true; } },
     { id: "prompts.new", title: "New saved prompt", group: "Workspace", run: () => { nav.promptEditor = { id: "", text: "" }; } },
     { id: "urls.open", title: "Open a URL in Firefox", description: "Find links on screen or in terminal scrollback", group: "Workspace", run: () => { nav.urls = true; } },
@@ -143,9 +146,11 @@ export function registerGlobal(): () => void {
     { id: "go.tasks", title: "Work: Queue", description: "Work, tasks and worktrees", group: "Go to", run: () => { nav.workTab = "tasks"; go("tasks"); } },
     // Keep the old Board action and custom bindings.
     { id: "go.board", title: "Work: Queue (legacy Board)", group: "Go to", palette: false, run: () => { nav.workTab = "tasks"; go("tasks"); } },
-    { id: "settings.open", title: "Settings", group: "Go to", run: () => go("settings") },
-    { id: "updates.open", title: "About & updates", description: "Running version, release notes, install updates and restart", group: "App", run: () => { nav.settingsGroup = "About"; go("settings"); } },
-    { id: "install.health", title: "Health of this install", description: "Read-only agent, files, tap, vault, cache and configuration checks", group: "App", run: () => { nav.settingsGroup = "Health"; go("settings"); } },
+    { id: "settings.open", description: "Change how Hivemind starts, looks and behaves. Filter this menu by Settings to jump to a control.", title: "Settings", group: "Go to", run: () => go("settings") },
+    ...settingsTools.map(tool => ({
+      id: tool.id, title: groupName(tool.group), description: tool.detail, keywords: toolKeywords(tool),
+      group: "Settings", settingGroup: "System", run: () => { nav.settingsGroup = tool.group; go("settings"); },
+    })),
     { id: "terminal.background.focus", title: "Toggle Focus background", group: "Appearance",
       label: () => settings.get("terminal.background_focus", false) ? "Turn off Focus background" : "Turn on Focus background",
       status: () => settings.get("terminal.background_focus", false) ? "On" : "Off",
@@ -165,8 +170,8 @@ export function registerGlobal(): () => void {
     { id: "list.first", title: "First item", group: "List", palette: false, run: ({ list }) => move(list, "first") },
     { id: "list.last", title: "Last item", group: "List", palette: false, run: ({ list }) => move(list, "last") },
     { id: "list.open", title: "Open the item", group: "List", palette: false, run: ({ list }) => open(list) },
-    { id: "task.start", title: "Start a task in its own worktree", group: "Work", run: () => { nav.workTab = "tasks"; nav.workCompose++; go("tasks"); } },
-    { id: "session.files", title: "Files this session changed", group: "Go to", run: () => { nav.sessionTab = "files"; go("sessions"); } },
+    { id: "task.start", description: "Choose a repository and an agent, then review the task before launching it.", title: "Start a task in its own worktree", group: "Work", run: () => { nav.workTab = "tasks"; nav.workCompose++; go("tasks"); } },
+    { id: "session.files", description: "Inspect the files touched by the selected session in Sessions.", title: "Files this session changed", group: "Go to", run: () => { nav.sessionTab = "files"; go("sessions"); } },
     { id: "inbox.show", title: "Running agents, and which need you", group: "Go to", run: () => go("overview") },
     // The list of who needs you, wherever it is on screen: the sidebar's, or
     // the title bar's pill or the rail's bell; else the Overview.
@@ -194,7 +199,7 @@ export function registerGlobal(): () => void {
     { id: "terminal.close", title: "Close this terminal tab", group: "Terminal", run: () => {
       if (nav.view === "terminals" && terminals.active) void terminals.requestClose(terminals.active);
     } },
-    { id: "terminal.new", title: "New terminal: agent, split or window, repository", group: "Terminal", run: () => { nav.newTerminal = true; } },
+    { id: "terminal.new", description: "Choose an agent, repository and layout for a new terminal.", title: "New terminal: agent, split or window, repository", group: "Terminal", run: () => { nav.newTerminal = true; } },
     { id: "terminal.continue", title: "Continue the active terminal with another agent", group: "Terminal", run: () => { nav.continueTerminal = true; } },
     { id: "terminal.fullscreen", title: "Toggle terminal fullscreen", group: "Terminal", run: () => {
       if (nav.view !== "terminals") return;

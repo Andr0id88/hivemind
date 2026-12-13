@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Andr0id88/hivemind/internal/launch"
 	"github.com/Andr0id88/hivemind/internal/pairs"
 	"github.com/Andr0id88/hivemind/internal/workspace"
 )
@@ -193,6 +194,28 @@ func TestValidationStartsNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(l.Data, "launched")); !os.IsNotExist(err) {
 		t.Fatal("invoked an agent for invalid input")
+	}
+}
+
+// opencode cannot be given the team's handoff folder, so a team with it is
+// refused in validation, before tmux or any agent starts.
+func TestTeamRefusesOpencode(t *testing.T) {
+	l := fixture(t)
+	for _, i := range []int{0, 2} {
+		r := request(l.Data)
+		r.Members[i].Agent = "opencode"
+		if err := l.Check(r); !errors.Is(err, launch.ErrNoAddDirs) {
+			t.Fatalf("Check with opencode as member %d: %v; want launch.ErrNoAddDirs", i, err)
+		}
+		if _, err := l.Start(r); !errors.Is(err, launch.ErrNoAddDirs) {
+			t.Fatalf("Start with opencode as member %d: %v; want launch.ErrNoAddDirs", i, err)
+		}
+	}
+	if l.WS.(*workspace.Workspace).Running() {
+		t.Fatal("started tmux for a team opencode cannot join")
+	}
+	if _, err := os.Stat(filepath.Join(l.Data, "launched")); !os.IsNotExist(err) {
+		t.Fatal("invoked an agent for a team opencode cannot join")
 	}
 }
 

@@ -1,16 +1,26 @@
 // The agents, as the window names them: a static copy of the Go registry
 // (internal/agent/names.go), which a Go test keeps equal to this list.
+// manual is agent.Info.Manual: never chosen automatically (never a default
+// or pre-selected partner) and never a team member; only an explicit choice
+// starts it.
 export const AGENTS = [
   { id: "claude", name: "Claude Code" },
   { id: "codex", name: "Codex" },
   { id: "copilot", name: "Copilot CLI" },
   { id: "gemini", name: "Gemini" },
+  { id: "opencode", name: "opencode", manual: true },
 ] as const;
 
 export type AgentID = (typeof AGENTS)[number]["id"];
 
 export function agentName(id: string): string {
   return AGENTS.find((a) => a.id === id)?.name ?? id;
+}
+
+/** Whether an agent only starts by an explicit choice (agent.Info.Manual). */
+export function isManual(id: string): boolean {
+  const a = AGENTS.find((x) => x.id === id);
+  return !!a && "manual" in a && a.manual;
 }
 
 // Agents without a read-only headless run, with the reason. Council, review,
@@ -35,6 +45,7 @@ const HEADLESS_MODES: Record<string, string> = {
   claude: "claude -p --permission-mode plan --restricted --strict-mcp-config",
   codex: "codex exec --sandbox read-only -c mcp_servers={}",
   copilot: "copilot --prompt --no-ask-user --disable-builtin-mcps, no tools allowed",
+  opencode: "opencode run --standalone --agent hivemind-readonly, isolated configuration and data, no MCP or plugins",
 };
 
 export function headlessMode(id: string): string {

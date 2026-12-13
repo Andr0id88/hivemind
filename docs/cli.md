@@ -113,7 +113,7 @@ set -g status-right '#(hive status --tmux) %H:%M'  # in ~/.tmux.conf
 
 Pick any agent's session with fzf and resume it in its directory. Aliases: `p`.
 
-- `--agent string` only this agent: claude, codex, copilot, gemini
+- `--agent string` only this agent: claude, codex, copilot, gemini, opencode
 - `--print` print the command that resumes it instead of running it
 - `--repo string` only sessions in this directory or under it
 
@@ -127,7 +127,7 @@ hive pick --repo . --print
 
 Sessions, most recently active first. Aliases: `ls`.
 
-- `--agent string` only this agent: claude, codex, copilot, gemini
+- `--agent string` only this agent: claude, codex, copilot, gemini, opencode
 - `--all` include short and automated sessions (two prompts or fewer, reviews, Codex's own runs)
 - `--json` print JSON, for jq and scripts
 - `--limit int` at most this many, 1-1000 (default 50)
@@ -142,7 +142,7 @@ hive sessions list --json | jq -r '.[].project' | sort -u
 
 Fuzzy-search every prompt (fzf syntax: 'exact ^prefix !not). Aliases: `find`, `f`.
 
-- `--agent string` only this agent: claude, codex, copilot, gemini
+- `--agent string` only this agent: claude, codex, copilot, gemini, opencode
 - `--json` print JSON, for jq and scripts
 - `--limit int` at most this many, 1-500 (default 30)
 
@@ -349,7 +349,7 @@ hive review ~/repo/x --agent codex --json | jq -r .output
 
 Every shell command any agent ran: which one, where, when, how it ended (masked). Aliases: `cmds`.
 
-- `--agent string` only this agent: claude, codex, copilot, gemini
+- `--agent string` only this agent: claude, codex, copilot, gemini, opencode
 - `--json` print JSON, for jq and scripts
 - `--limit int` at most this many, 1-2000 (default 50)
 - `--risky` only commands a risky pattern matches (rm -rf, kubectl writes, git push --force, sudo…)

@@ -154,3 +154,52 @@ func TestReleaseAuthenticationFailuresAreActionable(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallSyncFailuresProtectOriginal(t *testing.T) {
+	for _, stage := range []string{"binary", "backups", "replacement"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			dst := filepath.Join(dir, "hive")
+			if err := os.WriteFile(dst, []byte("original"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			failure := errors.New("fixture writeback failure")
+			u := &Updater{Dir: dir, syncFile: func(f *os.File) error {
+				info, err := f.Stat()
+				if err != nil {
+					return err
+				}
+				current := "binary"
+				if info.IsDir() {
+					data, err := os.ReadFile(dst)
+					if err != nil {
+						return err
+					}
+					current = "backups"
+					if string(data) == "new" {
+						current = "replacement"
+					}
+					if backups, _ := filepath.Glob(filepath.Join(dir, ".hive.previous-*")); len(backups) == 0 {
+						return f.Sync() // cleanup or rollback
+					}
+				} else if info.Mode().Perm() != 0755 || info.Size() != 3 {
+					t.Fatalf("binary synced before content and permissions: %v", info)
+				}
+				if current == stage {
+					return failure
+				}
+				return f.Sync()
+			}}
+			done, err := u.install(tarGz(t, map[string]string{"hive": "new"}))
+			if !errors.Is(err, failure) || len(done) != 0 {
+				t.Fatalf("replaced %v, error %v", done, err)
+			}
+			if data, err := os.ReadFile(dst); err != nil || string(data) != "original" {
+				t.Fatalf("destination %q: %v", data, err)
+			}
+			if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+				t.Fatalf("staging leaked: %v, %v", files, err)
+			}
+		})
+	}
+}

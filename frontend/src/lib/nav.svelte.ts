@@ -1,6 +1,7 @@
 // Which view is showing and what it is showing, shared by the shell, the
 // palette, the keyboard commands and the views: a command can say "Analytics,
 // 30 days" only if the 30 lives here and not inside the view.
+import type { Run } from "./api/hive";
 import type { Issue, IssueProject, IssueDraft } from "./api/issues";
 import type { Period, Shown } from "./cmdview";
 import { project } from "./project.svelte";
@@ -23,6 +24,7 @@ export const nav = $state({
   help: false,
   urls: false,
   newTerminal: false,
+  bugHunt: false,
   rebuild: false,
   startTeam: false,
   projectPicker: false,
@@ -49,9 +51,11 @@ export const nav = $state({
   note: "", // a few words in the status bar, gone after a moment (see note())
   analyticsDays: 7,
   configTab: "library",
+  settingsKey: "",
   settingsGroup: "", // one-shot destination, for shortcuts into Settings
   approvalsScope: "global",
   hiveMode: "run",
+  pendingRun: null as Run | null,
   brainNote: "", // a note the palette opens in the Brain
   // The Activity view's filters: kept here, so leaving the view keeps them.
   commands: { text: "", agent: "", status: "" as Shown, period: "today" as Period, dir: "", session: "" },

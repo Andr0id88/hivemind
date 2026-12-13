@@ -73,7 +73,7 @@ func TestBuild(t *testing.T) {
 func TestMarkdown(t *testing.T) {
 	r, _ := Build(seeded(t), 7, now)
 	md := Markdown(r)
-	for _, want := range []string{"# Hivemind report", "hivemind", "$7.90", "API-equivalent", "2026-09-25", "Codex"} {
+	for _, want := range []string{"# Hivemind report", "hivemind", "$7.90", "API-equivalent", r.PriceAsOf, r.PriceFrom, "Codex"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown lacks %q:\n%s", want, md)
 		}
@@ -109,5 +109,112 @@ func TestScopedReportKeepsTotalsAndExportInOneProject(t *testing.T) {
 	empty, err := BuildProject(st, 7, now, "/home/u/hive")
 	if err != nil || empty.Total.Calls != 0 {
 		t.Fatal("prefix matched sibling", err)
+	}
+}
+
+func TestReportPricesEachHaikuRequestBeforeAggregation(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	events := []agent.Event{
+		agent.Usage{Agent: "claude", Key: "small1", Session: "s", Model: "claude-haiku-5-5", At: now.Add(-time.Minute), Input: 60000},
+		agent.Usage{Agent: "claude", Key: "small2", Session: "s", Model: "claude-haiku-5-5", At: now.Add(-time.Minute), Input: 60000},
+		agent.Usage{Agent: "claude", Key: "large", Session: "s", Model: "claude-haiku-5-5", At: now.Add(-time.Minute), Input: 100001},
+		agent.Usage{Agent: "claude", Key: "fable", Session: "s", Model: "claude-fable-5-2", At: now.Add(-time.Minute), Input: 1000, Output: 1000, CacheRead: 1000},
+	}
+	if err := st.Apply("transcript", store.FileState{}, events); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Build(st, 7, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two short Haiku calls stay at the lower rate even though their sum exceeds
+	// 100k. The long call costs $0.0500005; Fable costs $0.0482.
+	const want = .1102005
+	if r.Total.Unpriced != 0 || r.Total.Cost < want-1e-9 || r.Total.Cost > want+1e-9 {
+		t.Fatalf("report total = %+v; want $%v with no unpriced usage", r.Total, want)
+	}
+	if len(r.ByAgent) != 1 || r.ByAgent[0].Cost != r.Total.Cost {
+		t.Fatal("agent total differs from report", r.ByAgent)
+	}
+	if !strings.Contains(Markdown(r), "$0.11") {
+		t.Fatal("export missing corrected total")
+	}
+}
+
+func opencodeStore(t *testing.T, model string) *store.Store {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	ev := agent.Usage{Agent: "opencode", Key: "o", Session: "s", Project: "/home/u/app", Model: model, At: now.Add(-time.Hour), Input: 1000, Output: 500, CacheRead: 2000}
+	if err := st.Apply("f", store.FileState{}, []agent.Event{ev}); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestOpencodeUsageIsNotUnpriced(t *testing.T) {
+	r, err := Build(opencodeStore(t, "local-coder"), 7, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := r.Total
+	if g.Input != 1000 || g.Output != 500 || g.CacheRead != 2000 || g.Calls != 1 || g.Unpriced != 0 || g.Cost != 0 {
+		t.Errorf("total = %+v", g)
+	}
+	if strings.Contains(money(g), "unpriced") || strings.Contains(strings.ToLower(Markdown(r)), "unpriced") {
+		t.Errorf("label mentions unpriced: %q", money(g))
+	}
+}
+
+func TestOpencodeClaudeNamedModelIsNotPriced(t *testing.T) {
+	r, err := Build(opencodeStore(t, "claude-sonnet-4-5"), 7, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Total.Cost != 0 || r.Total.Unpriced != 0 || r.Total.Tokens() == 0 {
+		t.Errorf("total = %+v", r.Total)
+	}
+	if len(r.TopCalls) != 1 || r.TopCalls[0].Priced || r.TopCalls[0].Cost != 0 {
+		t.Errorf("top calls = %+v", r.TopCalls)
+	}
+}
+
+func TestNoCostMarksOnlyGroupsWithoutCostedCalls(t *testing.T) {
+	only, err := Build(opencodeStore(t, "local-coder"), 7, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !only.Total.NoCost || money(only.Total) != "" || !only.TopCalls[0].NoCost {
+		t.Errorf("opencode-only total = %+v label %q", only.Total, money(only.Total))
+	}
+	if strings.Contains(Markdown(only), "$") {
+		t.Errorf("markdown shows a dollar sign: %s", Markdown(only))
+	}
+	st := seeded(t)
+	ev := agent.Usage{Agent: "opencode", Key: "o", Session: "s", Project: "/home/u/hivemind", Model: "local-coder", At: now.Add(-time.Hour), Input: 10}
+	if err := st.Apply("g", store.FileState{}, []agent.Event{ev}); err != nil {
+		t.Fatal(err)
+	}
+	mixed, err := Build(st, 7, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mixed.Total.NoCost || !strings.HasPrefix(money(mixed.Total), "$") {
+		t.Errorf("mixed total = %+v label %q", mixed.Total, money(mixed.Total))
+	}
+	for _, g := range mixed.ByAgent {
+		if g.Key == "opencode" && !g.NoCost {
+			t.Errorf("opencode agent row not NoCost: %+v", g)
+		}
+		if g.Key == "claude" && g.NoCost {
+			t.Errorf("claude row NoCost: %+v", g)
+		}
 	}
 }

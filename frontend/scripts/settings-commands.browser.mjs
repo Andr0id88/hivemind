@@ -1,0 +1,224 @@
+// Exercise the built app. All services and model replies are synthetic.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import { preview } from 'vite';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const out = process.env.SETTINGS_REVIEW_DIR || '/tmp/hivemind-settings';
+await fs.mkdir(out, { recursive: true });
+const server = await preview({ logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } });
+const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true, args: ['--no-sandbox'] });
+const page = await browser.newPage({ reducedMotion: 'reduce' });
+page.setDefaultTimeout(7000);
+const errors = [], writes = [], calls = [];
+const schema = JSON.parse(process.env.SETTINGS_SCHEMA ? await fs.readFile(process.env.SETTINGS_SCHEMA,'utf8') :
+  execFileSync('go',['run','./scripts/testdata/settings-schema.go'], {encoding:'utf8'}));
+const values = Object.fromEntries(schema.map(d => [d.key,{value:d.default,source:'default'}]));
+for(const [key,value] of Object.entries({'startup.view':'sessions','sidebar.mode':'pinned','terminal.background':'none','terminal.font_size':14,'defaults.agent':'opencode','notify.task_done':true,'terminal.hive_logo':false})) {
+  values[key] = { value, source:'ui' };
+}
+values['ui.density'] = {value:'compact',source:'toml'};
+values['views.hidden'] = {value:['analytics'],source:'toml'};
+let models = ['local/first','local/second'];
+let delayRead = false, captured, release;
+const reading = new Promise(resolve => { captured = resolve; });
+const resume = new Promise(resolve => { release = resolve; });
+page.on('pageerror', e => errors.push(e.message));
+await page.route('**/wails/custom.js', r => r.fulfill({ contentType: 'text/javascript', body: '' }));
+await page.route('**/wails/runtime', async r => {
+  const { methodName = '', args = [] } = r.request().postDataJSON().args || {};
+  const method = methodName.replace('github.com/Andr0id88/hivemind/internal/services.', '');
+  calls.push(method);
+  let result = null;
+  switch(method) {
+    case 'SettingsService.All':
+      result = {values: structuredClone(values),problems:[],path:'/fixture/config.toml'};
+      if (delayRead) { delayRead = false; captured(r.request()); await resume; }
+      break;
+    case 'SettingsService.Schema': result = schema;break;
+    case 'SettingsService.Set': case 'SettingsService.Reset':
+      writes.push([method,...args]);
+      values[args[0]] = method.endsWith('.Set') ? {value:args[1],source:'ui'} : {value:schema.find(d=>d.key===args[0]).default,source:'default'};
+      break;
+    case 'UserConfigService.Get': result = { path: '/fixture/config', keys: {} }; break;
+    case 'SessionsService.ProjectFavourites': case 'TerminalService.List': case 'InboxService.Get':
+    case 'ConflictService.Find': case 'TaskService.List': case 'SessionsService.List':
+    case 'SessionsService.ListProject': case 'SessionsService.Directories': result = []; break;
+    case 'ApprovalsService.Inspect': result={sources:[],scope:'',limitations:[]};break;
+    case 'PromptService.List': result={prompts:[{name:'Review my changes',id:'review',text:'Review the changes and suggest tests.'}]};break;
+    case 'SessionsService.SearchContent': result=[{text:'Review these changes',title:'Test session',session:'1',agent:'codex',at:new Date().toISOString(),project:'/work/test'}];break;
+    case 'BrainService.Search': return r.fulfill({status:500,body:'Fixture vault unavailable'});
+    case 'HiveService.BugHuntModels': result=models;break;
+    case 'OverviewService.Get': case 'OverviewService.GetProject': result = { agents: [], recent: [], daily: [], generatedAt: new Date().toISOString() }; break;
+    case 'BoardService.Get': result = { items: [], started: false, concurrency: 2 }; break;
+    case 'RecoveryService.State': result = { revision: 'fixture', items: [], decided: true, invalid: false, problem: '', ui: {tabs:[]} }; break;
+    case 'RecoveryService.Current': result = { tabs: [], ui: {tabs:[]} }; break;
+    case 'UpdateService.Status':result={version:'v0.25.0',phase:'idle',newer:false,dev:false,canRestart:true,targets:[],replaced:[]};break;
+  }
+  await r.fulfill({contentType:'application/json',body:JSON.stringify(result)});
+});
+const dial=page.getByRole('dialog',{name:'Commands',exact:true});
+const input=page.getByLabel('Find a command',{exact:true});
+const search=page.getByLabel('Find a setting',{exact:true});
+const press=key=>page.keyboard.press(key);
+const main=page.locator('main');
+async function open() {
+  await main.focus();await press('Control+Space');await press('Space');await input.waitFor();
+}
+try {
+  await page.setViewportSize({width:3408,height:1380});
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port);
+  await page.getByRole('button',{name:'Browse previews',exact:true}).waitFor();
+  await open();await dial.screenshot({path:out+'/commands.png'});
+  await page.screenshot({path:out+'/commands-desktop.png'});
+  await input.fill('terminal.font_size');await dial.screenshot({path:out+'/setting.png'});
+  await press('Escape');
+  await main.focus();await press('Control+,');await search.waitFor();
+  await page.screenshot({path:out+'/settings-desktop.png'});
+  await page.setViewportSize({width:1536,height:940});
+  await page.screenshot({path:out+'/settings.png'});
+  {
+    await search.fill('updates');
+    await page.getByRole('button',{name:'Open About & updates',exact:true}).last().waitFor();
+    await search.fill('approvals');
+    assert(!calls.includes('ApprovalsService.Inspect'));
+    await search.fill('');await page.getByRole('switch',{name:'Only changed'}).click();
+    await open();await input.fill('terminal.font_size');await press('Enter');
+    await page.locator('[data-setting="terminal.font_size"]:focus').waitFor();
+    const actualWrites = () => writes.filter(([,key])=>key !== 'startup.last');
+    assert.deepEqual(actualWrites(),[]);
+    assert(!await page.getByRole('switch',{name:'Only changed'}).isChecked());
+    await open();await input.fill('terminal.hive_logo');
+    await dial.getByText(/Requires Background/).waitFor();await press('Enter');
+    await page.locator('[data-setting="terminal.hive_logo"]:focus').waitFor();
+    await page.getByRole('button',{name:'Open Background',exact:true}).click();
+    await page.locator('[data-setting="terminal.background"]:focus').waitFor();
+    await search.fill('Obsidian Iris');await press('Enter');
+    await page.locator('[data-setting="sidebar.theme"]:focus').waitFor();
+    const themePicker = page.getByRole('group',{name:'Sidebar theme',exact:true});
+    assert.deepEqual(await themePicker.locator('strong').allTextContents(), [
+      'Glass Leaves','Orion Dark','Industrial Stealth','Aurora Flow','Circuit Nexus',
+      'Hive Wall','Living Spine','Obsidian Iris','Hive Vault','Tidal Glass','Night Scale',
+    ]);
+    const themeLayout = () => themePicker.locator('button').evaluateAll(cards => ({
+      rows:new Set(cards.map(c=>Math.round(c.getBoundingClientRect().top))).size,
+      clipped:cards.some(c=>c.querySelector('.mini-brand').getBoundingClientRect().right>c.querySelector('.sample').getBoundingClientRect().right),
+      tops:cards.map(c=>Math.round(c.querySelector('.sample').getBoundingClientRect().top)),
+    }));
+    const medium = await themeLayout();
+    assert(!medium.clipped && medium.rows===2,'labels fit in two rows on medium screens');
+    const footer = await page.locator('.settings-page .toml').boundingBox();
+    assert(await themePicker.evaluate((el, y) => el.getBoundingClientRect().bottom <= y, footer.y),
+      'jumping to Sidebar theme leaves every button above the sticky footer');
+    await themePicker.screenshot({path:out+'/themes.png'});
+    await page.setViewportSize({width:3408,height:1380});
+    const large = await themeLayout();
+    assert(!large.clipped && large.rows===1 && new Set(large.tops).size===1,'aligned previews on ultrawide');
+    await themePicker.screenshot({path:out+'/themes-large.png'});
+    await page.screenshot({path:out+'/themes-desktop.png'});
+    await page.setViewportSize({width:1536,height:940});
+    await search.fill('views.hidden');
+    await page.locator('[data-setting="views.order"] .lockchip').waitFor();
+    await search.fill('');
+    await open();await press('Alt+3');
+    await dial.getByText('Common settings',{exact:true}).waitFor();
+    await dial.screenshot({path:out+'/common.png'});
+    await input.fill('font');
+    assert.equal(await dial.locator('li[data-row]').count(),3);
+    await dial.screenshot({path:out+'/fonts.png'});
+    await press('Control+j');await press('Control+k');
+    assert.equal(await dial.locator('li.on').getAttribute('data-row'),'0');
+    await press('Alt+4');await input.fill('review');
+    await dial.getByRole('button',{name:/Saved prompt: Review/}).waitFor();
+    await input.fill('zzzz-no-matches');await dial.getByText(/No matches/).waitFor();
+    await press('Tab');await page.getByLabel('Search conversations and notes').fill('review');
+    const conversations=page.getByRole('dialog',{name:'Search conversations'});
+    await conversations.getByRole('button',{name:/Review these changes/}).waitFor();
+    await conversations.getByText(/Fixture vault unavailable/).waitFor();
+    await conversations.getByRole('textbox').fill('new search');await press('Enter');
+    await conversations.waitFor();
+    await press('Escape');
+    await page.locator('main:focus').waitFor();
+    for(const [width,height,scale] of [[1920,1080,1],[1366,768,1],[390,780,1.6],[812,375,1]]) {
+      await page.setViewportSize({width,height});
+      await page.evaluate(s=>document.documentElement.style.setProperty('--ui-scale',String(s)),scale);
+      await open();
+      const box=await dial.boundingBox();
+      assert(box.x>=0 && box.y>=0 && box.x+box.width<=width+1 && box.y+box.height<=height+1);
+      assert(await dial.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await dial.screenshot({path:out+'/commands-'+width+'.png'});
+      if (width <= 820 || height <= 470) {
+        // The preview action is hidden here. Reverse Tab must wrap to the input.
+        await dial.getByRole('button',{name:'Commands',exact:true}).focus();
+        await press('Shift+Tab');
+        assert(await input.evaluate(el=>el===document.activeElement), 'focus wraps past hidden preview');
+      }
+      await press('PageDown');await press('PageDown');
+      await dial.locator('li.on[data-row="12"]').waitFor();
+      await press('Escape');
+    }
+    await page.setViewportSize({width:1536,height:940});
+    await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1'));
+    await open();await input.fill('bug_hunt.model');await press('Enter');
+    const selector=page.getByRole('combobox',{name:'Bug hunt model',exact:true});
+    await selector.waitFor();
+    await page.screenshot({path:out+'/agents.png'});
+    assert.deepEqual(actualWrites(),[]);
+    // A focus refresh that began before a confirmed change may return last.
+    delayRead = true;
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    const oldRead = await reading;
+    await selector.click();await page.getByRole('option',{name:'local/second'}).click();
+    await page.locator('.undo-toast').waitFor();
+    assert.deepEqual(actualWrites(),[['SettingsService.Set','bug_hunt.model','local/second']]);
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('hivemind.settings'))?.['bug_hunt.model']?.value==='local/second');
+    release();
+    await (await oldRead.response()).finished();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.match(await selector.innerText(), /local\/second/, 'old refresh reverted the saved model');
+    for(const missing of [false,true]){
+      if(missing) models=['local/first'];
+      await main.focus();await press('Control+Space');await press('b');
+      const hunt=page.getByRole('dialog',{name:'Bug hunt'});
+      if(missing){
+        await hunt.getByText(/Saved model local\/second is unavailable/).waitFor();
+        await hunt.getByLabel('Repository',{exact:true}).fill('/work/repo');
+        assert(await hunt.getByRole('button',{name:/Start bug hunt/}).isDisabled());
+      }else await hunt.getByRole('combobox',{name:'Model',exact:true}).filter({hasText:'local/second'}).waitFor();
+      await press('Escape');
+    }
+    assert(!calls.includes('HiveService.StartBugHunt'));
+    const rail=page.getByRole('navigation',{name:'Setting groups'});
+    await rail.getByRole('button',{name:'General',exact:true}).click();
+    await rail.getByRole('switch',{name:'Only config.toml'}).click();
+    const view=page.locator('[data-setting="views.order"]');
+    await view.waitFor();
+    assert(await view.getByRole('checkbox').first().isDisabled());
+    assert.equal(await page.locator('[data-setting]').count(),2);
+    await rail.getByRole('switch',{name:'Only config.toml'}).click();
+    await rail.getByRole('button',{name:'Views',exact:true}).click();
+    // A reset of this compound row must leave a hidden list in config.toml alone.
+    values['views.order']={value:['sessions','overview'],source:'ui'};
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    const reset=view.getByRole('button',{name:'Reset Views',exact:true});
+    await reset.click();
+    await page.locator('.undo-toast').getByText('Views reset to default.').waitFor();
+    assert.deepEqual(actualWrites().slice(1),[['SettingsService.Reset','views.order']]);
+    values['views.order']={value:['sessions','overview'],source:'ui'};
+    values['views.hidden']={value:['analytics'],source:'ui'};
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await reset.click();
+    await reset.waitFor({state:'detached'});
+    await page.getByRole('button',{name:'Undo',exact:true}).click();
+    await page.locator('.undo-toast').getByText('Undid Views.').waitFor();
+    assert.deepEqual(actualWrites().slice(-4),[
+      ['SettingsService.Reset','views.order'],['SettingsService.Reset','views.hidden'],
+      ['SettingsService.Set','views.order',['sessions','overview']],['SettingsService.Set','views.hidden',['analytics']],
+    ]);
+    console.log('PASS Commands and Settings, direct navigation, search, prompts, keyboard, partial errors, preferred model and missing model.');
+  }
+  assert.deepEqual(errors,[]);
+} catch(e) {
+  console.error(errors);await page.screenshot({path:out+'/failure.png'});throw e;
+} finally {await browser.close();await server.close()}

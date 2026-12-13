@@ -3,8 +3,10 @@
 package launch
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -56,6 +58,10 @@ type Request struct {
 	// agent's own choice (see Continue). Workspace recovery sets it only
 	// after the user picked that action. Never from JSON.
 	Continue bool `json:"-"`
+	// OpencodeSessionID names a new opencode session before it starts
+	// (opencode --session), so live detection reads it from the command
+	// line. Picked by PickSession, never accepted from RPC.
+	OpencodeSessionID string `json:"-"`
 }
 
 // SpillAt is the longest prompt put on a command line as it is. tmux takes
@@ -64,8 +70,10 @@ const SpillAt = 4 << 10
 
 // Spill moves a long prompt into a file of its own in dir (0600), which the
 // login shell reads into the agent's argument: the command stays short.
-// Files there older than a day are removed.
+// Files there older than a day are removed. Every launch path spills, so a
+// new opencode session's id is picked here too (PickSession).
 func Spill(r Request, dir string) (Request, error) {
+	r = PickSession(r)
 	if len(r.Prompt) <= SpillAt {
 		return r, nil
 	}
@@ -92,6 +100,58 @@ func Spill(r Request, dir string) (Request, error) {
 	return r, nil
 }
 
+// ErrNoAddDirs refuses a launch that needs another writable folder for an
+// agent with no flag for one.
+var ErrNoAddDirs = errors.New("opencode cannot be given extra folders")
+
+// CheckAddDirs is ErrNoAddDirs for an agent that cannot be given another
+// writable folder, nil for one that can. Handover and team need one, so they
+// refuse such an agent before anything starts.
+func CheckAddDirs(kind string) error {
+	if kind == "opencode" {
+		return ErrNoAddDirs
+	}
+	return nil
+}
+
+// opencodeSessionID is the shape of a pre-chosen opencode session id: opencode
+// requires the "ses" prefix (verified against opencode 2.5.0).
+var opencodeSessionID = regexp.MustCompile(`^ses_[A-Za-z0-9]{8,64}$`)
+
+const base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// NewOpencodeSessionID is a fresh opencode session id: "ses_" and 26
+// random base62 characters.
+func NewOpencodeSessionID() string {
+	b := make([]byte, 26)
+	for i := range b {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(base62))))
+		if err != nil {
+			panic(err) // crypto/rand does not fail on supported platforms
+		}
+		b[i] = base62[n.Int64()]
+	}
+	return "ses_" + string(b)
+}
+
+// PickSession gives a new opencode session its id up front; a resume, a
+// continue, another agent or an id already chosen is left as it is.
+func PickSession(r Request) Request {
+	if r.Kind == "opencode" && r.Resume == "" && !r.Continue && r.OpencodeSessionID == "" {
+		r.OpencodeSessionID = NewOpencodeSessionID()
+	}
+	return r
+}
+
+// Conversation is the session a request starts or resumes, when known
+// before it runs.
+func Conversation(r Request) string {
+	if r.Resume != "" {
+		return r.Resume
+	}
+	return r.OpencodeSessionID
+}
+
 // Command is a program to run in a directory.
 type Command struct {
 	Dir  string   `json:"dir"`
@@ -108,6 +168,11 @@ func (c Command) Shell() string {
 
 // Resume is how each CLI resumes a session, as aifzf runs it.
 func Resume(agentID, id, dir string) Command {
+	// Shell quoting keeps an ID in one argument, but the CLI can still
+	// parse a leading dash as an option. Keep provider IDs opaque otherwise.
+	if id == "" || strings.HasPrefix(id, "-") || strings.ContainsAny(id, "\x00\r\n") {
+		return Command{}
+	}
 	switch agentID {
 	case "claude":
 		return Command{Dir: dir, Argv: []string{"claude", "-r", id}}
@@ -117,6 +182,8 @@ func Resume(agentID, id, dir string) Command {
 		return Command{Dir: dir, Argv: []string{"copilot", "--resume=" + id}}
 	case "gemini":
 		return Command{Dir: dir, Argv: []string{"agy", "--conversation", id}}
+	case "opencode":
+		return Command{Dir: dir, Argv: append(InteractiveArgv(agentID), "--session", id)}
 	}
 	return Command{Dir: dir}
 }
@@ -127,21 +194,27 @@ func Resume(agentID, id, dir string) Command {
 // only ever run as the user's explicit choice, never in place of Resume.
 // Empty for an agent without one.
 func Continue(agentID, dir string) Command {
-	if agentID == "gemini" {
+	switch agentID {
+	case "gemini":
 		return Command{Dir: dir, Argv: []string{"agy", "-c"}}
+	case "opencode":
+		return Command{Dir: dir, Argv: append(InteractiveArgv(agentID), "--continue")}
 	}
 	return Command{Dir: dir}
 }
 
 // FirstPrompt is how each CLI takes a first prompt and stays interactive,
 // per its --help: a positional after "--" for claude and codex,
-// --interactive= for copilot (its -p would run headless), -i for agy.
+// --interactive= for copilot (its -p would run headless), -i for agy,
+// --prompt for opencode (its positional is the project directory).
 func FirstPrompt(kind, prompt string) []string {
 	switch kind {
 	case "copilot":
 		return []string{"--interactive=" + prompt}
 	case "gemini":
 		return []string{"-i", prompt}
+	case "opencode":
+		return []string{"--prompt", prompt}
 	}
 	return []string{"--", prompt}
 }
@@ -154,6 +227,13 @@ func InteractiveArgv(kind string) []string {
 		return []string{kind, "--no-alt-screen"}
 	}
 	if b := agent.Binary(kind); b != "" {
+		// Use the OpenCode binary the app detected, including an installation
+		// outside PATH. Otherwise let the login shell try its own PATH.
+		if kind == "opencode" {
+			if path, err := agent.LookPath(b); err == nil {
+				return []string{path}
+			}
+		}
 		return []string{b}
 	}
 	return []string{kind}
@@ -164,7 +244,7 @@ func InteractiveArgv(kind string) []string {
 // started as a guessed command.
 func Supports(kind string) bool {
 	switch kind {
-	case "claude", "codex", "copilot", "gemini":
+	case "claude", "codex", "copilot", "gemini", "opencode":
 		return true
 	}
 	return false
@@ -249,10 +329,21 @@ func WithTerm(r Request, loginShell, home, termName string) (term.Spec, error) {
 			return term.Spec{}, errors.New("explicit reasoning for provider conversation resume is not supported; start the reviewed task prompt instead")
 		}
 	}
-	if r.Continue && len(Continue(r.Kind, "").Argv) == 0 {
-		return term.Spec{}, fmt.Errorf("%s cannot continue the latest conversation in a folder", name)
+	if r.OpencodeSessionID != "" && (r.Kind != "opencode" || r.Resume != "" || r.Continue || !opencodeSessionID.MatchString(r.OpencodeSessionID)) {
+		return term.Spec{}, errors.New("a chosen session id is only for a new opencode session, in opencode's own shape")
 	}
 	title := name + " · " + filepath.Base(dir)
+	if r.Continue {
+		argv := Continue(r.Kind, "").Argv
+		if len(argv) == 0 {
+			return term.Spec{}, fmt.Errorf("%s cannot continue the latest conversation in a folder", name)
+		}
+		if r.Resume != "" || r.Prompt != "" || r.PromptFile != "" || r.Model != "" || len(r.AddDirs) > 0 {
+			return term.Spec{}, errors.New("continuing the latest conversation takes no conversation id, prompt, model or additional directories")
+		}
+		title = name + " · continue latest"
+		return term.Spec{Title: title, Dir: dir, Argv: []string{loginShell, "-lc", fix + "exec " + shell.Join(argv)}}, nil
+	}
 	if r.Kind == "shell" {
 		if fix == "" {
 			return term.Spec{Title: title, Dir: dir, Argv: []string{loginShell, "-l"}}, nil
@@ -273,11 +364,25 @@ func WithTerm(r Request, loginShell, home, termName string) (term.Spec, error) {
 		argv[0] = r.ClaudeExecutable
 		argv = append(argv, "--settings", r.ClaudeCheckpointSettings, "--session-id", r.ClaudeSessionID)
 	}
+	if r.OpencodeSessionID != "" {
+		argv = append(argv, "--session", r.OpencodeSessionID)
+	}
 	if r.CodexReasoning != "" {
 		argv = append(argv, "-c", "model_reasoning_effort="+strconv.Quote(r.CodexReasoning))
 	}
-	if r.Model != "" {
+	if r.Model != "" && r.Kind == "opencode" && r.Resume == "" && !r.Continue {
+		// Only "opencode run" accepts --model in v2.5. The interactive
+		// server must start in this environment to see a per-launch default.
+		content := `OPENCODE_CONFIG_CONTENT={"model":` + strconv.Quote(r.Model) + `}`
+		argv = append([]string{"env", content}, argv...)
+		argv = append(argv, "--standalone")
+	} else if r.Model != "" {
 		argv = append(argv, "--model", r.Model)
+	}
+	if len(r.AddDirs) > 0 {
+		if err := CheckAddDirs(r.Kind); err != nil {
+			return term.Spec{}, err
+		}
 	}
 	for _, d := range r.AddDirs {
 		if !filepath.IsAbs(d) {
@@ -285,17 +390,12 @@ func WithTerm(r Request, loginShell, home, termName string) (term.Spec, error) {
 		}
 		argv = append(argv, "--add-dir", d)
 	}
-	if r.Continue {
-		argv = Continue(r.Kind, "").Argv
-		if r.Resume != "" || r.Prompt != "" || r.PromptFile != "" {
-			return term.Spec{}, errors.New("continuing the latest conversation takes no conversation id or prompt")
-		}
-		title = name + " · continue latest"
-		return term.Spec{Title: title, Dir: dir, Argv: []string{loginShell, "-lc", fix + "exec " + shell.Join(argv)}}, nil
-	}
 	switch {
 	case r.Resume != "":
 		argv = Resume(r.Kind, r.Resume, "").Argv
+		if len(argv) == 0 {
+			return term.Spec{}, errors.New("invalid conversation ID for resume")
+		}
 		if r.Kind == "codex" {
 			argv = append(append(InteractiveArgv(r.Kind), permissionFlags...), "resume", r.Resume)
 		}
@@ -310,6 +410,8 @@ func WithTerm(r Request, loginShell, home, termName string) (term.Spec, error) {
 			cmd = shell.Join(argv) + " --interactive=" + read
 		case "gemini":
 			cmd = shell.Join(argv) + " -i " + read
+		case "opencode":
+			cmd = shell.Join(argv) + " --prompt " + read
 		}
 		return term.Spec{Title: title, Dir: dir, Argv: []string{loginShell, "-lc", fix + "exec " + cmd}}, nil
 	case r.PromptFile != "":

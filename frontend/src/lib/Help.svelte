@@ -25,7 +25,7 @@
   const NEW_TERMINAL: [string, string[]][] = [
     ["Open what the dialog shows", ["Enter"]],
     ["Open from any button", ["Ctrl Enter"]],
-    ["Agent: Claude Code, Codex, Copilot CLI, Gemini, Shell", ["c", "x", "p", "g", "s"]],
+    ["Agent: Claude Code, Codex, Copilot CLI, Gemini, opencode, Shell", ["c", "x", "p", "g", "o", "s"]],
     ["Placement: window, split right, split down, tab", ["w", "r", "d", "t"]],
     ["Repository: favourite or recent folder", ["1–9"]],
     ["Find folder, model, window name", ["f", "m", "n"]],

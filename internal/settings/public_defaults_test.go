@@ -151,9 +151,9 @@ func TestVoiceLanguages(t *testing.T) {
 	}
 }
 
-// Group ids are the names the Settings view shows, in its rail order.
+// The schema has a stable group order. The Settings rail arranges groups by task.
 func TestGroupsAreDisplayNames(t *testing.T) {
-	order := []string{"Appearance", "Sidebar", "Terminals", "Agents", "Startup", "Notifications", "Keyboard", "Voice", "Knowledge", "About"}
+	order := []string{"Appearance", "Sidebar", "Terminals", "Agents", "Views", "Startup", "Notifications", "Keyboard", "Voice", "Knowledge", "About"}
 	last := -1
 	for _, d := range defs {
 		at := slices.Index(order, d.Group)
@@ -165,7 +165,7 @@ func TestGroupsAreDisplayNames(t *testing.T) {
 		}
 		last = at
 	}
-	for key, group := range map[string]string{"defaults.agent": "Agents", "defaults.codex_permissions": "Agents", "startup.recovery": "Startup", "views.order": "Startup", "startup.view": "Startup"} {
+	for key, group := range map[string]string{"defaults.agent": "Agents", "defaults.codex_permissions": "Agents", "startup.recovery": "Startup", "views.order": "Views", "startup.view": "Startup"} {
 		if g := def(t, key).Group; g != group {
 			t.Errorf("%s in %s, want %s", key, g, group)
 		}

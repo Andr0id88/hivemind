@@ -129,29 +129,21 @@ recovers. Reused process IDs, changed panes and stale targets are refused.
 
 ## Sidebar wire and navigation
 
-**Settings → Sidebar → Sidebar theme** provides a visual picker for Glass Leaves
-(the default), Orion Dark, Aurora Flow, Circuit Motion, Hive Spine, Hive Wall,
-Living Spine, Obsidian Iris, Hive Vault, Tidal Glass and Night Scale. Presets
-change the sidebar frame, panels, selection treatment and decorative artwork.
-Living Spine, Obsidian Iris, Hive Vault, Tidal Glass and Night Scale also
-respond to hover, focus and selection.
+**Settings → Sidebar → Sidebar theme** offers 11 choices. Glass Leaves is
+the default. Orion Dark, Industrial Stealth, Aurora Flow and Circuit Nexus
+use angular frames, machined edges, flowing light and etched traces.
+Hive Wall uses a full-height scene. Living Spine, Obsidian Iris, Hive Vault,
+Tidal Glass and Night Scale respond to focus, hover and selection.
 
-Each preset has its own frame and surfaces, not just an accent change. Orion
-keeps a nearly black surface with an angular cyan frame and a diagonal band of
-lit hexagons. Aurora uses fine blue-violet strands. Circuit Motion plays slow
-cyan pulses along routed traces while the sidebar is visible and motion is
-allowed, and shows a still frame otherwise. The optional themes use detailed
-raster artwork; Glass Leaves keeps its own artwork and cable. Artwork fills the
-navigation surface, adapts to the available height and recedes when the window
-is too short, so controls retain their space. Agent usage meters keep their
-cyan reading colour independently of decorative accents.
+The artwork adapts to the available height, leaving space for controls in
+short windows. Agent usage meters keep their cyan colour independently of
+decorative accents.
 
 **Accent colour** can follow the theme or use Ice, Cyan, Gold, Violet or Green.
 **Glow strength** offers Subtle, Balanced and Vivid. These preferences save
 independently, apply immediately and can each be reset. A value set in
-`config.toml` remains locked in the UI. A theme an older version saved but this
-version no longer offers is ignored: from Settings the sidebar returns to Glass
-Leaves, and from `config.toml` Settings also lists it as a problem to fix.
+`config.toml` remains locked in the UI. See [Settings](settings.md#older-sidebar-preferences)
+for the four retired themes and their replacements.
 Provider logos and attention colours retain their meaning; terminal and
 workspace appearance are separate.
 Artwork yields its space in short windows. Workspace atmosphere and Reduce

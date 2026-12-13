@@ -497,11 +497,12 @@ func TestProposalRefusesAntigravityBeforeQuota(t *testing.T) {
 }
 
 // An instruction proposal's Agents are the agents its shared source's
-// targets are read by, Gemini included, not a fixed list of three; the
-// prompt and the portability checks name every agent too.
+// targets are read by, Gemini and opencode included, not a fixed list of
+// three; the prompt and the portability checks name every agent too.
 func TestInstructionProposalNamesEveryAgentThatReadsIt(t *testing.T) {
 	p, _, req := proposalFixture(t)
 	p.Library.Homes.Antigravity = filepath.Join(p.Library.Homes.Home, ".gemini", "antigravity-cli")
+	p.Library.Homes.OpencodeConfig = filepath.Join(p.Library.Homes.Home, ".config", "opencode")
 	j, err := p.prepare(req)
 	if err != nil {
 		t.Fatal(err)
@@ -516,16 +517,16 @@ func TestInstructionProposalNamesEveryAgentThatReadsIt(t *testing.T) {
 	if !slices.Equal(j.Agents, agent.IDs) {
 		t.Errorf("project agents = %v, want %v", j.Agents, agent.IDs)
 	}
-	// Without a Gemini home, its file is no target: three agents read it.
+	// Without a Gemini home, its file is no target: the others read it.
 	p.Library.Homes.Antigravity = ""
 	req.Scope = "global"
 	if j, err = p.prepare(req); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(j.Agents, []string{"claude", "codex", "copilot"}) {
+	if !slices.Equal(j.Agents, []string{"claude", "codex", "copilot", "opencode"}) {
 		t.Errorf("global agents without Gemini = %v", j.Agents)
 	}
-	const every = "Claude, Codex, Copilot and Gemini"
+	const every = "Claude, Codex, Copilot, Gemini and opencode"
 	if prompt := proposalPrompt(j); !strings.Contains(prompt, "portable across "+every) {
 		t.Errorf("prompt does not name every agent:\n%s", prompt)
 	}

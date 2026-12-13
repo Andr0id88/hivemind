@@ -11,6 +11,9 @@ export interface Command {
   /** Shown in the palette; list movement and the like are keys only. */
   palette?: boolean;
   description?: string;
+  keywords?: string;
+  settingKey?: string;
+  settingGroup?: string;
   label?: () => string;
   status?: () => string;
   available?: () => boolean;

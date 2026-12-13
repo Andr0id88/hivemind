@@ -172,7 +172,10 @@ try {
   assert.deepEqual(positions[archived.id], { index: 1, mode: 'large' });
   await openLibrary(); await resumeReview(active.title);
   await dialog().getByRole('button', { name: /^Unpick image/ }).waitFor();
-  await dialog().getByRole('button', { name: 'Finish review', exact: true }).click();
+  // A shortcut may arrive outside the dialog if another view moved focus.
+  await page.locator('main').focus();
+  await page.keyboard.press('Escape');
+  await dialog().waitFor({ state: 'hidden' });
   await waitCalls('PreviewService.Close'); assert.deepEqual(closed, [active.id], 'finished a different review');
 
   // Simulate app restart, with the same persisted service history and position.

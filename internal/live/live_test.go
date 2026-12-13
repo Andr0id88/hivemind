@@ -4,8 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Andr0id88/hivemind/internal/launch"
 )
 
 func TestClassify(t *testing.T) {
@@ -213,5 +216,76 @@ func TestClaudesOwnFileWinsOverAnInheritedEnvironment(t *testing.T) {
 	}
 	if got := pickSession("codex", "", "from-args", ""); got != "from-args" {
 		t.Errorf("codex: %q", got)
+	}
+}
+
+// opencode's background service runs as the same binary; it holds no
+// session and is never one. The TUI is.
+func TestClassifyOpencodeIgnoresService(t *testing.T) {
+	cases := []struct{ comm, args, want string }{
+		{"opencode", "opencode serve --service", ""},
+		{"opencode", "/home/u/.opencode/bin/opencode serve --service", ""},
+		// Hivemind's headless runs (and any opencode run) answer once and
+		// exit: no terminal session to jump to.
+		{"opencode", "/home/u/.opencode/bin/opencode run --standalone --agent hivemind-readonly --format json --archived --title Hivemind run -- review", ""},
+		{"opencode", "opencode run hi", ""},
+		{"opencode", "opencode --print-logs --log-level info serve --service", ""},
+		{"opencode", "opencode --log-level=error run hello", ""},
+		{"opencode", "opencode --prompt run hi", "opencode"},
+		{"opencode", "opencode --standalone --session ses_12345678", "opencode"},
+		{"opencode", "opencode /work", "opencode"},
+		{"opencode", "opencode", "opencode"},
+		{"opencode", "opencode --session ses_da893ce6effe1hA1QN0nYNBHz0", "opencode"},
+		{"opencode", "opencode --prompt serve", "opencode"},
+		{"vim", "vim opencode.go", ""},
+	}
+	for _, c := range cases {
+		if got := Classify(c.comm, c.args); got != c.want {
+			t.Errorf("Classify(%q, %q) = %q, want %q", c.comm, c.args, got, c.want)
+		}
+	}
+	if !Supports("opencode") {
+		t.Error("opencode is not recognised")
+	}
+}
+
+func TestSessionFromArgsOpencode(t *testing.T) {
+	const id = "ses_da893ce6effe1hA1QN0nYNBHz0"
+	cases := []struct{ args, want string }{
+		{"opencode -s " + id, id},
+		{"opencode --session " + id, id},
+		{"/home/u/.opencode/bin/opencode --session " + id + " --standalone --prompt hi", id},
+		{"opencode -p prompt --session " + id, ""},
+		{"opencode --session=" + id, id},
+		{"opencode -s=" + id, id},
+		{"opencode", ""},
+		{"opencode --continue", ""},
+		{"opencode --session", ""},
+		{"opencode --session my-custom-id-123", ""},
+		{"opencode --session ses_short", ""},
+		{"opencode --session af4824d1-9e45-4b09-9877-be3ed4e65739", ""},
+		{"opencode --prompt --session " + id, ""}, // a prompt, not the flag
+	}
+	for _, c := range cases {
+		if got := sessionFromArgs("opencode", c.args); got != c.want {
+			t.Errorf("sessionFromArgs(opencode, %q) = %q, want %q", c.args, got, c.want)
+		}
+	}
+	if got := sessionFromArgs("claude", "claude -r "+id); got != "" {
+		t.Errorf("claude took an opencode id: %q", got)
+	}
+}
+
+// The id Hivemind picks for a new opencode session is one live reads back
+// from the command line, and one opencode takes ("ses" first).
+func TestPickedOpencodeIDIsRecognised(t *testing.T) {
+	for range 100 {
+		id := launch.NewOpencodeSessionID()
+		if !strings.HasPrefix(id, "ses") || !opencodeSessionID.MatchString(id) {
+			t.Fatalf("picked %q is not read back", id)
+		}
+		if got := sessionFromArgs("opencode", "opencode --session "+id); got != id {
+			t.Fatalf("read %q from a launch with %q", got, id)
+		}
 	}
 }

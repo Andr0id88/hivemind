@@ -11,6 +11,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"runtime"
@@ -99,9 +101,13 @@ func (s *Scanner) Scan(ctx context.Context) Report {
 	}
 	lists := make([]listing, len(s.adapters))
 	total := 0
+	listedDatabases := make(map[string]bool)
 	for i, a := range s.adapters {
 		srcs, err := a.Sources()
 		lists[i] = listing{srcs, err}
+		if db, ok := a.(agent.SessionDatabase); ok && err == nil {
+			listedDatabases[db.SessionDatabase()] = true
+		}
 		total += len(srcs)
 		for _, src := range srcs {
 			listed[src.Path] = true
@@ -119,7 +125,9 @@ func (s *Scanner) Scan(ctx context.Context) Report {
 	for i, a := range s.adapters {
 		ar := AgentReport{ID: a.ID()}
 		srcs, err := lists[i].srcs, lists[i].err
-		if err != nil {
+		// A listing that collided with the agent's own write is retried
+		// next scan and, like such a read, not reported.
+		if err != nil && !errors.Is(err, agent.ErrRetry) {
 			ar.Err = err.Error()
 		}
 		// Files are read and parsed in parallel: parsing is the cost, and
@@ -176,12 +184,21 @@ func (s *Scanner) Scan(ctx context.Context) Report {
 	}
 	// Files no adapter lists any more and that are gone: a deleted
 	// transcript, which the adapters' directory walks simply stop finding.
+	// A session inside a shared database never stats on its own: it is
+	// gone when its database is, or when its own successful listing no
+	// longer names it. A listing that failed (the database was busy)
+	// says nothing, so its sessions keep their rows while the file exists.
 	if known, err := s.store.Files(); err == nil {
 		for _, path := range known {
 			if listed[path] {
 				continue
 			}
-			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) && s.store.ResetFile(path) == nil {
+			_, statErr := agent.StatFile(path)
+			gone := errors.Is(statErr, os.ErrNotExist)
+			if db, session := agent.SplitSessionPath(path); session != "" && statErr == nil && listedDatabases[db] {
+				gone = true
+			}
+			if gone && s.store.ResetFile(path) == nil {
 				r.Removed++
 			}
 		}
@@ -252,16 +269,25 @@ func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skippe
 	return true, skipped, nil
 }
 
-// whole reads a source that is not lines, all at once. Its file and the
-// files it names in Also together decide whether it changed: the summed
-// size and the latest modification, so a database whose write-ahead log
-// grew is read again though the database file itself did not change. A
-// source none of whose files exist is forgotten.
+// whole reads a source and checks its companion files in Also. For a
+// database session, Modified stores a change token covering each file's
+// identity, size and mtime. Other sources use the newest mtime. Forget
+// a source when none of its files exist.
 func (s *Scanner) whole(src agent.Source, agentID string) (read bool, skipped int, err error) {
 	var inode uint64
 	var size, modified int64
 	exists := false
-	for i, p := range append([]string{src.Path}, src.Also...) {
+	// A session inside a shared database is its database: the inode is
+	// the real file's, which Also usually names too and is counted once.
+	file, session := agent.SplitSessionPath(src.Path)
+	revision := fnv.New64a()
+	files := []string{file}
+	for _, p := range src.Also {
+		if p != file {
+			files = append(files, p)
+		}
+	}
+	for i, p := range files {
 		info, err := os.Stat(p)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -270,11 +296,21 @@ func (s *Scanner) whole(src agent.Source, agentID string) (read bool, skipped in
 			return false, 0, err
 		}
 		exists = true
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && i == 0 {
-			inode = st.Ino
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			if i == 0 {
+				inode = st.Ino
+			}
+			if session != "" {
+				// A replacement WAL can preserve both the aggregate size and the
+				// newest modification time. Include each file's identity separately.
+				fmt.Fprintf(revision, "%d/%d/%d/%d/%d;", i, st.Dev, st.Ino, info.Size(), info.ModTime().UnixNano())
+			}
 		}
 		size += info.Size()
 		modified = max(modified, info.ModTime().UnixNano())
+	}
+	if session != "" {
+		modified = int64(revision.Sum64())
 	}
 	prev, known, err := s.store.File(src.Path)
 	if err != nil {

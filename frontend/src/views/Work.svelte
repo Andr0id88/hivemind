@@ -60,6 +60,7 @@
   let agent = $state(defaultAgent()); // "" is Auto: the board picks
   let prompt = $state("");
   let concurrency = $state(2);
+  let savingConcurrency = false;
   let detail = $state<TaskDetail>();
   let showRecord=$state(false),queueControls=$state(false),composing=$state(false),query=$state(''),filter=$state('all'),allAttention=$state(false),inspectorClosed=$state(false);
   const landing=$derived(['tasks','overview','attention'].includes(nav.workTab));
@@ -91,7 +92,8 @@
     try {
       const [t, b] = await Promise.all([listTasks(), getBoard()]);
       if (!alive || mine !== seq) return;
-      tasks = t ?? []; board = b; concurrency = b.concurrency; readError = "";
+      tasks = t ?? []; board = b; readError = "";
+      if (!savingConcurrency) concurrency = b.concurrency;
       openRequestedTask();
       openRequestedBoard();
     } catch (e) { if (alive && mine === seq) readError = errText(e); }
@@ -109,10 +111,32 @@
   });
   // A change in what an agent does shows on its task at once.
   $effect(() => { void inbox.all;void fresh.rev;if(active)untrack(refresh); });
-  $effect(() => {
-    const n = concurrency;
-    if (board && n !== board.concurrency) setBoardConcurrency(n).then(refresh, (e) => (error = errText(e)));
-  });
+  // Only a user choice starts a write. Keep the latest selection through
+  // polls, and serialize rapid changes so an older write cannot win.
+  async function chooseConcurrency(value: number) {
+    if (!board || value === concurrency) return;
+    concurrency = value;
+    if (savingConcurrency) return;
+    savingConcurrency = true;
+    try {
+      for (;;) {
+        const requested = concurrency;
+        try {
+          await setBoardConcurrency(requested);
+        } catch (e) {
+          if (requested === concurrency) {
+            error = errText(e);
+            concurrency = board.concurrency;
+            break;
+          }
+        }
+        if (requested === concurrency) break;
+      }
+    } finally {
+      savingConcurrency = false;
+      if (alive) void refresh();
+    }
+  }
 
   type Entry=WorkspaceRow;
   const entries=$derived(workspaceRows(tasks,board?.items??[],project.dir));
@@ -253,7 +277,7 @@
  <div class="work-content" hidden={!showingWork}>
   {#if landing}
    <div class="scopebar"><div class="scope"><strong title={project.dir||'Every project'}>{project.dir?base(project.dir):'All projects'}</strong><span>Tasks and results {project.dir?'in this project':'across projects'}</span></div><div class="queue-status"><span>{board?(board.started?'Queue running':'Queue paused'):'Queue unavailable'}{board?` · ${board.concurrency} concurrent slots`:''}</span><button class="textbutton" onclick={()=>queueControls=!queueControls} aria-expanded={queueControls}>Queue controls</button></div></div>
-   {#if queueControls}<section class="queue-controls" aria-label="Queue controls"><span class="hint">Queue controls apply to all projects. Starting the queue runs released work; held issues still need an explicit start or release.</span><Segmented label="At a time" bind:value={concurrency} options={[1,2,3,4].map(n=>({value:n,label:`${n} at a time`}))}/><Button onclick={toggleBoard} disabled={!board||!!readError}>{board?.started?'Pause queue':'Run queue'} <kbd>s</kbd></Button></section>{/if}
+   {#if queueControls}<section class="queue-controls" aria-label="Queue controls"><span class="hint">Queue controls apply to all projects. Starting the queue runs released work; held issues still need an explicit start or release.</span><Segmented label="At a time" bind:value={() => concurrency, chooseConcurrency} options={[1,2,3,4].map(n=>({value:n,label:`${n} at a time`}))}/><Button onclick={toggleBoard} disabled={!board||!!readError}>{board?.started?'Pause queue':'Run queue'} <kbd>s</kbd></Button></section>{/if}
    {#if board?.stopped}<Notice kind="warn">The queue stopped: {board.stopped}. Inspect the problem before starting it again.</Notice>{/if}
    {#if loaded&&board}<div class="summary" aria-label="Work summary"><div><strong>{currentEntries.filter(e=>e.working).length}</strong><span>Working</span></div><div><strong>{inbox.error||!inbox.loaded?'?':waiting.length+unmatchedNeeds.length}</strong><span>Needs attention</span></div><div><strong>{currentEntries.filter(e=>e.inspect).length}</strong><span>To inspect</span></div><div><strong>{held.length}</strong><span>Held in queue</span></div></div>{/if}
    {#if inbox.error}<ReadFailure what="live requests" error={inbox.error} retry={()=>inbox.refresh()} retained={waiting.length>0}/>{/if}

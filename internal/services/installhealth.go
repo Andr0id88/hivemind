@@ -74,7 +74,7 @@ func (s *InstallHealthService) Get() InstallHealth {
 		row := InstallHealthItem{ID: "agent-" + a.ID(), Label: label, Status: "missing", Detail: notFound, Action: "Install this agent if wanted, or make its executable available on the app's PATH."}
 		// LookPath examines files and executable bits. Unlike Adapter.Probe it never
 		// invokes --version, which can create session files for some providers.
-		binary, err := exec.LookPath(agent.Binary(a.ID()))
+		binary, err := agent.LookPath(agent.Binary(a.ID()))
 		if err == nil {
 			row.Status = "ok"
 			row.Path = binary

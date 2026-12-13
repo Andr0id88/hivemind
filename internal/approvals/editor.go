@@ -133,6 +133,8 @@ func (e *Editor) target(scope, who, path string) (Source, string, error) {
 		}
 	case "gemini":
 		return Source{}, "", errors.New("Gemini's permissions are changed in agy (/permissions); Hivemind only shows them")
+	case "opencode":
+		return Source{}, "", errors.New("opencode's permissions are changed in its opencode.json; Hivemind only shows them")
 	default:
 		return Source{}, "", errors.New("choose Claude, Codex or Copilot")
 	}

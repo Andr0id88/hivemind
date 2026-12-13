@@ -131,20 +131,21 @@ test("the primary menu teaches daily workspace actions including team roles; nav
   assert.deepEqual(leaderCompletions(DEFAULT_BINDINGS), [
     { key: "v", command: "voice.open" },
     { key: "s", command: "sessions.open" }, { key: "t", command: "terminal.switch" },
-    { key: "n", command: "terminal.new" }, { key: "a", command: "agent.menu" }, { key: "p", command: "prompts.saved" },
+    { key: "n", command: "terminal.new" }, { key: "a", command: "agent.menu" }, { key: "b", command: "bug.hunt" }, { key: "p", command: "prompts.saved" },
     { key: "w", command: "agents.working" }, { key: "j", command: "needs.next" }, { key: "space", command: "palette.open" },
     { key: "r", command: "team.start" }, { key: "d", command: "project.choose" }, { key: "i", command: "issues.menu" }, { key: "u", command: "urls.open" }, { key: "m", command: "navigation.menu" },
   ]);
   const listed = new Map(completions(DEFAULT_BINDINGS.filter((b) => b.scope === "global"), "leader").map((c) => [c.key, c.command]));
-  for (const [key, command] of Object.entries({ s: "sessions.open", t: "terminal.switch", w: "agents.working", a: "agent.menu", i: "issues.menu", u: "urls.open", n: "terminal.new", e: "terminal.continue", "]": "terminal.next", "[": "terminal.prev", p: "prompts.saved", P: "prompts.open", space: "palette.open", "?": "help.show" })) {
+  for (const [key, command] of Object.entries({ s: "sessions.open", t: "terminal.switch", w: "agents.working", a: "agent.menu", b: "bug.hunt", i: "issues.menu", u: "urls.open", n: "terminal.new", e: "terminal.continue", "]": "terminal.next", "[": "terminal.prev", p: "prompts.saved", P: "prompts.open", space: "palette.open", "?": "help.show" })) {
     assert.equal(listed.get(key), command);
   }
   for (const b of DEFAULT_BINDINGS.filter((b) => b.scope === "global")) {
-    if (!["go.sessions", "go.terminals", "go.analytics", "go.tasks", "inbox.show", "preview.show", "view.input", "go.brain"].includes(b.command))
+    if (!["go.sessions", "go.terminals", "go.analytics", "go.tasks", "go.board", "inbox.show", "preview.show", "view.input", "go.brain"].includes(b.command))
       for (const k of b.keys.filter((k) => k.startsWith("g "))) assert.equal(listed.get(k.slice(2)), b.command);
   }
   assert.ok(DEFAULT_BINDINGS.find(b => b.command === "inbox.show")?.keys.includes("g u"));
   assert.ok(DEFAULT_BINDINGS.find(b => b.command === "preview.show")?.keys.includes("g v"));
+  assert.equal(completions(DEFAULT_BINDINGS, "g").find(c => c.key === "b")?.command, "go.board");
   assert.equal(completions(DEFAULT_BINDINGS, "g").find(c => c.key === "p")?.command, "preview.show");
 });
 

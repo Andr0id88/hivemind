@@ -2,11 +2,11 @@
 
 At startup, **Resume last workspace** offers individual sessions. **Start fresh**
 opens the app without attaching or launching any saved session. Unselected and
-unavailable entries remain under **Settings → Startup → Review workspace
+unavailable entries remain under **Settings → Workspace → Review workspace
 recovery**, with Retry and Remove actions. Removing a recovery entry never kills
 its process. Escape at startup has the same deferral behavior as Start fresh.
 
-**Settings → Startup → Workspace recovery at startup** offers **Ask at
+**Settings → Workspace → Workspace recovery at startup** offers **Ask at
 startup** (the default), **Resume automatically**, and **Start fresh**. The
 corresponding `startup.recovery` values in config.toml are `"ask"`, `"automatic"`,
 and `"fresh"`. Automatic restore only attempts available entries; failures remain

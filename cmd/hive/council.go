@@ -50,9 +50,9 @@ func setupCouncil(fs *flag.FlagSet) func(*call) error {
 			return err
 		}
 		// The window's Agent menu runs this command too: its council.leave_out
-		// setting applies here as it does there.
-		leaveOut := settings.New(prefs.Open(filepath.Join(c.paths.Data, "prefs.json")), userconfig.DefaultPath()).List("council.leave_out")
-		ask, who, why := council.Plan(ov.Agents, r.Available, leaveOut...)
+		// and council.include settings apply here as they do there.
+		st := settings.New(prefs.Open(filepath.Join(c.paths.Data, "prefs.json")), userconfig.DefaultPath())
+		ask, who, why := council.Plan(ov.Agents, r.Available, st.List("council.leave_out"), st.List("council.include"))
 		if len(ask) < 2 {
 			fmt.Fprintln(c.err, "hive: a council needs two agents or more installed and not left out (Settings, Agents)")
 			return errSilent

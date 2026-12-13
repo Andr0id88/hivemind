@@ -93,10 +93,14 @@ var readers = map[string]func(line []byte, w *writer){
 
 // Build reads path from offset from (from 0 when the file is now shorter)
 // up to its last complete line. An Antigravity conversation is a database,
-// read by step instead (buildAntigravity).
+// read by step instead (buildAntigravity); an opencode session is read by
+// message (buildOpencode).
 func Build(agent, path string, from int64, maxBytes int) (Digest, error) {
-	if agent == "gemini" {
+	switch agent {
+	case "gemini":
 		return buildAntigravity(path, from, maxBytes)
+	case "opencode":
+		return buildOpencode(path, from, maxBytes)
 	}
 	read, ok := readers[agent]
 	if !ok {

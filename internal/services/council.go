@@ -36,7 +36,7 @@ func (s *CouncilService) Plan() (CouncilPlan, error) {
 	if err != nil {
 		return CouncilPlan{}, err
 	}
-	ask, synth, why := council.Plan(ov.Agents, s.runner.Available, s.leaveOut()...)
+	ask, synth, why := council.Plan(ov.Agents, s.runner.Available, s.list("council.leave_out"), s.list("council.include"))
 	return CouncilPlan{Agents: ask, Synth: synth, Why: why, Runs: council.Runs(ask)}, nil
 }
 
@@ -50,12 +50,13 @@ func (s *CouncilService) Ask(question, dir string, plan CouncilPlan) (council.Vi
 	return s.councils.View(c), nil
 }
 
-// leaveOut is who the council.leave_out setting keeps off the council.
-func (s *CouncilService) leaveOut() []string {
+// list is a council setting: council.leave_out keeps agents off the
+// council, council.include brings manual agents on.
+func (s *CouncilService) list(key string) []string {
 	if s.settings == nil {
 		return nil
 	}
-	return s.settings.List("council.leave_out")
+	return s.settings.List(key)
 }
 
 func (s *CouncilService) List(n int) []council.View { return s.councils.List(n) }

@@ -42,6 +42,7 @@ func TestSettlePaneKeepsThePaneWhenAskedOrUnsure(t *testing.T) {
 	}{
 		{"keep", handover.Done, true, fakePane{conversation: "c", onPane: true}, "kept with --keep"},
 		{"no conversation", handover.Done, false, fakePane{onPane: true}, "conversation ID not found"},
+		{"invalid id", handover.Done, false, fakePane{conversation: "--help", onPane: true}, "invalid conversation ID"},
 		{"closed early", handover.Closed, false, fakePane{conversation: "c", onPane: true}, "closed before it finished"},
 		{"partner gone from pane", handover.Done, false, fakePane{conversation: "c"}, "no longer runs"},
 		{"close failed", handover.Done, false, fakePane{conversation: "c", onPane: true, killErr: errors.New("boom")}, "boom"},

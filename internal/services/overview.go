@@ -16,6 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/Andr0id88/hivemind/internal/agent"
+	"github.com/Andr0id88/hivemind/internal/agent/opencode"
 	"github.com/Andr0id88/hivemind/internal/ingest"
 	"github.com/Andr0id88/hivemind/internal/overview"
 )
@@ -151,7 +152,11 @@ func (s *OverviewService) loop(ctx context.Context) {
 		}
 		// hive tap enable/disable edits these, outside every watched tree.
 		w.Add(filepath.Dir(s.hub.Paths.Settings))
+		if err := w.Add(opencodeWatch()); err != nil {
+			slog.Debug("watch", "dir", opencodeWatch(), "error", err)
+		}
 	}
+	ocDir := opencodeWatch()
 	var events chan fsnotify.Event
 	if w != nil {
 		events = w.Events
@@ -171,6 +176,9 @@ func (s *OverviewService) loop(ctx context.Context) {
 		case ev, ok := <-events:
 			if !ok {
 				events = nil
+				continue
+			}
+			if ignoredEvent(ev.Name, ocDir) {
 				continue
 			}
 			if ev.Name == s.hub.Paths.Settings || ev.Name == s.hub.Paths.TapState {
@@ -218,6 +226,22 @@ func (s *OverviewService) roots() []string {
 		filepath.Join(agent.ConfigHomes().Antigravity, "conversations"),
 		s.hub.Paths.Data,
 	}
+}
+
+// opencodeWatch is opencode's data folder, watched on its own rather than
+// as a tree: its sessions are all in opencode.db, and the rest of the
+// folder (logs, snapshots, caches) changes often and holds nothing read.
+func opencodeWatch() string { return agent.ConfigHomes().OpencodeData }
+
+// ignoredEvent is a change in opencode's data folder to anything but its
+// database and the database's write-ahead log, the files its sessions
+// are read from.
+func ignoredEvent(name, opencodeDir string) bool {
+	if filepath.Dir(name) != opencodeDir {
+		return false
+	}
+	db := opencode.Path(opencodeDir)
+	return name != db && name != db+"-wal"
 }
 
 func addTree(w *fsnotify.Watcher, root string) {

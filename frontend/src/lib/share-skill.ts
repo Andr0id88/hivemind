@@ -1,6 +1,8 @@
 // What the Library says before sharing a skill: the agents whose folders a
 // share links into (internal/knowledge ShareSkill). Gemini's link goes into
-// ~/.gemini/config/skills, and only when that folder already exists.
+// ~/.gemini/config/skills, and only when that folder already exists. opencode
+// needs no link of its own: it reads ~/.agents/skills, and a project's
+// .claude/skills.
 import { AGENTS } from "./agents.ts";
 
 function names(): string {

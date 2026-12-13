@@ -158,7 +158,7 @@ func TestLinksStayLinksAndRepoScope(t *testing.T) {
 	repo := filepath.Join(v.homes.Home, "repo", "x")
 	os.MkdirAll(repo, 0o755)
 	rs := Repo(v.cfg, repo)
-	if len(rs.Targets) != 1 || rs.Targets[0].Path != filepath.Join(repo, "AGENTS.md") || !slices.Equal(rs.Targets[0].ReadBy, []string{"claude", "codex", "copilot", "gemini"}) {
+	if len(rs.Targets) != 1 || rs.Targets[0].Path != filepath.Join(repo, "AGENTS.md") || !slices.Equal(rs.Targets[0].ReadBy, []string{"claude", "codex", "copilot", "gemini", "opencode"}) {
 		t.Errorf("repo targets = %+v", rs.Targets)
 	}
 	if filepath.Dir(rs.Source) != filepath.Join(v.cfg, "repos") || strings.ContainsAny(filepath.Base(rs.Source), "/ ") {

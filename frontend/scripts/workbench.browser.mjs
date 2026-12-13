@@ -3,6 +3,8 @@
 import assert from'node:assert/strict';import fs from'node:fs/promises';import{fileURLToPath}from'node:url';import{createServer}from'vite';
 const{chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');const out=process.env.WORKBENCH_REVIEW_DIR||'/tmp/hivemind-workbench';await fs.mkdir(out,{recursive:true});const server=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),logLevel:'error',server:{host:'127.0.0.1',port:0}});await server.listen();const base=`http://127.0.0.1:${server.httpServer.address().port}`;const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN||'/usr/bin/microsoft-edge-stable',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']}),page=await browser.newPage({viewport:{width:1600,height:1000},reducedMotion:'reduce'});page.setDefaultTimeout(12000);const errors=[],calls=[];page.on('pageerror',e=>errors.push(e.message));let fail=false,launchFail=false,empty=false,version=1;
 const repo='/fixture/project',now='2026-11-04T13:00:00Z';const task=(id,title,live,state='open',project=repo)=>({id,title,prompt:title,agent:'codex',repo:project,base:'main',baseCommit:'base1',branch:'task/'+id,worktree:project+'/.worktrees/'+id,created:now,state,live,why:'',activity:'Editing fixture',checkReady:false});let records=[task('working','Improve project search','working'),task('review','Queue keyboard navigation','idle'),task('merged','Retain the selected issue','stopped','merged'),task('other','Other project task','idle','open','/fixture/other')];let items=[{id:'linked',prompt:'Queue keyboard navigation',taskId:'review',repo,agent:'codex',state:'running',created:now,updated:now},{id:'held',title:'Clarify empty-state messages',prompt:'Explain empty states accurately',repo,agent:'claude',state:'queued',held:true,issueUrl:'https://github.com/example/project/issues/7',dependencies:[],created:now,updated:now},{id:'failed',title:'Read queue settings',prompt:'Read queue settings',repo,agent:'codex',state:'failed',note:'Fixture preparation failed',created:now,updated:now}];let started=false,concurrency=2;
+let holdWrite;
+const writes = [];
 await page.route(base+'/',r=>r.fulfill({contentType:'text/html',body:`<html><body><div id="app"></div><script type="module">import{mount}from'/node_modules/.vite/deps/svelte.js';import Fixture from '/scripts/fixtures/workbench.svelte';import '/src/styles/tokens.css';import '/src/app.css';mount(Fixture,{target:document.getElementById('app')});</script></body></html>`}));
 await page.route('**/wails/custom.js',r=>r.fulfill({contentType:'text/javascript',body:''}));
 await page.route('**/src/lib/api/rpc.ts*',r=>r.fulfill({contentType:'text/javascript',body:`export const errText=e=>e.message;export const service=name=>async(method,...args)=>{const r=await fetch('/fixture-rpc',{method:'POST',body:JSON.stringify({name,method,args})});const value=await r.json();if(!r.ok)throw new Error(value.error);return value;};`}));
@@ -11,7 +13,10 @@ case'SettingsService.All':value={values:{},problems:[],path:'/fixture/settings'}
 case'SessionsService.Directories':value=[repo];break;
 case'TaskService.List':if(fail)throw Error('Fixture work read failed');value=empty?[]:records;break;
 case'BoardService.Get':value={started,concurrency,items:empty?[]:items};break;
-case'BoardService.SetStarted':started=args[0];break;case'BoardService.SetConcurrency':concurrency=args[0];break;
+case'BoardService.SetStarted':started=args[0];break;case'BoardService.SetConcurrency':
+  writes.push(args[0]);
+  if (holdWrite) await holdWrite;
+  concurrency=args[0]; break;
 case'InboxService.Get':value=empty?[]:[{agent:'claude',session:'needs',project:repo,title:'Review instruction import',state:'permission',exact:true,why:'Permission requested',since:now,pid:1},{agent:'codex',session:'other-request',project:'/fixture/other',title:'Other request',state:'permission',exact:true,why:'Permission requested',since:now,pid:2}];break;
 case'TaskService.Diff':value={tip:'tip'+version,commits:['Fixture commit '+version],files:['fixture.go'],untracked:[],dirty:false,patch:'diff --git a/fixture.go b/fixture.go\n--- a/fixture.go\n+++ b/fixture.go\n@@ -1 +1 @@\n-old\n+new\n',truncated:false};break;
 case'TaskService.Checks':value={command:'make test',ready:false,reason:'No required check has been run for this task',history:[]};break;
@@ -36,6 +41,27 @@ await row('Queue keyboard navigation').focus();await page.keyboard.press('l');as
 await row('Queue keyboard navigation').click();await selected().getByRole('button',{name:'Checks',exact:true}).click();await selected().getByRole('region',{name:'Required task checks'}).waitFor();await tab('Issues');await tab('Tasks');await selected().getByRole('region',{name:'Required task checks'}).waitFor();version++;await refresh();await selected().getByRole('region',{name:'Required task checks'}).waitFor();await selected().getByRole('button',{name:'Changes',exact:true}).click();await selected().getByText('Fixture commit 2',{exact:false}).waitFor();
 // Literal search, explicit queue actions and immutable held record details.
 await page.getByRole('searchbox',{name:'Find work'}).fill('empty-state');assert.equal(await page.locator('.wrow:visible').count(),1);await row('Clarify empty-state messages').click();await selected().getByText('Held: adding this issue did not start dispatching.',{exact:true}).waitFor();await page.getByRole('searchbox',{name:'Find work'}).fill('');await row('Queue controls').click();await page.getByRole('region',{name:'Queue controls'}).getByText('Queue controls apply to all projects.',{exact:false}).waitFor();await page.getByRole('button',{name:/^Run queue/}).click();assert.equal(started,true);assert.equal(items.find(i=>i.id==='held').held,true,'starting queue never releases held work');await page.getByRole('button',{name:/^Pause queue/}).click();await row('Queue controls').click();
+// A poll with the previous server value must not undo a choice being saved.
+await row('Queue controls').click();
+const write = Promise.withResolvers();
+holdWrite = write.promise;
+const first = page.waitForRequest(r => r.url().endsWith('/fixture-rpc') && JSON.parse(r.postData()).method === 'SetConcurrency');
+await row('3 at a time').click();
+await first;
+// Observe a distinct board change to know the stale response actually rendered.
+started = true;
+await row('Fixture refresh').click();
+await page.getByText(/Queue running · 2 concurrent slots/).waitFor();
+started = false;
+const pressed = await row('3 at a time').getAttribute('aria-pressed');
+await row('4 at a time').click();
+write.resolve();
+holdWrite = null;
+assert.equal(pressed, 'true', 'stale refresh reverted the pending queue limit');
+await page.getByText(/4 concurrent slots/).waitFor();
+assert.deepEqual(writes, [3,4], 'each pending choice is saved once, in order');
+await shot('queue-limit');
+await row('Queue controls').click();
 // New task draft stays in Work across section switches; opening does no writes.
 await row('New task').first().click();await page.getByRole('textbox',{name:'Prompt',exact:true}).fill('Keep this draft while exploring');await page.keyboard.press('Escape');await tab('Teams');await tab('Tasks');await row('New task').first().click();assert.equal(await page.getByRole('textbox',{name:'Prompt',exact:true}).inputValue(),'Keep this draft while exploring');await page.keyboard.press('Escape');
 // Tools keep their own settings. Hidden work does not own queue shortcut or poll.
