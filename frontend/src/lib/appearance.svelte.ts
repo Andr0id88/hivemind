@@ -5,6 +5,12 @@ import { settings } from "./settings.svelte";
 
 const DENSITY: Record<string, number> = { compact: 0.8, comfortable: 1, roomy: 1.2 };
 const BUILT_IN_FONT = getComputedStyle(document.documentElement).getPropertyValue("--font");
+export const desktopMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+export function reducedMotion(): boolean {
+  const motion = settings.get<string>("ui.reduce_motion", "follow-os");
+  return motion === "on" || (motion === "follow-os" && desktopMotion.matches);
+}
 
 function apply() {
   const root = document.documentElement;
@@ -16,16 +22,14 @@ function apply() {
   // A single family is quoted ("Noto Sans"); a list is taken as written.
   const named = font.includes(",") || /^["']/.test(font) ? font : `"${font.replaceAll('"', "")}"`;
   root.style.setProperty("--font", font ? `${named}, ${BUILT_IN_FONT}` : BUILT_IN_FONT);
-  const motion = settings.get<string>("ui.reduce_motion", "follow-os");
-  const reduce = motion === "on" || (motion === "follow-os" && matchMedia("(prefers-reduced-motion: reduce)").matches);
-  if (reduce) root.dataset.motion = "reduce"; else delete root.dataset.motion;
+  if (reducedMotion()) root.dataset.motion = "reduce"; else delete root.dataset.motion;
 }
 
 /** Applies the appearance now, and again on every change. */
 export function startAppearance() {
   apply();
   settings.onChange(apply);
-  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", apply);
+  desktopMotion.addEventListener("change", apply);
 }
 
 /** Steps the UI scale (Ctrl + / Ctrl − outside a terminal); 0 resets it. */

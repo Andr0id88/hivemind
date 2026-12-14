@@ -25,16 +25,41 @@ class Recovery {
   busy = $state(false);
   error = $state("");
   ready = $state(false);
-  async refresh() { this.state = await R<RecoveryState>("State"); }
+  private read = 0;
+  private pollError = $state("");
+  get problem() { return this.error || this.pollError || this.state?.problem; }
+  async refresh() {
+    const read = ++this.read;
+    const state = await R<RecoveryState>("State");
+    if (this.read === read) {
+      this.state = state;
+      this.pollError = "";
+    }
+  }
+  private async adoptCurrent() {
+    const current = await R<Result>("Current");
+    terminals.recover(current.tabs, current.ui);
+    project.dir = current.ui.project || "";
+    this.ready = true;
+  }
+  async poll() {
+    if (!this.ready || this.busy || this.open) return;
+    const request = this.refresh();
+    const read = this.read;
+    try { await request; }
+    catch (e) {
+      if (read === this.read && !this.open && !this.busy) {
+        this.pollError = `Workspace status unavailable. ${errText(e)}`;
+      }
+    }
+  }
   async init() {
     try {
       await this.refresh();
       await settings.ready;
       if (this.state?.decided) {
-        const current = await R<Result>("Current");
-        terminals.recover(current.tabs, current.ui);
-        project.dir = current.ui.project || "";
-        this.ready = true; return;
+        await this.adoptCurrent();
+        return;
       }
       if (!this.state?.items.length && !this.state?.ui.project && !this.state?.problem) { await this.fresh(); return; }
       const mode = settings.get<string>("startup.recovery", "ask");
@@ -46,12 +71,21 @@ class Recovery {
     } catch (e) { this.error = errText(e); this.open = true; }
   }
   async show() {
+    if (this.busy) return;
     this.open = true;
-    try { await this.refresh(); } catch (e) { this.error = errText(e); }
+    this.busy = true;
+    try {
+      await this.refresh();
+      // A reload can fail after the backend has already restored its tabs.
+      // Read those tabs on retry without launching any replacements.
+      if (!this.ready && this.state?.decided) await this.adoptCurrent();
+      this.error = "";
+    } catch (e) { this.error = errText(e); }
+    finally { this.busy = false; }
   }
   dismiss() { if (this.state && !this.state.decided) { void this.fresh(); } else { this.open = false; } }
   async fresh() {
-    if (!this.state) return;
+    if (!this.state || this.busy) return;
     this.busy = true; this.error = "";
     try {
       this.state = await R<RecoveryState>("Fresh", this.state.revision);

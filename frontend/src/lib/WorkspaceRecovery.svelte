@@ -18,7 +18,7 @@
   });
   onMount(() => {
     void recovery.init();
-    const timer = setInterval(() => { if (recovery.ready && !recovery.busy && !recovery.open) void recovery.refresh().catch(() => {}); }, 5000);
+    const timer = setInterval(() => void recovery.poll(), 5000);
     return () => clearInterval(timer);
   });
   $effect(() => {
@@ -56,8 +56,8 @@
       {#if recovery.state?.saved && !recovery.state.saved.startsWith("0001")}
         <p class="muted">Last saved {new Date(recovery.state.saved).toLocaleString()}</p>
       {/if}
-      {#if recovery.error || recovery.state?.problem}
-        <div role="alert"><Notice>{recovery.error || recovery.state?.problem}</Notice></div>
+      {#if recovery.problem}
+        <div role="alert"><Notice>{recovery.problem}</Notice></div>
       {/if}
       {#if recovery.state?.invalid}
         <p>The snapshot cannot be used. Start fresh preserves the invalid file for inspection.</p>
@@ -92,7 +92,7 @@
             </div>
           {/each}
         </fieldset>
-      {:else if recovery.state && !recovery.state.invalid}
+      {:else if recovery.state && !recovery.state.invalid && !recovery.problem && !recovery.busy}
         <p>No sessions waiting for recovery.</p>
       {/if}
 

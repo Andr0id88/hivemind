@@ -124,6 +124,8 @@ var defs = []Def{
 	{Key: "terminal.scrollback", Group: "Terminals", Label: "Scrollback", Kind: Int, Default: 10000, Min: 0, Max: 1_000_000, Step: 1000,
 		Help: "Lines each open terminal keeps for scrolling back in this window."},
 	{Key: "terminal.copy_on_select", Group: "Terminals", Label: "Copy on select", Kind: Bool, Default: true},
+	{Key: "terminal.cursor_blink", Group: "Terminals", Label: "Blink cursor", Kind: Bool, Default: true,
+		Help: "Turn off for a steady cursor and fewer idle redraws. Reduce motion also keeps the cursor steady."},
 	{Key: "terminal.background", Group: "Terminals", Label: "Background", Kind: Enum, Default: "live",
 		Choices: []Choice{{"live", "Live hive"}, {"picture", "Still hive picture"}, {"image", "Your image"}, {"none", "None"}},
 		Help:    "Live hive shows a node for each running agent, with light in its cables while it works; the others stay still."},

@@ -2,6 +2,21 @@ package settings
 
 import "testing"
 
+func TestSteadyCursorDoesNotRequireDisablingArtwork(t *testing.T) {
+	s, path, config := store(t, "")
+	const key = "terminal.cursor_blink"
+	if !s.Bool(key) {
+		t.Fatal("existing terminals should still default to a blinking cursor")
+	}
+	if err := s.Set(key, false); err != nil {
+		t.Fatal(err)
+	}
+	reopened := New(path, config)
+	if reopened.Bool(key) || reopened.String("ui.reduce_motion") != "follow-os" {
+		t.Fatal("cursor choice should persist independently of motion")
+	}
+}
+
 func TestTerminalPreviewPreferencePersists(t *testing.T) {
 	s, path, config := store(t, "")
 	if got := s.String("terminal.preview_mode"); got != "whole" {

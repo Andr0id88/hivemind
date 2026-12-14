@@ -226,7 +226,7 @@
 </script>
 
 {#snippet search()}
-  <div class="search-box"><Icon name="search"/><input class="filter" bind:this={searchField} bind:value={q} onkeydown={searchKeys} placeholder="Search settings, tools and TOML keys" aria-label="Find a setting" spellcheck="false" data-filter/>{#if q}<button type="button" onclick={()=>{q='';searchField?.focus()}} aria-label="Clear search">×</button>{:else}<kbd aria-hidden="true">/</kbd>{/if}</div>
+  <div class="search-box"><Icon name="search"/><input class="filter" bind:this={searchField} bind:value={q} onkeydown={searchKeys} placeholder="Search settings or TOML keys" aria-label="Find a setting" spellcheck="false" data-filter/>{#if q}<button type="button" onclick={()=>{q='';searchField?.focus()}} aria-label="Clear search">×</button>{:else}<kbd aria-hidden="true">/</kbd>{/if}</div>
 {/snippet}
 
 {#snippet changedCard()}
@@ -340,7 +340,7 @@
         <div class="recovery-settings">
           <h4>Saved sessions</h4>
           <p>Review saved sessions, choose which to resume, or remove entries you no longer need.</p>
-          {#if recovery.error || recovery.state?.problem}<Notice>{recovery.error || recovery.state?.problem}</Notice>{/if}
+          {#if recovery.problem}<Notice>{recovery.problem}</Notice>{/if}
           <Button onclick={() => recovery.show()}>Review workspace recovery{recovery.state?.items.length ? ` (${recovery.state.items.length})` : ""}</Button>
         </div>
       {/if}
@@ -407,4 +407,8 @@
  .destinations small{display:block;margin-top:var(--sp-2);font-size:var(--fs-sm);color:var(--text-dim);font-weight:400}
  @container settings (max-width:1200px){.settings-cards{grid-template-columns:minmax(0,1fr)}}
  @container settings (max-width:750px){.layout{grid-template-columns:minmax(0,1fr)}.groups{max-height:none;flex-direction:row;flex-wrap:nowrap;overflow-x:auto;position:static}.sources{flex:none;display:flex;border:0;padding:0}.section-title{display:none}.chips{position:static}.groups button{flex:none;white-space:nowrap;min-height:var(--control-h);padding:var(--sp-3)}.only{flex:none;white-space:nowrap}.settings-page{padding:var(--sp-6) var(--sp-6) 0}.toml{position:static;margin-inline:calc(-1 * var(--sp-6))}.undo-toast{left:var(--sp-6);right:var(--sp-6)}.path{display:none}.changes li{grid-template-columns:minmax(0,1fr) auto}.val{grid-column:1/-1;grid-row:2;white-space:normal}:global(.settings-page .control-header .aside){flex-basis:100%}}
+ @container settings (max-width:490px) {
+   .sources { flex-direction:column; }
+   .groups { align-items:center; }
+ }
 </style>

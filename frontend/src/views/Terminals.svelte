@@ -21,6 +21,7 @@
 
   let host: HTMLDivElement | undefined = $state();
   let dropping = $state(false);
+  const paste = $derived(terminals.paste);
   const background = $derived(settings.get<string>("terminal.background", "live"));
   const backdrop = $derived(backdropOf(background, terminalWallpaper.src));
   const wallpaperOpacity = $derived(settings.get("terminal.wallpaper_opacity", 0.35));
@@ -86,9 +87,11 @@
   // The close question takes the keyboard: Enter closes, Esc goes back to
   // the terminal. A tick later, after the terminal's own focus on show.
   let confirmBox: HTMLDivElement | undefined = $state();
+  let inputWarning: HTMLDivElement | undefined = $state();
   $effect(() => {
-    if (!terminals.closing) return;
-    const t = setTimeout(() => confirmBox?.querySelector<HTMLButtonElement>("button")?.focus(), 0);
+    const box = terminals.closing ? confirmBox : inputWarning;
+    if (!box || keys.modal || popups.count > 0) return;
+    const t = setTimeout(() => box.querySelector("button")?.focus(), 0);
     return () => clearTimeout(t);
   });
   function cancelClose() {
@@ -111,27 +114,38 @@
     </div>
   {/if}
   {#if nav.terminalContext}<TerminalContext />{/if}
-  {#if terminals.active && (terminals.pasted[terminals.active] ?? []).length}
-    {@const shown = terminals.pasted[terminals.active] ?? []}
+  {#if paste?.images.length}
+    {@const shown = paste.images}
     <div class="chips" aria-label="Images pasted into this prompt">
-      {#each shown as p (p.path)}
+      {#each shown as p (p)}
         <span class="chip" title={p.path}>{#if p.url}<img src={p.url} alt="" />{/if}{p.path.split("/").pop()}</span>
       {/each}
       <span class="note">{shown.length === 1 ? "goes" : "go"} with the prompt; deleted after a day</span>
-      <button class="x" onclick={() => terminals.dropChips(terminals.active)} aria-label="Hide pasted images">×</button>
+      <button class="x" onclick={() => paste?.clear()} aria-label="Hide pasted images">×</button>
     </div>
   {/if}
   {#if terminals.closing}
     {@const c = terminals.closing}
     <div class="confirm" role="alertdialog" tabindex="-1" aria-label="Close this terminal?" bind:this={confirmBox}
       onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelClose(); } }}>
-      <span>{#if c.what}<code>{c.what}</code> is still running.{:else}Close this terminal?{/if} Closing hangs up on it.</span>
-      <Button size="sm" variant="primary" onclick={() => terminals.close(c.id)}>Close</Button>
-      <Button size="sm" onclick={cancelClose}>Cancel</Button>
+      {#if c.unknown}
+        <span>Could not check running work. Closing may stop a running process. {c.what}</span>
+        <Button size="sm" onclick={cancelClose}>Cancel</Button>
+        <Button size="sm" onclick={() => terminals.close(c.id)}>Close anyway</Button>
+      {:else}
+        <span>{#if c.what}<code>{c.what}</code> is still running.{:else}Close this terminal?{/if} Closing hangs up on it.</span>
+        <Button size="sm" variant="primary" onclick={() => terminals.close(c.id)}>Close</Button>
+        <Button size="sm" onclick={cancelClose}>Cancel</Button>
+      {/if}
     </div>
   {/if}
   {#if terminals.outputErrors[terminals.active]}<div class="err"><ReadFailure what="terminal output" error={terminals.outputErrors[terminals.active]} retry={()=>terminals.retryOutput(terminals.active)} retained /></div>{/if}
-  {#if terminals.pasteError}<div class="err"><Notice>{terminals.pasteError}</Notice></div>{/if}
+  {#if terminals.inputErrors[terminals.active]}
+    <div class="confirm" bind:this={inputWarning}>
+      <Notice>Input paused. Check the prompt before typing again. {terminals.inputErrors[terminals.active]}</Notice>
+      <Button size="sm" onclick={() => terminals.resumeInput(terminals.active)}>Resume input</Button>
+    </div>
+  {/if}
   <div class="terminal-surface" class:hidden={terminals.tabs.length === 0}>
     {#if backdrop === "live" && terminals.tabs.length > 0 && wallpaperOpacity > 0}
       <div class="backdrop live" aria-hidden="true" style="opacity: {artOpacity}">
@@ -148,7 +162,7 @@
       data-renderer={terminals.active ? terminals.renderer(terminals.active) : ""}
       ondragover={(e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); dropping = true; } }}
       ondragleave={() => (dropping = false)}
-      ondrop={(e) => { dropping = false; const fs = [...(e.dataTransfer?.files ?? [])]; if (fs.length && terminals.active) { e.preventDefault(); void terminals.pasteFiles(terminals.active, fs); } }}></div>
+      ondrop={(e) => { dropping = false; const fs = [...(e.dataTransfer?.files ?? [])]; if (fs.length && paste) { e.preventDefault(); void paste.files(fs); } }}></div>
   </div>
   {#if terminals.zoomed && terminals.zoomed.id === terminals.active}
     <div class="zoomnote" role="status">{terminals.zoomed.size}px · Ctrl 0 resets</div>

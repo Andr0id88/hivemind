@@ -95,7 +95,7 @@ export function sectionFor(def: Def, group: string): string {
   if (group === "Appearance") return k === "ui.workspace_background" || k === "ui.reduce_motion" ? "Artwork & motion" : "Typography & layout";
   if (group === "Terminals") {
     if (/wallpaper|^terminal\.background/.test(k)) return "Background";
-    if (/font|scrollback|copy_on_select/.test(k)) return "Text and history";
+    if (/font|scrollback|copy_on_select|cursor_blink/.test(k)) return "Text and history";
     if (/line_background|blend_neutral/.test(k)) return "Coloured lines";
     if (/hive_|terminal\.motion/.test(k)) return "Hive art";
     return "Interaction";

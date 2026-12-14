@@ -3,10 +3,24 @@
 // come from a service call, one at a time per terminal, from the last entry
 // taken, so nothing is written twice or out of order.
 
-export interface Entry { seq: number; data: string; done: boolean; error: string }
-export interface Batch { entries: Entry[] | null; missed: boolean }
+export interface Entry {
+  seq: number;
+  data: string;
+  done: boolean;
+  error: string;
+}
+export interface Batch {
+  entries: Entry[] | null;
+  missed: boolean;
+}
 
-type State = { after: number; ready: boolean; running: Promise<void> | null; again: boolean; dropped: boolean };
+type State = {
+  after: number;
+  retry?: ReturnType<typeof setTimeout>;
+  running: Promise<void> | null;
+  again: boolean;
+  dropped: boolean;
+};
 
 export class Feed {
   private s = new Map<string, State>();
@@ -16,37 +30,42 @@ export class Feed {
   private gap: (id: string) => void;
   private retryMs: number;
 
-  constructor(fetch: (id: string, after: number) => Promise<Batch>, deliver: (id: string, e: Entry) => void,
-    gap: (id: string) => void, retryMs = 1000) {
-    this.fetch = fetch; this.deliver = deliver; this.gap = gap; this.retryMs = retryMs;
+  constructor(
+    fetch: (id: string, after: number) => Promise<Batch>,
+    deliver: (id: string, e: Entry) => void,
+    gap: (id: string) => void,
+    retryMs = 1000,
+  ) {
+    this.fetch = fetch;
+    this.deliver = deliver;
+    this.gap = gap;
+    this.retryMs = retryMs;
   }
 
-  private state(id: string): State {
-    let st = this.s.get(id);
-    if (!st) { st = { after: 0, ready: false, running: null, again: false, dropped: false }; this.s.set(id, st); }
-    return st;
-  }
-
-  /** The terminal can be written to: fetch what came before it was. */
+  /** Every new tab fetches from the start, including output before it opened. */
   ready(id: string) {
-    const st = this.state(id);
-    st.ready = true;
-    st.dropped = false;
+    if (!this.s.has(id)) this.s.set(id, { after: 0, running: null, again: false, dropped: false });
     this.want(id);
   }
 
   /** The backend has output for id. */
   want(id: string) {
-    const st = this.state(id);
-    if (!st.ready || st.dropped) return;
-    if (st.running) { st.again = true; return; }
+    const st = this.s.get(id);
+    if (!st) return;
+    clearTimeout(st.retry);
+    if (st.running) {
+      st.again = true;
+      return;
+    }
     st.running = this.run(id, st);
   }
 
   /** The terminal is gone: stop fetching for it. */
   drop(id: string) {
     const st = this.s.get(id);
-    if (st) st.dropped = true;
+    if (!st) return;
+    st.dropped = true;
+    clearTimeout(st.retry);
     this.s.delete(id);
   }
 
@@ -69,7 +88,7 @@ export class Feed {
         }
       } while (st.again && !st.dropped);
     } catch {
-      if (!st.dropped) setTimeout(() => this.want(id), this.retryMs);
+      if (!st.dropped) st.retry = setTimeout(() => this.want(id), this.retryMs);
     } finally {
       st.running = null;
     }

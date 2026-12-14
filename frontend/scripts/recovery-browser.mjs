@@ -4,7 +4,7 @@ import {createServer} from 'vite';
 import {svelte} from '@sveltejs/vite-plugin-svelte';
 import {mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright-core');
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const output=process.env.RECOVERY_SCREENSHOTS||'/tmp/hivemind-65-screenshots';
 await mkdir(output,{recursive:true});
 const mock=`
@@ -17,6 +17,12 @@ let state={revision:'1',saved:'2026-11-02T10:30:00Z',ui:{project:'/projects/hive
 {id:'agy-fail',kind:'gemini',title:'Gemini offline',dir:'/projects/offline',conversation:'',window:0,index:0,status:'Conversation ID not known for certain · Hivemind does not guess it',available:false,continueLatest:'Continue the latest Gemini conversation in this folder'},
 {id:'agy',kind:'gemini',title:'Gemini research',dir:'/projects/research',conversation:'',pane:'%6',window:3,index:0,status:'Conversation ID not known for certain · Hivemind does not guess it',available:false,continueLatest:'Continue the latest Gemini conversation in this folder'}]};
 window.recoveryCalls=[];
+const scenario=new URLSearchParams(location.search).get('retry');
+if (scenario) {
+ state.items=[];
+ state.decided=scenario==='current';
+ if (scenario==='tmux') state.problem='Cannot inspect terminal server';
+}
 export const errText=e=>String(e);
 export function service(name){return async(method,...args)=>{
  window.recoveryCalls.push({name,method,args});
@@ -27,6 +33,10 @@ export function service(name){return async(method,...args)=>{
  }
  if(name==='RecoveryService'){
   if(method==='State')return structuredClone(state);
+  if(method==='Current'){
+    if(window.recoveryCalls.filter(c=>c.method==='Current').length===1)throw new Error('Workspace tabs unavailable');
+    return {state: structuredClone(state), tabs:[], ui:state.ui};
+  }
   if(method==='Fresh'){state.decided=true;state.revision+='x';return structuredClone(state);}
   if(method==='Remove'){state.items=state.items.filter(i=>i.id!==args[0]);state.revision+='x';return structuredClone(state);}
   if(method==='ContinueLatest'){if(args[0]==='agy-fail')throw new Error('Agent unavailable · install or restore it on PATH, then retry');state.items=state.items.filter(i=>i.id!==args[0]);state.decided=true;state.revision+='x';return {state:structuredClone(state),tabs:[],ui:state.ui};}
@@ -43,8 +53,25 @@ const server=await createServer({configFile:false,root:process.cwd(),server:{hos
 },svelte()]});
 await server.listen();
 const port=server.httpServer.address().port;
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM,headless:true,args:['--no-sandbox']});
+const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN || process.env.CHROMIUM,headless:true,args:['--no-sandbox']});
 try{
+ for(const scenario of ['tmux','current']){
+  const retry=await browser.newPage();
+  retry.setDefaultTimeout(7000);
+  await retry.goto(`http://127.0.0.1:${port}/recovery-test?retry=${scenario}`);
+  const problem=retry.getByText(scenario==='tmux'?/Cannot inspect terminal server/:/Workspace tabs unavailable/).first();
+  await problem.waitFor();
+  assert.equal(await retry.getByText('No sessions waiting for recovery.').count(),0,'unknown state is not empty');
+  if(scenario==='current'){
+    await retry.getByRole('button',{name:'Refresh'}).press('Enter');
+    await problem.waitFor({state:'hidden'});
+    await retry.getByText('No sessions waiting for recovery.').waitFor();
+    const calls=await retry.evaluate(()=>window.recoveryCalls.map(c=>c.method));
+    assert.equal(calls.filter(m=>m==='Current').length,2,'retry reads the tabs, not just the snapshot');
+    assert(!calls.some(m=>['Resume','Fresh','Open','Send','Paste'].includes(m)));
+  }
+  await retry.close();
+ }
  for(const [name,width,height,scale] of [['normal',1440,1000,1],['narrow',375,812,1],['large-text',375,812,1.6],['landscape',812,375,1]]){
   const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));

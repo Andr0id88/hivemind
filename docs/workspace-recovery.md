@@ -60,6 +60,11 @@ agent executables, missing indexed conversation files, and CLI failures remain
 in recovery. Agent executables must be discoverable on Hivemind's PATH; the
 agent itself handles authentication and validates its saved conversation.
 
+You can also open **Settings → General → Saved workspace**. If the session
+list could not load, use **Refresh** there to retry. When the backend has
+already restored tabs, Refresh reconnects to them without launching another
+process. A failed read preserves the last saved workspace.
+
 Terminal scrollback, unsent input, arbitrary process memory, and in-flight tool
 execution are not reconstructed after reboot. Restoring a conversation is a new
 interactive process, not a guarantee that its interrupted work will continue.
@@ -90,11 +95,13 @@ node scripts/contrast.mjs
 node --experimental-strip-types --no-warnings --test scripts/*.test.ts
 ```
 
-The optional `frontend/scripts/recovery-browser.mjs` mounts the real recovery
-component with a fake RPC bridge, without a backend. Point `PLAYWRIGHT_MODULE`
-at a local playwright-core module and `CHROMIUM` at an existing Chromium binary,
-then run it from `frontend`. It exercises 1440×1000, 375×812, 160% text at 375×812,
+`make test-browser` includes `frontend/scripts/recovery-browser.mjs`, which
+mounts the real recovery component with a fake RPC bridge. To run that check
+alone, use `node scripts/recovery-browser.mjs` from `frontend` with Playwright
+and Chromium installed. Set `BROWSER_BIN` to use an existing Chromium binary.
+It exercises 1440×1000, 375×812, 160% text at 375×812,
 and 812×375 landscape, with reduced motion; selection, Tab/Shift+Tab trapping,
-Escape, retry/remove, and opt-in restore are checked. Screenshots go to
+Escape, retry/remove, opt-in restore and recovery after failed reads are checked.
+Screenshots go to
 `RECOVERY_SCREENSHOTS` (a folder under `/tmp` by default). This is automated
 Chromium validation, not a physical keyboard or native WebKit manual check.

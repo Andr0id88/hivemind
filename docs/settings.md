@@ -44,6 +44,9 @@ default. Press **Enter** to open the matching row.
   order. Select OpenCode explicitly to make it your default.
 - **Terminals** includes fonts, scrollback, backgrounds and key interactions.
   Hack Nerd Font is the default, with monospace fallbacks.
+  Turn off **Blink cursor** under **Text and history** to reduce idle redraws
+  while keeping the artwork animated. **Reduce motion** also gives the terminal
+  a steady cursor. The change applies to open tabs.
 - **Knowledge** holds your memory vault and the options for the background
   session sweep. Enabling the sweep uses Claude Code quota or credit.
 - **Appearance** controls scale, spacing and motion. **Sidebar** holds

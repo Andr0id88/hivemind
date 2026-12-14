@@ -17,31 +17,18 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { setNeutralBlend, patchDomNeutralBackgrounds } from "./neutralbg";
 import { patchRenderer, setLineAlpha, setLineFit } from "./linebg";
 import { settings as conf } from "./settings.svelte";
-import { TERMINAL_DEFAULTS, type TerminalSettings } from "./userconfig.svelte";
+import { desktopMotion } from "./appearance.svelte";
+import { terminalAppearance, terminalPalette } from "./terminal-appearance";
+import { recentFirst } from "./recency";
 import { chord } from "./keys/bindings";
 import { termSize } from "./termzoom";
 import { keys } from "./keys/keys.svelte";
+import { TerminalPaste } from "./terminal-paste.svelte";
+import { TerminalIO } from "./terminal-io";
 import { Feed, type Entry } from "./termfeed";
 
 const T = service("TerminalService");
 const P = service("PasteService");
-
-/** An image pasted into a terminal, shown as a chip until the prompt is sent. */
-export interface PastedImage { path: string; url: string }
-
-const IMAGE = /^image\/(png|jpeg|gif|webp)$/;
-
-function toBase64(buf: ArrayBuffer): string {
-  let bin = "";
-  const b = new Uint8Array(buf);
-  for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
-
-function mimeOf(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase();
-  return ext === "jpg" ? "image/jpeg" : `image/${ext}`;
-}
 
 export interface OpenRequest { kind: string; dir: string; name?: string; resume?: string; prompt?: string; model?: string; codexReview?: boolean; codexReasoning?:string;codexPermission?: string; permissionRevision?:string; permissionReviewDir?:string }
 
@@ -63,24 +50,6 @@ function decode(data: string): Uint8Array {
   return out;
 }
 
-// The theme's terminal tokens, as xterm wants them.
-function palette() {
-  const st = getComputedStyle(document.documentElement);
-  const v = (n: string) => st.getPropertyValue(`--${n}`).trim();
-  const ansi = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
-  const colours: Record<string, string> = {};
-  ansi.forEach((name, i) => {
-    colours[name] = v(`ansi-${i}`);
-    colours["bright" + name[0].toUpperCase() + name.slice(1)] = v(`ansi-${i + 8}`);
-  });
-  return {
-    // See-through over any backdrop; with none, the surface under it is term-bg too.
-    background: conf.get<string>("terminal.background", "live") !== "none" ? v("term-clear") : v("term-bg"),
-    foreground: v("term-fg"), cursor: v("term-cursor"), cursorAccent: v("term-bg"),
-    selectionBackground: v("term-selection"), ...colours,
-  };
-}
-
 // Ctrl+click opens a link, as in Ghostty: a plain click is for selecting,
 // and must never send the user to a browser. Explicit activation uses Firefox.
 export function openLink(e: MouseEvent, uri: string) {
@@ -92,8 +61,6 @@ function copy(text: string) {
   if (text) void navigator.clipboard.writeText(text).catch(() => {});
 }
 
-import { recentFirst } from "./recency";
-
 class Terminals {
   tabs = $state<Tab[]>([]);
   private activeID = $state("");
@@ -101,19 +68,13 @@ class Terminals {
   recentTargets = $state<string[]>([]);
   get active() { return this.activeID; }
   set active(id: string) {
+    if (this.closing && this.closing.id !== id) this.closing = null;
     this.activeID = id;
     if (id) this.rememberTarget(`tab/${id}`);
   }
   private rememberTarget(key: string) { this.recentTargets = recentFirst(this.recentTargets, key); }
-  private terms = new Map<string, { term: XTerm; fit: FitAddon; gl: boolean }>();
-  /** The terminal settings, read when a terminal is made and on each change. */
-  private get settings(): TerminalSettings {
-    const d = TERMINAL_DEFAULTS;
-    return {
-      fontFamily: conf.get("terminal.font_family", d.fontFamily) || d.fontFamily, fontSize: conf.get("terminal.font_size", d.fontSize),
-      scrollback: conf.get("terminal.scrollback", d.scrollback), copyOnSelect: conf.get("terminal.copy_on_select", d.copyOnSelect),
-    };
-  }
+  private terms = new Map<string, { term: XTerm; fit: FitAddon; gl: boolean; io: TerminalIO; paste: TerminalPaste }>();
+  private blink = terminalAppearance().cursorBlink;
   // The line alpha and fit last handed to the renderer.
   private lines = "";
   // Which renderer each terminal drew with, as state so the view sees the
@@ -124,10 +85,13 @@ class Terminals {
   /** The size a terminal was just zoomed to, shown for a moment. */
   zoomed = $state<{ id: string; size: number } | null>(null);
   private zoomTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Images pasted into each terminal since its last Enter. */
-  pasted = $state<Record<string, PastedImage[]>>({});
-  /** Why the last image paste failed, for the view. */
-  pasteError = $state("");
+  get paste() { return this.terms.get(this.active)?.paste; }
+  inputErrors = $state<Record<string, string>>({});
+  resumeInput(id: string) {
+    this.terms.get(id)?.io.resume();
+    delete this.inputErrors[id];
+    if (id === this.active) this.focusActive();
+  }
   outputErrors = $state<Record<string,string>>({});
   async retryOutput(id: string) { this.feed.want(id); await this.feed.idle(id); }
   // Output is fetched, not pushed: the event only names the terminal. A
@@ -135,14 +99,23 @@ class Terminals {
   // once sends everything in that gap -- so a terminal is fetched from the
   // start once its tab exists (feed.ready).
   private feed = new Feed(async (id, after) => {
-    try { const result = await T<import("./termfeed").Batch>("Output", id, after); delete this.outputErrors[id]; return result; }
-    catch(e) { this.outputErrors[id] = errText(e); throw e; }
+    const owner = this.terms.get(id);
+    try {
+      const result = await T<import("./termfeed").Batch>("Output", id, after);
+      if (owner && owner === this.terms.get(id)) delete this.outputErrors[id];
+      return result;
+    } catch (e) {
+      if (owner && owner === this.terms.get(id)) this.outputErrors[id] = errText(e);
+      throw e;
+    }
   }, (id, e) => this.take(id, e),
     (id) => this.terms.get(id)?.term.write("\r\n\x1b[2m[earlier output dropped]\x1b[0m\r\n"));
 
   constructor() {
     // A changed font or scrollback reaches open terminals, not only new ones.
-    conf.onChange(() => this.restyle());
+    const update = () => this.restyle();
+    conf.onChange(update);
+    desktopMotion.addEventListener("change", update);
     Events.On("terminal:ready", (ev: { data: { sessionId: string } }) => this.feed.want(ev.data.sessionId));
   }
 
@@ -263,16 +236,25 @@ class Terminals {
   }
 
   private make(id: string) {
-    const s = this.settings;
+    const s = terminalAppearance();
     const term = new XTerm({
-      fontFamily: s.fontFamily, fontSize: s.fontSize, scrollback: s.scrollback, theme: palette(),
+      fontFamily: s.fontFamily, fontSize: s.fontSize, scrollback: s.scrollback, theme: terminalPalette(),
       // Transparency must be enabled before open; the palette can then
       // switch between the illustration and an opaque background live.
-      cursorBlink: true, allowProposedApi: true, allowTransparency: true,
+      cursorBlink: s.cursorBlink, allowProposedApi: true, allowTransparency: true,
       // OSC 8 links (Claude Code and ls --hyperlink write them) follow the same
       // rule as plain URLs; xterm's default would confirm() and window.open.
       linkHandler: { activate: openLink, allowNonHttpProtocols: false },
     });
+    const io = new TerminalIO(
+      text => T<void>("Send", id, encode(text)),
+      (cols, rows) => T<void>("Resize", id, cols, rows),
+      (kind, e) => {
+        if (kind === "input") this.inputErrors[id] = errText(e) || "Unknown error";
+        else note(`Could not resize terminal: ${errText(e)}`, 5000);
+      },
+    );
+    const paste = new TerminalPaste(term, io, () => this.agentIn(id));
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.loadAddon(new WebLinksAddon(openLink));
@@ -309,21 +291,16 @@ class Terminals {
       if (copyKey) { copy(term.getSelection()); e.preventDefault(); return false; }
       if (pasteKey) {
         e.preventDefault();
-        void this.pasteClipboard(id, term);
+        void paste.clipboard();
         return false;
       }
       return true;
     });
     // Copy on select, as many terminals offer.
-    term.onSelectionChange(() => { if (this.settings.copyOnSelect && term.hasSelection()) copy(term.getSelection()); });
-    term.onData((d) => {
-      // Enter sends the prompt, and the images with it.
-      // A typed Enter, not the \r a multi-line paste carries.
-      if (d === "\r" && this.pasted[id]?.length) this.dropChips(id);
-      void T("Send", id, encode(d)).catch(() => {});
-    });
-    term.onResize(({ cols, rows }) => void T("Resize", id, cols, rows).catch(() => {}));
-    this.terms.set(id, { term, fit, gl: false });
+    term.onSelectionChange(() => { if (terminalAppearance().copyOnSelect && term.hasSelection()) copy(term.getSelection()); });
+    term.onData(d => paste.input(d));
+    term.onResize(({ cols, rows }) => void io.resize(cols, rows));
+    this.terms.set(id, { term, fit, gl: false, io, paste });
   }
 
   /** Shows the next (1) or previous (-1) terminal tab; false with none open. */
@@ -354,18 +331,7 @@ class Terminals {
       this.syncLines();
       t.term.open(host);
       patchDomNeutralBackgrounds(t.term);
-      // A paste carrying image data (the desktop's paste, or a browser's) is
-      // saved and its path pasted instead; text pastes are xterm's own.
-      (t.term.element as HTMLElement | undefined)?.addEventListener("paste", (e: ClipboardEvent) => {
-        const items = [...(e.clipboardData?.items ?? [])];
-        // Copied text often carries a picture of itself; the text is meant.
-        if (items.some((i) => i.type === "text/plain")) return;
-        const file = items.find((i) => IMAGE.test(i.type))?.getAsFile();
-        if (!file) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        void this.pasteFiles(id, [file]);
-      }, true);
+      t.paste.listen();
       // The GPU renderer once the terminal is in the page: sharper text and
       // fast output. Without WebGL, or when the context is lost, xterm's own
       // renderer carries on.
@@ -380,10 +346,11 @@ class Terminals {
       this.renderers[id] = t.gl ? "webgl" : "dom";
       // A web font measured before it loaded gives the wrong cell size: measure
       // again once it has.
-      void document.fonts.load(`${this.settings.fontSize}px ${this.settings.fontFamily.split(",")[0]}`).then(() => {
+      void document.fonts.load(`${terminalAppearance().fontSize}px ${terminalAppearance().fontFamily.split(",")[0]}`).then(() => {
         // xterm measures again only when an option changes value, so the
         // family goes away and comes back; the GPU glyph cache is dropped too.
-        const family = this.settings.fontFamily;
+        if (this.terms.get(id) !== t) return;
+        const family = terminalAppearance().fontFamily;
         t.term.options.fontFamily = "monospace";
         t.term.options.fontFamily = family;
         t.term.clearTextureAtlas();
@@ -404,71 +371,10 @@ class Terminals {
     } catch { return ""; }
   }
 
-  /** Pastes a saved image's path the way the agent takes one: Claude Code and
-   *  Codex attach a pasted image path; Copilot CLI attaches an @-mentioned file. */
-  private async deliver(id: string, path: string, url: string) {
-    const who = await this.agentIn(id);
-    // The tab may have closed while the pane was looked up.
-    const t = this.terms.get(id);
-    if (!t) { if (url.startsWith("blob:")) URL.revokeObjectURL(url); return; }
-    if (who === "copilot") t.term.paste(`@${path} `);
-    else {
-      // The paste is the path alone (Claude Code and Codex attach a paste
-      // that is exactly an image path); a typed space then keeps the next
-      // image's path apart from it.
-      t.term.paste(path);
-      void T("Send", id, encode(" ")).catch(() => {});
-    }
-    this.pasted[id] = [...(this.pasted[id] ?? []), { path, url }];
-    t.term.focus();
-  }
-
-  /** Images from a drop or a paste event: saved, then pasted as paths. */
-  async pasteFiles(id: string, files: File[]) {
-    const problems: string[] = [];
-    for (const f of files) {
-      if (!IMAGE.test(f.type)) { problems.push(`${f.name}: not an image an agent can read (PNG, JPEG, GIF or WebP)`); continue; }
-      try {
-        const saved = await P<{ path: string }>("Save", toBase64(await f.arrayBuffer()));
-        await this.deliver(id, saved.path, URL.createObjectURL(f));
-      } catch (e) { problems.push(`${f.name}: ${errText(e)}`); }
-    }
-    this.pasteError = problems.join("; ");
-  }
-
-  /** Ctrl Shift V / Alt V: the clipboard's image if it has one, else its text. */
-  private async pasteClipboard(id: string, term: XTerm) {
-    try {
-      const got = await P<{ path: string; data?: string; text?: string; read?: boolean }>("FromClipboard");
-      if (got.path) {
-        await this.deliver(id, got.path, got.data ? `data:${mimeOf(got.path)};base64,${got.data}` : "");
-        this.pasteError = "";
-        return;
-      }
-      // Read by the app (wl-paste or xclip): the desktop window's WebView
-      // may refuse to read a clipboard another program owns, as tmux's copy.
-      if (got.read) {
-        if (got.text) term.paste(got.text);
-        this.pasteError = "";
-        return;
-      }
-    } catch (e) { this.pasteError = errText(e); return; }
-    navigator.clipboard.readText().then(
-      (t) => { if (t) term.paste(t); this.pasteError = ""; },
-      (e) => { this.pasteError = `Could not read the clipboard: ${errText(e)} (install xclip or wl-clipboard)`; },
-    );
-  }
-
-  /** Forgets a terminal's chips; the files stay until they expire or are cleared. */
-  dropChips(id: string) {
-    for (const p of this.pasted[id] ?? []) if (p.url.startsWith("blob:")) URL.revokeObjectURL(p.url);
-    this.pasted[id] = [];
-  }
-
-  /** Deletes every pasted image. */
   async clearPasted(): Promise<number> {
-    for (const id of Object.keys(this.pasted)) this.dropChips(id);
-    return P<number>("Clear");
+    const count = await P<number>("Clear");
+    for (const { paste } of this.terms.values()) paste.clear();
+    return count;
   }
 
   /** Which renderer a terminal uses, for the status line and for tests. */
@@ -478,12 +384,12 @@ class Terminals {
 
   /** A terminal's font size: the setting plus its own zoom. */
   private size(id: string): number {
-    return termSize(this.settings.fontSize, this.zoom[id] ?? 0);
+    return termSize(terminalAppearance().fontSize, this.zoom[id] ?? 0);
   }
 
   /** Zooms one terminal by 1px (dir 1 or -1), or back to the setting (0). */
   zoomBy(id: string, dir: 1 | -1 | 0) {
-    const base = this.settings.fontSize;
+    const base = terminalAppearance().fontSize;
     const next = dir === 0 ? base : termSize(base, (this.zoom[id] ?? 0) + dir);
     this.zoom[id] = next - base;
     if (this.zoom[id] === 0) delete this.zoom[id];
@@ -513,11 +419,16 @@ class Terminals {
   }
 
   private restyle() {
-    const s = this.settings;
-    const colours = palette();
+    const s = terminalAppearance();
+    const colours = terminalPalette();
+    // Programs can select a cursor style themselves. Leave it alone on
+    // unrelated setting changes and zoom operations.
+    const motionChanged = this.blink !== s.cursorBlink;
+    this.blink = s.cursorBlink;
     this.syncLines();
     for (const [id, t] of this.terms) {
       const o = t.term.options;
+      if (motionChanged) o.cursorBlink = s.cursorBlink;
       if (o.theme?.background !== colours.background) o.theme = colours;
       if (o.fontFamily === s.fontFamily && o.fontSize === this.size(id) && o.scrollback === s.scrollback) continue;
       o.fontFamily = s.fontFamily;
@@ -529,7 +440,7 @@ class Terminals {
 
   /** Types text into a terminal, as if from the keyboard. */
   type(id: string, text: string) {
-    void T("Send", id, encode(text)).catch(() => {});
+    void this.terms.get(id)?.io.type(text);
   }
 
   fit(id: string) {
@@ -541,7 +452,7 @@ class Terminals {
     const following = this.atBottom(id);
     try { t.fit.fit(); } catch { /* not laid out yet */ }
     if (following) t.term.scrollToBottom();
-    void T("Resize", id, t.term.cols, t.term.rows).catch(() => {});
+    void t.io.resize(t.term.cols, t.term.rows);
   }
 
   atBottom(id: string): boolean {
@@ -561,7 +472,10 @@ class Terminals {
   }
 
   /** A close waiting for the user to confirm it: what still runs there. */
-  closing = $state<{ id: string; what: string } | null>(null);
+  closing = $state<{ id: string; what: string; unknown?: boolean } | null>(null);
+
+  private checking = new Set<string>();
+  private closingTabs = new Set<string>();
 
   /** Closes a tab, first asking when terminal.confirm_close says to: always,
    *  or when something runs in it. A workspace tab only detaches, so it is
@@ -569,25 +483,50 @@ class Terminals {
   async requestClose(id: string) {
     const ask = conf.get<string>("terminal.confirm_close", "running");
     const tab = this.tabs.find((t) => t.id === id);
-    if (ask === "never" || !tab || tab.kind === "workspace" || tab.status !== "running") { this.close(id); return; }
-    let what = "";
-    try { what = await T<string>("Busy", id); } catch { /* closed meanwhile: nothing to ask about */ }
-    if (what || ask === "always") { this.active = id; this.closing = { id, what }; return; }
-    this.close(id);
+    if (!tab || this.checking.has(id) || this.closingTabs.has(id)) return;
+    if (ask === "never" || tab.kind === "workspace" || tab.status !== "running") return this.close(id);
+    this.checking.add(id);
+    try {
+      const what = await T<string>("Busy", id);
+      if (!this.tabs.includes(tab) || this.active !== id) return;
+      if (what || ask === "always") this.closing = { id, what };
+      else await this.close(id);
+    } catch (e) {
+      if (this.tabs.includes(tab) && this.active === id) {
+        this.closing = { id, what: errText(e), unknown: true };
+      }
+    } finally {
+      this.checking.delete(id);
+    }
   }
 
-  close(id: string) {
-    void T("Close", id).catch(() => {});
-    this.forgetClosed(id);
+  async close(id: string) {
+    if (this.closingTabs.has(id)) return;
+    this.closingTabs.add(id);
+    if (this.closing?.id === id) this.closing = null;
+    try {
+      await T("Close", id);
+      this.forgetClosed(id);
+    } catch (e) {
+      note(`Could not close terminal. Check the tab and try again. ${errText(e)}`, 6000);
+      if (this.active === id) this.focusActive();
+    } finally {
+      this.closingTabs.delete(id);
+    }
   }
 
   // Backend already closed the PTY after a reviewed restart confirmation.
   forgetClosed(id: string) {
     if (this.closing?.id === id) this.closing = null;
-    this.dropChips(id);
-    delete this.pasted[id];
     delete this.zoom[id];
-    this.terms.get(id)?.term.dispose();
+    delete this.renderers[id];
+    delete this.inputErrors[id];
+    delete this.outputErrors[id];
+    if (this.zoomed?.id === id) this.zoomed = null;
+    const owner = this.terms.get(id);
+    owner?.paste.dispose();
+    owner?.io.dispose();
+    owner?.term.dispose();
     this.terms.delete(id);
     this.feed.drop(id);
     const i = this.tabs.findIndex((t) => t.id === id);
