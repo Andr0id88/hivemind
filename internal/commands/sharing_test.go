@@ -28,3 +28,16 @@ func TestSharingAddressBoundaries(t *testing.T) {
 		t.Fatalf("shared text = %q, want %q", got, want)
 	}
 }
+
+func TestSharingMasksWholeQuotedValues(t *testing.T) {
+	for _, in := range []string{
+		`{"password": "fixture\"hidden-part", "status": "visible"}`,
+		`API_KEY="fixture\"hidden-part" visible`,
+		`tool --token "fixture\"hidden-part" visible`,
+	} {
+		got := MaskForSharing(in)
+		if strings.Contains(got, "hidden-part") || !strings.Contains(got, "visible") || !strings.Contains(got, SharingMarker) {
+			t.Errorf("masked %q", got)
+		}
+	}
+}

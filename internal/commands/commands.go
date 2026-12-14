@@ -140,14 +140,18 @@ func (m *Matcher) match(text string) int {
 
 const dots = "•••"
 
+// Consume an escaped quote as part of the value. An incomplete value
+// remains masked through the end of the input.
+const doubleQuotedValue = `"(?:[^"\\]|\\(?s:.))*(?:"|\\?$)`
+
 var (
 	authHeader = regexp.MustCompile(`(?i)(authorization:\s*(?:bearer|basic|token)\s+)[^\s"']+`)
 	header     = regexp.MustCompile(`(?i)\b((?:x-api-key|x-auth-token|x-access-token|api-key|private-token|cookie|set-cookie):\s*)[^"'\n]+`)
 	bearer     = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}`)
 	// name=value, the value right after the "=" ("token= dir" is a grep),
 	// stopping at "&"; camelCase and SCREAMING_CASE names both.
-	assign   = regexp.MustCompile(`([A-Za-z0-9_]*(?i:password|passwd|pwd|pass|token|secret|api_?key|apikey|access_?key|private_?key|credentials?|auth)[A-Za-z0-9_]*=)("[^"]*"|'[^']*'|[^\s"'&]+)`)
-	flag     = regexp.MustCompile(`(?i)(--(?:password|passwd|pass|token|secret|api-key|access-key|private-key|client-secret)(?:=|\s+))("[^"]*"|'[^']*'|\S+)`)
+	assign   = regexp.MustCompile(`([A-Za-z0-9_]*(?i:password|passwd|pwd|pass|token|secret|api_?key|apikey|access_?key|private_?key|credentials?|auth)[A-Za-z0-9_]*=)(` + doubleQuotedValue + `|'[^']*'|[^\s"'&]+)`)
+	flag     = regexp.MustCompile(`(?i)(--(?:password|passwd|pass|token|secret|api-key|access-key|private-key|client-secret)(?:=|\s+))(` + doubleQuotedValue + `|'[^']*'|\S+)`)
 	userPass = regexp.MustCompile(`(\s(?:-u|--user)(?:\s+|=)['"]?[^\s:'"]+:)([^\s'"]+)`)
 	mysqlP   = regexp.MustCompile(`(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^|;&]*?\s-p)([^\s'"]+)`)
 	loginP   = regexp.MustCompile(`(\b(?:sshpass|docker\s+login|podman\s+login|helm\s+registry\s+login|oras\s+login)\b[^|;&]*?\s(?:-p|--password)\s+)(\S+)`)
@@ -163,17 +167,28 @@ var (
 // credentials in a URL or a flag, long random strings. Commit hashes and
 // ranges, UUIDs, paths and words stay.
 func Mask(s string) string {
-	s = authHeader.ReplaceAllString(s, "${1}"+dots)
-	s = header.ReplaceAllString(s, "${1}"+dots)
+	// Large transcript entries share these rules. Skip only patterns
+	// whose required punctuation is absent.
+	if strings.Contains(s, ":") {
+		s = authHeader.ReplaceAllString(s, "${1}"+dots)
+		s = header.ReplaceAllString(s, "${1}"+dots)
+	}
 	s = bearer.ReplaceAllString(s, "${1}"+dots)
-	s = flag.ReplaceAllString(s, "${1}"+dots)
-	s = userPass.ReplaceAllString(s, "${1}"+dots)
-	s = mysqlP.ReplaceAllString(s, "${1}"+dots)
-	s = loginP.ReplaceAllString(s, "${1}"+dots)
-	s = assign.ReplaceAllString(s, "${1}"+dots)
-	s = query.ReplaceAllString(s, "${1}"+dots)
+	if strings.Contains(s, "-") {
+		s = flag.ReplaceAllString(s, "${1}"+dots)
+		s = userPass.ReplaceAllString(s, "${1}"+dots)
+		s = mysqlP.ReplaceAllString(s, "${1}"+dots)
+		s = loginP.ReplaceAllString(s, "${1}"+dots)
+	}
+	if strings.Contains(s, "=") {
+		s = assign.ReplaceAllString(s, "${1}"+dots)
+		s = query.ReplaceAllString(s, "${1}"+dots)
+	}
 	s = userinfo.ReplaceAllString(s, "${1}"+dots+"@")
 	s = known.ReplaceAllString(s, dots)
+	if len(s) < 32 || !mixed(s) {
+		return s
+	}
 	return long.ReplaceAllStringFunc(s, func(w string) string {
 		core := strings.Trim(w, "./-=")
 		if hexOnly.MatchString(core) || strings.Count(w, "/") > 1 || strings.Contains(w, "..") || uuid.MatchString(w) || !mixed(core) {
@@ -192,8 +207,11 @@ func mixed(s string) bool {
 		case r >= '0' && r <= '9':
 			digit = true
 		}
+		if digit && letter {
+			return true
+		}
 	}
-	return digit && letter
+	return false
 }
 
 // Query is a search of the index.
