@@ -332,3 +332,78 @@ func TestIntegrationRecoveryAfterCleanupDoesNotInventLeftovers(t *testing.T) {
 		t.Fatal("recovery reports already removed task files as leftovers")
 	}
 }
+
+func TestMergeProtectsIgnoredDestinationFile(t *testing.T) {
+	for _, diverged := range []bool{false, true} {
+		t.Run(fmt.Sprintf("diverged=%t", diverged), func(t *testing.T) {
+			s, task := checkedTask(t)
+			commitIn(t, task.Worktree, "local.txt", "task result")
+			if diverged {
+				commitIn(t, task.Repo, "other.txt", "base work")
+			}
+			if err := os.WriteFile(filepath.Join(task.Repo, ".git", "info", "exclude"), []byte("local.txt\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			saved := filepath.Join(task.Repo, "local.txt")
+			if err := os.WriteFile(saved, []byte("keep this draft"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			before := run(t, task.Repo, "git", "rev-parse", "HEAD")
+			prepareMergeCheck(t, s, task)
+			_, mergeErr := s.Merge(task.ID, tip(t, task))
+			if data, err := os.ReadFile(saved); err != nil || string(data) != "keep this draft" {
+				t.Errorf("ignored draft lost: %q %v", data, err)
+			}
+			if mergeErr == nil || run(t, task.Repo, "git", "rev-parse", "HEAD") != before {
+				t.Fatalf("merge touched base: %v", mergeErr)
+			}
+		})
+	}
+}
+
+func TestMergeAllowsLocalSiblingOfTrackedEdit(t *testing.T) {
+	r, s := repo(t), open(t)
+	dir := filepath.Join(r, "docs")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, r, "docs/file.txt", "original")
+	task, err := s.Start(r, "codex", "edit", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, task.Worktree, "docs/file.txt", "edited")
+	if err := os.WriteFile(filepath.Join(dir, "local.txt"), []byte("draft"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prepareMergeCheck(t, s, task)
+	if _, err := s.Merge(task.ID, tip(t, task)); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "local.txt")); err != nil || string(data) != "draft" {
+		t.Fatalf("missing sibling: %q %v", data, err)
+	}
+}
+
+func TestMergePreservesIgnoredWorkInTask(t *testing.T) {
+	s, task := checkedTask(t)
+	commitIn(t, task.Worktree, "work.txt", "ready")
+	if err := os.WriteFile(filepath.Join(task.Repo, ".git", "info", "exclude"), []byte("local.txt\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	draft := filepath.Join(task.Worktree, "local.txt")
+	if err := os.WriteFile(draft, []byte("draft"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prepareMergeCheck(t, s, task)
+	if _, err := s.Merge(task.ID, tip(t, task)); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(draft); err != nil || string(data) != "draft" {
+		t.Fatalf("merge cleanup removed ignored draft: %q %v", data, err)
+	}
+	current, err := s.Get(task.ID)
+	if err != nil || current.State != Merged || !current.Leftover {
+		t.Fatalf("expected a merged task with retained work: %+v %v", current, err)
+	}
+}

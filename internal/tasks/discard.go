@@ -115,11 +115,43 @@ func (l *Loss) reviewWorktree(h io.Writer, dir string) error {
 		return err
 	}
 	for path := range strings.SplitSeq(strings.TrimSuffix(names, "\x00"), "\x00") {
+		// Git lists a nested repository once, as "dir/". Fingerprint its
+		// contents too, including work not committed to the inner repository.
+		if strings.HasSuffix(path, "/") {
+			if err := hashNestedRepository(h, root, strings.TrimSuffix(path, "/")); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := hashDirtyFile(h, root, path); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func hashNestedRepository(h io.Writer, root *os.Root, dir string) error {
+	remaining := int64(256 << 20)
+	entries := 0
+	return fs.WalkDir(root.FS(), dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		entries++
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if entries > ignoredWalk || info.Size() > remaining {
+			return fmt.Errorf("nested repository %q exceeds the review limit; move it outside the task before discarding", dir)
+		}
+		fmt.Fprintf(h, "%s\x00%s\x00", path, info.Mode())
+		if info.IsDir() {
+			return nil
+		}
+		remaining -= info.Size()
+		return hashDirtyFile(h, root, path)
+	})
 }
 
 // Porcelain v2 has a fixed number of fields before the path for ordinary,

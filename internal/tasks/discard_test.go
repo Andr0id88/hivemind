@@ -114,3 +114,26 @@ func TestDiscardReviewsRenameAndConflictAsLiteralPaths(t *testing.T) {
 	writeCP(t, task, "new name.txt", "later edit")
 	refuseStaleDiscard(t, s, task, loss)
 }
+
+func TestDiscardReviewCoversNestedRepository(t *testing.T) {
+	s, task := checkedTask(t)
+	nested := filepath.Join(task.Worktree, "nested")
+	run(t, task.Worktree, "git", "init", "-q", nested)
+	file := filepath.Join(nested, "draft.txt")
+	if err := os.WriteFile(file, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	review, err := s.Losses(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("later"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Discard(task.ID, review.Fingerprint); err == nil {
+		t.Error("stale discard removed the nested repository")
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "later" {
+		t.Fatalf("nested draft lost: %q, %v", got, err)
+	}
+}

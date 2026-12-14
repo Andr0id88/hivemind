@@ -59,6 +59,16 @@ invalid configuration, binary/special files or incomplete reads, including its
 8 MiB patch, 1,024-file and 200-finding limits. Errors identify file, line and rule
 only; they never echo matched secret text.
 
+Before merging, Hivemind checks whether incoming changes could replace local
+files in the destination, including files that Git ignores. Move any conflicting
+local work aside and retry. Files added by other processes during the merge
+can still change the outcome.
+
+If the task worktree still contains untracked or ignored files after a merge,
+Hivemind keeps the worktree and branch. This includes generated build output.
+Check the task note or run `hive task list`. Copy anything you want to keep
+before using the separate discard review to remove the remaining files.
+
 ## Boundaries
 
 The fingerprint covers Git's index and tracked/nonignored untracked file bytes,

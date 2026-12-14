@@ -655,14 +655,18 @@ func (s *Store) Merge(id, seen string) (Result, error) {
 		if err := s.RequireCheck(id, command); err != nil {
 			return Result{}, err
 		}
+		if err := checkMergeDestination(co, strings.TrimSpace(string(mergeBase)), tip); err != nil {
+			return Result{}, err
+		}
 		res.Into = co
 		integration, err = s.beginIntegration(t, tip)
 		if err != nil {
 			return Result{}, err
 		}
-		if _, err := git(co, "merge", "--ff-only", "-q", tip); err == nil {
+		// Git otherwise replaces ignored files in the destination silently.
+		if _, err := git(co, "merge", "--no-overwrite-ignore", "--ff-only", "-q", tip); err == nil {
 			res.How = "fast-forward"
-		} else if _, err := git(co, "merge", "--no-ff", "--no-edit", "-q", "-m", "Merge task: "+t.Title, tip); err == nil {
+		} else if _, err := git(co, "merge", "--no-overwrite-ignore", "--no-ff", "--no-edit", "-q", "-m", "Merge task: "+t.Title, tip); err == nil {
 			res.How = "merge commit"
 		} else {
 			// Only this merge is aborted: nothing was in progress before it.
@@ -698,7 +702,13 @@ func (s *Store) Merge(id, seen string) (Result, error) {
 		return res, err
 	}
 	note, leftover := res.How+" into "+t.Base, false
-	if _, err := git(t.Repo, "worktree", "remove", t.Worktree); err != nil {
+	// Git permits normal worktree removal when all remaining local files
+	// are ignored. Keep them for the separate, reviewed discard operation.
+	if files, err := localFiles(t.Worktree); err != nil {
+		note, leftover = note+"; cannot verify local files, kept the worktree: "+err.Error(), true
+	} else if len(files) > 0 {
+		note, leftover = note+"; kept the worktree and branch for review because untracked or ignored files remain", true
+	} else if _, err := git(t.Repo, "worktree", "remove", t.Worktree); err != nil {
 		note, leftover = note+"; the worktree was left in place: "+err.Error(), true
 	} else if _, err := git(t.Repo, "branch", "-d", t.Branch); err != nil {
 		note, leftover = note+"; the branch was kept: "+err.Error(), true
@@ -707,4 +717,54 @@ func (s *Store) Merge(id, seen string) (Result, error) {
 		x.FinalTaskSHA, x.IntegrationSHA = integration.TaskSHA, integration.ResultSHA
 		x.State, x.Note, x.Leftover, x.Ended, x.Langs = Merged, note, leftover, time.Now(), langs
 	})
+}
+
+// Deliberately omit --exclude-standard to include ignored files. Collapse
+// untracked directories to avoid listing entire dependency trees.
+func localFiles(dir string) ([]byte, error) {
+	return checkGit(dir, "ls-files", "-z", "--others", "--directory", "--no-empty-directory")
+}
+
+// Git's merge strategies can overwrite ignored files in the destination.
+func checkMergeDestination(dir, base, tip string) error {
+	others, err := localFiles(dir)
+	if err != nil || len(others) == 0 {
+		return err
+	}
+	changes, err := checkGit(dir, "diff", "--no-renames", "--diff-filter=AMT", "--name-only", "-z", base, tip)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	// A directory containing untracked work may receive other tracked edits.
+	// Only an untracked entry itself can obstruct a child path.
+	untracked := make(map[string]bool)
+	containsLocal := make(map[string]bool)
+	for path := range strings.SplitSeq(strings.TrimSuffix(string(others), "\x00"), "\x00") {
+		// A new file could also replace an entire directory of local work.
+		entry := strings.TrimSuffix(path, "/")
+		untracked[entry] = true
+		for p := filepath.Dir(entry); p != "."; p = filepath.Dir(p) {
+			containsLocal[p] = true
+		}
+	}
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(changes), "\x00"), "\x00") {
+		for p := name; p != "." && p != ""; p = filepath.Dir(p) {
+			if !untracked[p] && !(p == name && containsLocal[p]) {
+				continue
+			}
+			if p != name {
+				// New siblings in the same untracked directory are safe.
+				if _, err := root.Lstat(name); os.IsNotExist(err) {
+					break
+				}
+			}
+			return fmt.Errorf("merge could overwrite untracked or ignored work at %q; move it aside first", name)
+		}
+	}
+	return nil
 }
