@@ -58,9 +58,10 @@
   .compact .identity { padding: 0; --heading-height: calc(26px * var(--ui-scale)); }
   .compact .sub { margin-top: var(--sp-4); }
   .compact .actions { grid-column: auto; padding-top: 0; }
-  .compact.scope-inline .identity{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--sp-6)}
-  .compact.scope-inline h2,.compact.scope-inline .sub{grid-column:1}
-  .compact.scope-inline .scope{grid-column:2;grid-row:1 / span 2;align-self:end;margin-top:0}
-  @container workspace (max-width:650px){.compact.scope-inline .identity{display:block}.compact.scope-inline .scope{margin-top:var(--sp-5)}}
+  @container workspace (min-width: 850px) {
+    .compact.scope-inline .identity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-6) var(--sp-12); }
+    .compact.scope-inline .scope { margin-top: 0; }
+    .compact.scope-inline .scope-copy { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--sp-6); }
+  }
   @media (max-width: 850px) { .compact { grid-template-columns: 1fr; } .compact .actions { padding-top: var(--sp-4); justify-content: flex-start; } }
 </style>

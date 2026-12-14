@@ -16,7 +16,7 @@
  const tabs=[{id:'tasks',label:'Tasks'},{id:'issues',label:'Issues'},{id:'review',label:'Review'},{id:'teams',label:'Teams'},{id:'tools',label:'Tools'}];
  async function start(){nav.workTab='tasks';await tick();work?.openComposer();}
 </script>
-<Page title="Work" sub="Plan the work. Inspect the result. Decide what moves forward." compactHeader help="Tasks and queue entries share one project work list. Issues provides reviewed issue intake; Teams retains shared reports and roles. Tools contains single runs, pipelines and council. A finished agent turn, passing checks, local integration and publication remain separate states.">
+<Page title="Work" compactHeader scopeInline help="Plan the work. Inspect the result. Decide what moves forward. Tasks and queue entries share one project work list. Review incoming issues in Issues and find shared reports and roles in Teams. Tools contains single runs, pipelines and council. A finished agent turn, passing checks, local integration and publication remain separate states.">
  {#snippet actions()}<Button onclick={()=>nav.workTab='issues'}>Add from issues</Button><Button variant="primary" onclick={start}>New task</Button>{/snippet}
  <Tabs label="Work sections" bind:value={nav.workTab} items={tabs}/>
  <!-- Preserve the work selection, inspector section and task draft across all

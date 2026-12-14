@@ -91,6 +91,7 @@
   --text-section:#c1cdd5;
   --surface-stat:linear-gradient(120deg,rgba(196,215,229,.055),transparent 65%),var(--bg-panel);
   --surface-workspace:var(--workspace-reflection);
+  --surface-attention:linear-gradient(90deg,rgba(239,181,103,.05),transparent),var(--bg-panel);
   --surface-selected:linear-gradient(100deg,rgba(156,198,213,.11),rgba(156,198,213,.025));
   --panel-border:rgba(123,165,190,.16);--header-border:rgba(111,170,197,.16);
   --bg-input:#030608;--border-input:#2b3a44;

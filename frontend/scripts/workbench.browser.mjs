@@ -34,7 +34,17 @@ default:if(/Start|Run|Merge|Discard|Create|Save|Set|Send|Paste|Remove|Release/.t
 }}catch(e){status=500;value={error:e.message};}await r.fulfill({status,contentType:'application/json',body:JSON.stringify(value)});});
 const tabs=()=>page.getByRole('tablist',{name:'Work sections'}),row=name=>page.getByRole('button',{name,exact:true}),selected=()=>page.getByRole('complementary',{name:'The selected work'});async function tab(name){await tabs().getByRole('tab',{name,exact:true}).click();}async function refresh(){await row('Fixture refresh').click();await page.waitForTimeout(150);}async function shot(name){assert(await page.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth+1),name+' overflow');await page.screenshot({path:out+'/'+name+'.png'});}async function load(){await page.goto(base+'/');await page.getByLabel('Fixture ready').filter({hasText:'true'}).waitFor();}
 try{
-await load();assert.equal(await tabs().getByRole('tab',{name:'Tasks',exact:true}).getAttribute('aria-selected'),'true');await row('Improve project search').waitFor();assert.equal(await row('Queue keyboard navigation').count(),1,'task+board deduplicated');assert.equal(await row('Other project task').count(),0,'project boundary');await page.getByText('other-project requests need attention.',{exact:false}).waitFor();await row('Queue keyboard navigation').click();await selected().getByText('No required check has been run for this task',{exact:false}).waitFor();await shot('workbench-desktop');
+await load();assert.equal(await tabs().getByRole('tab',{name:'Tasks',exact:true}).getAttribute('aria-selected'),'true');await row('Improve project search').waitFor();assert.equal(await row('Queue keyboard navigation').count(),1,'task+board deduplicated');assert.equal(await row('Other project task').count(),0,'project boundary');await page.getByText('1 request in another project',{exact:true}).waitFor();await row('Queue keyboard navigation').click();await selected().getByText('No required check has been run for this task',{exact:false}).waitFor();await shot('workbench-desktop');
+const scope=page.getByRole('button',{name:/Choose project scope/}).first();
+const titleBox=await page.locator('.view-header h2').boundingBox(),scopeBox=await scope.boundingBox();
+assert(scopeBox.x>titleBox.x+titleBox.width && scopeBox.y<titleBox.y+titleBox.height,'project scope sits beside Work');
+const firstTask=await page.locator('.wrow').first().boundingBox();
+assert(firstTask.y<page.viewportSize().height/2,'the first task is in the upper half even with requests in two projects');
+const lastTask=await page.locator('.wrow').last().boundingBox();
+assert(lastTask.y+lastTask.height<=page.viewportSize().height,'all five tasks are visible');
+await page.locator('.context-help summary').click();
+await page.getByText(/Plan the work/).waitFor();
+await page.locator('.context-help summary').click();
 // Keyboard follows semantic work rows, enters inspector, closes and returns.
 await row('Queue keyboard navigation').focus();await page.keyboard.press('l');assert(await selected().evaluate(el=>el.contains(document.activeElement)));await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'Queue keyboard navigation');assert.equal(await selected().isVisible(),false);await page.keyboard.press('l');await selected().waitFor();await page.keyboard.press('Escape');await page.keyboard.press('k');assert.notEqual(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),'Queue keyboard navigation');await page.keyboard.press('j');
 // Inspector section and task identity survive refresh and section switches.

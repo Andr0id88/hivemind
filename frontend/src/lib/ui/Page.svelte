@@ -6,11 +6,11 @@
   // controls that belong to the whole view. With a width, the header and
   // everything under it share one column of at most that width, so a wide
   // window does not push the actions away from what they act on.
-  let { title, sub, help, actions, width, centered = false, compactHeader = false, embedded = false, children }: { title: string; sub?: Snippet | string; help?: Snippet | string; actions?: Snippet; width?: string; centered?: boolean; compactHeader?: boolean; embedded?: boolean; children: Snippet } = $props();
+  let { title, sub, help, actions, width, centered = false, compactHeader = false, scopeInline = false, embedded = false, children }: { title: string; sub?: Snippet | string; help?: Snippet | string; actions?: Snippet; width?: string; centered?: boolean; compactHeader?: boolean; scopeInline?: boolean; embedded?: boolean; children: Snippet } = $props();
 </script>
 
 <div class="page" class:embedded class:capped={!!width} class:centered style:--page-w={width}>
-  {#if embedded}{#if actions}{@render actions()}{/if}{:else}<ViewHeader {title} {sub} {help} {actions} compact={compactHeader} />{/if}
+  {#if embedded}{#if actions}{@render actions()}{/if}{:else}<ViewHeader {title} {sub} {help} {actions} compact={compactHeader} {scopeInline} />{/if}
   {@render children()}
 </div>
 
