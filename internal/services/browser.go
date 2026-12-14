@@ -16,7 +16,7 @@ type BrowserService struct {
 func (s *BrowserService) OpenURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(raw, "\r\n\x00") {
-		return errors.New("Choose an http or https URL")
+		return errors.New("choose an HTTP or HTTPS URL")
 	}
 	start := s.start
 	if start == nil {
@@ -30,7 +30,7 @@ func (s *BrowserService) OpenURL(raw string) error {
 		}
 	}
 	if err := start("firefox", "--new-tab", raw); err != nil {
-		return fmt.Errorf("Could not open Firefox: %w", err)
+		return fmt.Errorf("could not open Firefox: %w", err)
 	}
 	return nil
 }

@@ -45,7 +45,7 @@ func CodexDaemon(ctx context.Context, home string) (DaemonSnapshot, error) {
 		return DaemonSnapshot{Available: true}, err
 	}
 	if p.PID != after.PID || !p.Start.Equal(after.Start) {
-		return DaemonSnapshot{}, errors.New("Codex daemon changed during discovery")
+		return DaemonSnapshot{}, errors.New("the Codex daemon changed during discovery")
 	}
 	return DaemonSnapshot{Available: true, Sessions: sessions}, nil
 }
@@ -67,7 +67,7 @@ func codexDaemonProcess(home string) (Proc, error) {
 		} `json:"processIdentity"`
 	}
 	if err := json.NewDecoder(io.LimitReader(f, 16384)).Decode(&meta); err != nil || meta.PID <= 0 || meta.Identity.StartTicks == 0 || meta.Identity.BootID == "" {
-		return Proc{}, errors.New("Codex daemon identity is invalid")
+		return Proc{}, errors.New("invalid Codex daemon identity")
 	}
 	dir := "/proc/" + strconv.Itoa(meta.PID)
 	stat, err := os.ReadFile(dir + "/stat")
@@ -120,7 +120,7 @@ func codexDaemonThreads(ctx context.Context, socket string, p Proc) (map[string]
 		}
 		if err != nil || cred == nil || int(cred.Pid) != p.PID || cred.Uid != uint32(os.Getuid()) {
 			c.Close()
-			return nil, errors.New("Codex daemon socket identity does not match")
+			return nil, errors.New("the Codex daemon socket identity does not match")
 		}
 		return c, nil
 	}}
@@ -160,14 +160,14 @@ func codexDaemonThreads(ctx context.Context, socket string, p Proc) (map[string]
 				continue
 			}
 			if reply.Error != nil {
-				return fmt.Errorf("Codex %s failed (code %d)", method, reply.Error.Code)
+				return fmt.Errorf("the Codex %s request failed (code %d)", method, reply.Error.Code)
 			}
 			if len(reply.Result) == 0 || string(reply.Result) == "null" {
-				return fmt.Errorf("Codex %s returned no result", method)
+				return fmt.Errorf("the Codex %s request returned no result", method)
 			}
 			return json.Unmarshal(reply.Result, result)
 		}
-		return errors.New("Codex discovery notification limit exceeded")
+		return errors.New("too many notifications during Codex discovery")
 	}
 	var initialized json.RawMessage
 	if err := rpc("initialize", map[string]any{"clientInfo": map[string]string{"name": "hivemind_discovery", "version": "1"}}, &initialized); err != nil {
@@ -192,11 +192,11 @@ func codexDaemonThreads(ctx context.Context, socket string, p Proc) (map[string]
 			return nil, err
 		}
 		if listed.Data == nil || len(listed.Data) > 64 {
-			return nil, errors.New("Codex loaded-thread response is invalid")
+			return nil, errors.New("invalid Codex loaded-thread response")
 		}
 		for _, threadID := range listed.Data {
 			if !sessionID.MatchString(threadID) || seen[threadID] {
-				return nil, errors.New("Codex loaded-thread identity is invalid")
+				return nil, errors.New("invalid Codex loaded-thread identity")
 			}
 			seen[threadID] = true
 			var read struct {
@@ -215,7 +215,7 @@ func codexDaemonThreads(ctx context.Context, socket string, p Proc) (map[string]
 			}
 			t := read.Thread
 			if t.ID != threadID || t.Status.Type == "" || t.Source == "" {
-				return nil, errors.New("Codex thread metadata is incomplete")
+				return nil, errors.New("incomplete Codex thread metadata")
 			}
 			if t.Source != "user" || t.Status.Type != "active" {
 				continue
@@ -236,9 +236,9 @@ func codexDaemonThreads(ctx context.Context, socket string, p Proc) (map[string]
 			return out, nil
 		}
 		if listed.Next == cursor {
-			return nil, errors.New("Codex loaded-thread cursor did not advance")
+			return nil, errors.New("the Codex loaded-thread cursor did not advance")
 		}
 		cursor = listed.Next
 	}
-	return nil, errors.New("Codex loaded-thread discovery limit exceeded")
+	return nil, errors.New("too many pages during Codex loaded-thread discovery")
 }

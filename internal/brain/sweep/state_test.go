@@ -43,8 +43,13 @@ func TestFileMissingIsEmptyAndCorruptIsAnError(t *testing.T) {
 }
 
 func TestCandidateIDIsStable(t *testing.T) {
-	if CandidateID("s", "a", "b") != CandidateID("s", "a", "b") || CandidateID("s", "a", "b") == CandidateID("s", "a", "c") {
-		t.Fatal("id is a hash of session, slug and body")
+	// Persisted decisions must still match after an upgrade.
+	const want = "4e65bb87eb0b7b2e"
+	if got := CandidateID("s", "a", "b"); got != want {
+		t.Fatalf("candidate ID = %q, want %q", got, want)
+	}
+	if CandidateID("t", "a", "b") == want || CandidateID("s", "c", "b") == want || CandidateID("s", "a", "c") == want {
+		t.Fatal("changing session, slug or body should change the ID")
 	}
 }
 

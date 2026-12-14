@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/Andr0id88/hivemind/internal/agent"
 )
 
 type copilotLine struct {
@@ -44,7 +46,7 @@ func readCopilot(line []byte, w *writer) {
 	case "tool.execution_start":
 		w.tool(d.ToolName, toolArg(d.Arguments))
 	case "tool.execution_complete":
-		out := resultText(d.Result.Content)
+		out := agent.ToolResultText(d.Result.Content)
 		if (d.Success != nil && !*d.Success) || (d.Shell != nil && d.Shell.ExitCode != 0) {
 			msg := strings.TrimSpace(d.Error.Message)
 			if msg == "" {

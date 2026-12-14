@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -103,14 +104,14 @@ func TestOpenRefusesWithoutAnAgentOrAPrompt(t *testing.T) {
 	}
 	none := Here{Agent: "claude", Session: "none", Dir: f.repo, Pane: f.origin}
 	for _, a := range []string{"opinion", "review"} {
-		if _, err := f.s.Open(a, none, "codex", ""); err == nil || err.Error() != "Nothing to look at yet: it has no prompt" {
+		if _, err := f.s.Open(a, none, "codex", ""); !errors.Is(err, errNoPrompt) {
 			t.Errorf("%s with no prompt: %v", a, err)
 		}
 	}
 	if id, err := f.s.Open("pair", none, "codex", ""); err != nil || id == "" {
 		t.Errorf("pair with no prompt: %q %v", id, err)
 	}
-	if _, err := f.s.Council(none); err == nil || err.Error() != "Nothing to look at yet: it has no prompt" {
+	if _, err := f.s.Council(none); !errors.Is(err, errNoPrompt) {
 		t.Errorf("council with no prompt: %v", err)
 	}
 }
@@ -122,7 +123,7 @@ func TestReviewNeedsAGitRepository(t *testing.T) {
 	f.s.hub.Store.Apply("prompts-s2", storeState(), []agent.Event{
 		agent.Prompt{Agent: "claude", Key: "q1", Session: "s2", Project: plain, At: f.t0, Text: "tidy up"},
 	})
-	if _, err := f.s.Open("review", Here{Agent: "claude", Session: "s2", Dir: plain, Pane: f.origin}, "codex", ""); err == nil || err.Error() != "Not a git repository" {
+	if _, err := f.s.Open("review", Here{Agent: "claude", Session: "s2", Dir: plain, Pane: f.origin}, "codex", ""); err == nil || err.Error() != "not a Git repository" {
 		t.Errorf("review outside a repository: %v", err)
 	}
 }
@@ -183,17 +184,17 @@ func TestHandBackPastesThePartnersLastAnswerIntoTheOrigin(t *testing.T) {
 
 func TestHandBackRefusals(t *testing.T) {
 	f := pairEnv(t)
-	if _, err := f.s.HandBack(f.origin); err == nil || err.Error() != "Not a partner pane" {
+	if _, err := f.s.HandBack(f.origin); err == nil || err.Error() != "not a partner pane" {
 		t.Errorf("not a partner: %v", err)
 	}
 	silent := f.partner(t, false)
-	if _, err := f.s.HandBack(silent); err == nil || err.Error() != "It has not answered yet" {
+	if _, err := f.s.HandBack(silent); err == nil || err.Error() != "the partner has not answered yet" {
 		t.Errorf("no answer yet: %v", err)
 	}
 	g := pairEnv(t)
 	pane := g.partner(t, true)
 	exec.Command("tmux", "-L", g.ws.Socket, "kill-pane", "-t", g.origin).Run()
-	if _, err := g.s.HandBack(pane); err == nil || err.Error() != "The original pane is gone" {
+	if _, err := g.s.HandBack(pane); err == nil || err.Error() != "the original pane is gone" {
 		t.Errorf("origin gone: %v", err)
 	}
 }
@@ -229,7 +230,7 @@ func TestAPairFromAnotherTmuxServerIsNotAPartner(t *testing.T) {
 	if f.s.IsPartner(pane) {
 		t.Error("a pair from another tmux server matched a new pane with its id")
 	}
-	if _, err := f.s.HandBack(pane); err == nil || err.Error() != "Not a partner pane" {
+	if _, err := f.s.HandBack(pane); err == nil || err.Error() != "not a partner pane" {
 		t.Errorf("hand back from a stale pair: %v", err)
 	}
 }

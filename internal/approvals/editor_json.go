@@ -230,7 +230,7 @@ func editCopilot(text, location string, op EditOperation) (string, error) {
 		return "", errors.New("choose a project; saved Copilot command approvals are per location")
 	}
 	if op.Kind != "remove" && op.Decision != "allow" {
-		return "", errors.New("Copilot saved command approvals support Allow only")
+		return "", errors.New("saved Copilot command approvals support Allow only")
 	}
 	if strings.TrimSpace(text) == "" {
 		text = `{"locations":{}}`

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/Andr0id88/hivemind/internal/agent"
 )
 
 type claudeBlock struct {
@@ -52,7 +54,7 @@ func readClaude(line []byte, w *writer) {
 		case "tool_use":
 			w.tool(b.Name, toolArg(b.Input))
 		case "tool_result":
-			out := resultText(b.Content)
+			out := agent.ToolResultText(b.Content)
 			switch {
 			case strings.HasPrefix(out, claudeRejected):
 				w.mark("[you rejected]")
@@ -93,21 +95,4 @@ func toolArg(raw json.RawMessage) string {
 		}
 	}
 	return string(raw)
-}
-
-// resultText is a tool result: a string, or text parts.
-func resultText(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	var parts []struct {
-		Text string `json:"text"`
-	}
-	json.Unmarshal(raw, &parts)
-	var out []string
-	for _, p := range parts {
-		out = append(out, p.Text)
-	}
-	return strings.Join(out, "\n")
 }

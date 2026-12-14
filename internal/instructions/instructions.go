@@ -266,10 +266,6 @@ func lines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// Known reports whether path names an instructions file this package deals
-// in, by name alone.
-func Known(path string) bool { return knownTarget(path) }
-
 // InScope reports whether path is a file some scope would show: one of the
 // global files in the given agent homes, or a project candidate
 // (<directory>/<CLAUDE.md, AGENTS.md, .github/copilot-instructions.md ...>)

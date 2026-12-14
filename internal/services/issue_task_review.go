@@ -143,7 +143,7 @@ func (s *IssueService) ConfirmTaskLaunch(token string) (tasks.Task, error) {
 			return tasks.Task{}, errors.New(summary.Error)
 		}
 		if permissionRevision(summary) != saved.Task.PermissionRevision {
-			return tasks.Task{}, errors.New("Codex configuration changed; review task launch again")
+			return tasks.Task{}, errors.New("the Codex configuration changed. Review the task launch again")
 		}
 	}
 	if err := models.ValidateCodexReasoning(agent.ConfigHomes(), saved.Task.Model, saved.Task.CodexReasoning); err != nil {

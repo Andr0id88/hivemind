@@ -15,12 +15,12 @@ import (
 // Detect duplicate keys instead of silently picking one policy interpretation.
 func object(text string) (map[string]json.RawMessage, error) {
 	if !json.Valid([]byte(text)) {
-		return nil, errors.New("Malformed JSON")
+		return nil, errors.New("malformed JSON")
 	}
 	d := json.NewDecoder(strings.NewReader(text))
 	first, err := d.Token()
 	if err != nil || first != json.Delim('{') {
-		return nil, errors.New("Expected a JSON object")
+		return nil, errors.New("expected a JSON object")
 	}
 	m := map[string]json.RawMessage{}
 	for d.More() {
@@ -30,10 +30,10 @@ func object(text string) (map[string]json.RawMessage, error) {
 		}
 		name, ok := key.(string)
 		if !ok {
-			return nil, errors.New("Expected an object key")
+			return nil, errors.New("expected an object key")
 		}
 		if _, exists := m[name]; exists {
-			return nil, fmt.Errorf("Ambiguous JSON: duplicate key %q", name)
+			return nil, fmt.Errorf("ambiguous JSON with duplicate key %q", name)
 		}
 		var raw json.RawMessage
 		if err := d.Decode(&raw); err != nil {
@@ -68,12 +68,23 @@ func decisionText(decision string) string {
 		return "Requests that matching actions be blocked."
 	}
 }
+
+// parsePermissions reads the shared deny/ask/allow arrays. Each agent
+// interprets the patterns and the surrounding settings in its own way.
 func parsePermissions(s *Source) error {
+	gemini := s.Format == "gemini"
 	m, err := object(s.Text)
 	if err != nil {
+		if gemini {
+			return fmt.Errorf("cannot parse settings as JSON. Check for comments and trailing commas: %w", err)
+		}
 		return err
 	}
-	s.Message = "Only permissions.allow, permissions.ask and permissions.deny are interpreted. Other keys remain in the source. Deny takes priority over Ask, then Allow. No effective session decision is calculated."
+	if gemini {
+		s.Message = "Only permissions.allow, permissions.ask and permissions.deny are interpreted. Hivemind does not edit them; change them in agy with /permissions. Project rules agy keeps in ~/.gemini/config/projects take precedence and are not shown. No effective session decision is calculated."
+	} else {
+		s.Message = "Only permissions.allow, permissions.ask and permissions.deny are interpreted. Other keys remain in the source. Deny takes priority over Ask, then Allow. No effective session decision is calculated."
+	}
 	raw, ok := m["permissions"]
 	if !ok {
 		return nil
@@ -92,16 +103,12 @@ func parsePermissions(s *Source) error {
 			return fmt.Errorf("permissions.%s: %w", d, err)
 		}
 		for n, p := range values {
-			explanation := decisionText(d)
-			if p == "Bash" || p == "Bash(*)" || p == "Shell" || p == "Shell(*)" {
-				explanation += " Covers all shell commands, including interpreters and repository scripts."
-			} else if strings.HasPrefix(p, "Bash(") || strings.HasPrefix(p, "Shell(") || strings.HasPrefix(p, "PowerShell(") {
-				explanation += " Shell command pattern; the agent handles wildcards, command parsing and compound commands."
-			} else {
-				explanation += " Tool permission pattern, which may cover non-command actions; interpreted by the agent."
-			}
+			explanation := decisionText(d) + patternDescription(p, gemini)
 			s.Rules = append(s.Rules, Rule{Pattern: p, Decision: d, NativeDecision: d, Explanation: explanation, Locator: fmt.Sprintf("permissions.%s[%d]", d, n)})
 		}
+	}
+	if gemini {
+		return nil
 	}
 	for _, key := range []string{"defaultMode", "disableBypassPermissionsMode", "allowManagedPermissionRulesOnly"} {
 		if v, ok := permissions[key]; ok {
@@ -119,46 +126,26 @@ func parsePermissions(s *Source) error {
 	return nil
 }
 
-// parseGemini reads agy's settings.json: permissions.allow, .ask and .deny,
-// lists of patterns such as command(gh pr list), read_file(<path>),
-// write_file(<path>), mcp(<server>/<tool>) and read_url(<domain>).
-func parseGemini(s *Source) error {
-	m, err := object(s.Text)
-	if err != nil {
-		return fmt.Errorf("Settings JSON is malformed or uses comments or trailing commas, which Hivemind does not read: %w", err)
-	}
-	s.Message = "Only permissions.allow, permissions.ask and permissions.deny are interpreted. Hivemind does not edit them; change them in agy with /permissions. Project rules agy keeps in ~/.gemini/config/projects take precedence and are not shown. No effective session decision is calculated."
-	raw, ok := m["permissions"]
-	if !ok {
-		return nil
-	}
-	permissions, err := object(string(raw))
-	if err != nil {
-		return fmt.Errorf("permissions: %w", err)
-	}
-	for _, d := range []string{"deny", "ask", "allow"} {
-		raw, ok := permissions[d]
-		if !ok {
-			continue
-		}
-		values, err := stringsValue(raw)
-		if err != nil {
-			return fmt.Errorf("permissions.%s: %w", d, err)
-		}
-		for n, p := range values {
-			explanation := decisionText(d)
-			switch {
-			case p == "command(*)":
-				explanation += " Covers all shell commands, including interpreters and repository scripts."
-			case strings.HasPrefix(p, "command("):
-				explanation += " Command prefix; agy matches the binary and subcommand."
-			default:
-				explanation += " Tool permission pattern (files, URLs or MCP tools); interpreted by agy."
-			}
-			s.Rules = append(s.Rules, Rule{Pattern: p, Decision: d, NativeDecision: d, Explanation: explanation, Locator: fmt.Sprintf("permissions.%s[%d]", d, n)})
+func patternDescription(p string, gemini bool) string {
+	const allShell = " Covers all shell commands, including interpreters and repository scripts."
+	if gemini {
+		switch {
+		case p == "command(*)":
+			return allShell
+		case strings.HasPrefix(p, "command("):
+			return " Command prefix; agy matches the binary and subcommand."
+		default:
+			return " Tool permission pattern (files, URLs or MCP tools); interpreted by agy."
 		}
 	}
-	return nil
+	switch {
+	case p == "Bash" || p == "Bash(*)" || p == "Shell" || p == "Shell(*)":
+		return allShell
+	case strings.HasPrefix(p, "Bash(") || strings.HasPrefix(p, "Shell(") || strings.HasPrefix(p, "PowerShell("):
+		return " Shell command pattern; the agent handles wildcards, command parsing and compound commands."
+	default:
+		return " Tool permission pattern, which may cover non-command actions; interpreted by the agent."
+	}
 }
 
 // parseOpencode reads opencode's global and per-agent "permission" key: one decision for
@@ -277,7 +264,7 @@ func orderedObject(raw json.RawMessage) ([]member, error) {
 func parseTOML(s *Source) error {
 	var m map[string]any
 	if err := toml.Unmarshal([]byte(s.Text), &m); err != nil {
-		return fmt.Errorf("Malformed TOML: %w", err)
+		return fmt.Errorf("malformed TOML: %w", err)
 	}
 	s.Message = "Configuration context, not command rules. Profiles, trust and permission tables remain in the source; their effective values are not evaluated."
 	for _, key := range []string{"approval_policy", "sandbox_mode", "approvals_reviewer", "profile", "allowed_approval_policies", "allowed_sandbox_modes"} {
@@ -295,7 +282,7 @@ func parseTOML(s *Source) error {
 func parseCopilotSettings(s *Source) error {
 	m, err := object(s.Text)
 	if err != nil {
-		return fmt.Errorf("Settings JSON is malformed or uses unsupported JSONC syntax: %w", err)
+		return fmt.Errorf("cannot parse settings as JSON. Check for unsupported JSONC syntax: %w", err)
 	}
 	s.Message = "Settings context only. Saved command decisions live in permissions-config.json. Unknown keys and JSONC are available as source; no command decisions are inferred here."
 	for _, key := range []string{"defaultPermissionMode", "permissions", "sandbox", "allowedUrls", "deniedUrls"} {
@@ -333,7 +320,7 @@ func parseCopilot(s *Source, scope string) error {
 	unknown := false
 	for _, project := range keys {
 		if !filepath.IsAbs(project) {
-			return errors.New("Copilot location keys must be absolute paths")
+			return errors.New("use absolute paths for Copilot location keys")
 		}
 		entry, err := object(string(locations[project]))
 		if err != nil {

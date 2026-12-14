@@ -220,7 +220,7 @@ func (s *IssueService) QueuePlan(token string) (board.Item, error) {
 			return board.Item{}, errors.New(summary.Error)
 		}
 		if permissionRevision(summary) != saved.Item.PermissionRevision {
-			return board.Item{}, errors.New("Codex configuration changed since launch review; review the launch again")
+			return board.Item{}, errors.New("the Codex configuration changed since launch review. Review the launch again")
 		}
 	}
 	if saved.Item.CodexReasoning != "" {

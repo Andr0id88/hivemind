@@ -97,7 +97,7 @@ func (s *PairService) Open(action string, here Here, partner, model string) (str
 		sum.Dir = here.Dir
 	}
 	if action == takeover.Review && exec.Command("git", "-C", sum.Dir, "rev-parse", "--is-inside-work-tree").Run() != nil {
-		return "", errors.New("Not a git repository")
+		return "", errors.New("not a Git repository")
 	}
 	brief, err := sum.Brief(action, partner)
 	if err != nil {
@@ -152,7 +152,7 @@ func (s *PairService) HandBack(partnerPane string) (pairs.Place, error) {
 	s.prune()
 	p, ok := s.book.ByPartner(partnerPane)
 	if !ok {
-		return pairs.Place{}, errors.New("Not a partner pane")
+		return pairs.Place{}, errors.New("not a partner pane")
 	}
 	last, err := s.partnerAnswer(p)
 	if err != nil {
@@ -166,7 +166,7 @@ func (s *PairService) HandBack(partnerPane string) (pairs.Place, error) {
 	}
 	if err := s.terms.Paste(pane, tab, last); err != nil {
 		if strings.Contains(err.Error(), "gone") {
-			return pairs.Place{}, errors.New("The original pane is gone")
+			return pairs.Place{}, errors.New("the original pane is gone")
 		}
 		return pairs.Place{}, err
 	}
@@ -208,7 +208,7 @@ func (s *PairService) partnerAnswer(p pairs.Pair) (string, error) {
 		f = s.hub.Store.SessionFile(p.Partner, session)
 	}
 	if f == "" {
-		return "", errors.New("It has not answered yet")
+		return "", errors.New("the partner has not answered yet")
 	}
 	sum, err := readTakeover(p.Partner, f, p.Dir)
 	if errors.Is(err, agent.ErrRetry) {
@@ -218,7 +218,7 @@ func (s *PairService) partnerAnswer(p pairs.Pair) (string, error) {
 		return "", unreadable(p.Partner, err)
 	}
 	if err != nil || sum.Last == "" {
-		return "", errors.New("It has not answered yet")
+		return "", errors.New("the partner has not answered yet")
 	}
 	return sum.Last, nil
 }

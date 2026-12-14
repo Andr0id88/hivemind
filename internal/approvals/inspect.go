@@ -234,7 +234,7 @@ func read(s Source, scope string) Source {
 	switch s.Format {
 	case "codex":
 		err = parseCodex(&s)
-	case "claude", "copilot-managed":
+	case "claude", "copilot-managed", "gemini":
 		err = parsePermissions(&s)
 	case "copilot":
 		err = parseCopilot(&s, scope)
@@ -242,8 +242,6 @@ func read(s Source, scope string) Source {
 		err = parseTOML(&s)
 	case "copilot-settings":
 		err = parseCopilotSettings(&s)
-	case "gemini":
-		err = parseGemini(&s)
 	case "opencode":
 		err = parseOpencode(&s)
 	case "gemini-saved":

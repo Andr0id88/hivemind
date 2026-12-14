@@ -132,7 +132,7 @@ func (e *Editor) target(scope, who, path string) (Source, string, error) {
 			return Source{}, "", errors.New("not a supported saved Copilot approvals file")
 		}
 	case "gemini":
-		return Source{}, "", errors.New("Gemini's permissions are changed in agy (/permissions); Hivemind only shows them")
+		return Source{}, "", errors.New("change Gemini permissions in agy with /permissions. Hivemind can only display them")
 	case "opencode":
 		return Source{}, "", errors.New("opencode's permissions are changed in its opencode.json; Hivemind only shows them")
 	default:

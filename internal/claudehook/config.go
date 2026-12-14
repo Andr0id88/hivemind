@@ -59,7 +59,7 @@ func config(path string) (onesource.Document, map[string]any, map[string]any, er
 			return d, nil, nil, err
 		}
 		if obj == nil {
-			return d, nil, nil, errors.New("Claude settings must be a JSON object")
+			return d, nil, nil, errors.New("expected a JSON object in Claude settings")
 		}
 	}
 	hooks := map[string]any{}
@@ -112,7 +112,7 @@ func reconcile(st State, d onesource.Document) (State, error) {
 	case st.After:
 		st.Enabled = st.Pending == "enable"
 	default:
-		return st, errors.New("Claude settings changed after an interrupted hook operation; refusing to overwrite or remove edited hooks")
+		return st, errors.New("the Claude settings changed after an interrupted hook operation. Edited hooks were left untouched")
 	}
 	st.Pending = ""
 	st.Before = ""
@@ -174,7 +174,7 @@ func saveConfig(data string, d onesource.Document, text string) error {
 			return err
 		}
 		if current.Revision != "" || current.Resolved != d.Resolved {
-			return errors.New("Claude settings appeared or its link changed; retry after reviewing the current file")
+			return errors.New("the Claude settings file appeared or its link changed. Review the current file and try again")
 		}
 		f, err := os.OpenFile(d.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {

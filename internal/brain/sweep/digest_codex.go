@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/agent/shellcmd"
 )
 
@@ -59,7 +60,7 @@ func readCodex(line []byte, w *writer) {
 		w.codexCall(p.CallID, p.Name)
 		w.tool(p.Name, firstLine(p.Input))
 	case "function_call_output", "custom_tool_call_output", "local_shell_call_output":
-		out := resultText(p.Output)
+		out := agent.ToolResultText(p.Output)
 		name := w.calls[p.CallID]
 		if name == "" {
 			name = "exec_command"

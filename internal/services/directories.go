@@ -64,7 +64,7 @@ func (s *DirectoryService) Search(root, query string) (DirectoryResults, error) 
 	}
 	fzf, err := exec.LookPath("fzf")
 	if err != nil {
-		return DirectoryResults{}, errors.New("Project search needs fzf on PATH. Install fzf or enter the repository path directly.")
+		return DirectoryResults{}, errors.New("project search needs fzf on PATH. Install fzf or enter the repository path directly")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -128,7 +128,7 @@ func (s *DirectoryService) directories(ctx context.Context, root string) ([]stri
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("Searching directories: %w", err)
+		return nil, fmt.Errorf("could not search directories: %w", err)
 	}
 	s.root, s.dirs, s.at = root, dirs, time.Now()
 	return dirs, nil

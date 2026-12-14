@@ -89,7 +89,7 @@ func evaluateCodex(text string, args []string, binary string) (Evaluation, error
 		}
 	}
 	if !filepath.IsAbs(binary) {
-		return result, errors.New("Codex evaluator must resolve to an absolute installed path")
+		return result, errors.New("the Codex evaluator must resolve to an absolute installed path")
 	}
 	dir, err := os.MkdirTemp("", "hivemind-policy-check-")
 	if err != nil {
@@ -115,16 +115,16 @@ func evaluateCodex(text string, args []string, binary string) (Evaluation, error
 	cmd.Stderr = &stderr
 	if err = cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return result, errors.New("Codex evaluator timed out; no result available")
+			return result, errors.New("the Codex evaluator timed out without a result")
 		}
-		return result, fmt.Errorf("Codex evaluator could not check this snapshot: %s (%w)", strings.TrimSpace(stderr.String()), err)
+		return result, fmt.Errorf("the Codex evaluator could not check this snapshot: %s (%w)", strings.TrimSpace(stderr.String()), err)
 	}
 	if stdout.overflow || stderr.overflow {
-		return result, errors.New("Codex evaluator output exceeded 64 KiB; no result available")
+		return result, errors.New("the Codex evaluator output exceeded 64 KiB. No result is available")
 	}
 	var decoded map[string]json.RawMessage
 	if err = json.Unmarshal(stdout.Bytes(), &decoded); err != nil || decoded == nil {
-		return result, errors.New("Codex evaluator returned an unsupported response")
+		return result, errors.New("the Codex evaluator returned an unsupported response")
 	}
 	result.Output = stdout.String()
 	return result, nil

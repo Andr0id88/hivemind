@@ -114,7 +114,7 @@ func parseCodex(s *Source) error {
 	for r.tok.kind != "eof" {
 		line := strings.Count(s.Text[:r.tok.start], "\n") + 1
 		bad := func() error {
-			return fmt.Errorf("Unsupported or malformed Codex syntax near line %d (only literal prefix_rule calls are understood)", line)
+			return fmt.Errorf("unsupported or malformed Codex syntax near line %d (only literal prefix_rule calls are understood)", line)
 		}
 		// Top-level calls must begin a statement, not be adjacent expressions or
 		// an indented body whose controlling statement we did not interpret.
