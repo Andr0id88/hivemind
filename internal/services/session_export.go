@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Andr0id88/hivemind/internal/sessionexport"
@@ -16,6 +17,11 @@ type SessionExportPreview struct {
 	sessionexport.Preview
 	Token    string `json:"token"`
 	Filename string `json:"filename"`
+}
+
+type exportSnapshot struct {
+	token, markdown string
+	saving          bool
 }
 
 // PreviewExport builds an immutable, masked snapshot. SaveExport accepts only
@@ -43,13 +49,10 @@ func (s *SessionsService) PreviewExport(agentID, id string) (SessionExportPrevie
 	}
 	token := hex.EncodeToString(nonce[:])
 	s.mu.Lock()
-	if s.exports == nil {
-		s.exports = map[string]string{}
-	}
 	if len(s.exports) >= 4 {
-		s.exports = map[string]string{}
+		s.exports = slices.Delete(s.exports, 0, 1)
 	}
-	s.exports[token] = preview.Markdown
+	s.exports = append(s.exports, &exportSnapshot{token: token, markdown: preview.Markdown})
 	s.mu.Unlock()
 	return SessionExportPreview{Preview: preview, Token: token, Filename: "session-export.md"}, nil
 }
@@ -58,11 +61,29 @@ func (s *SessionsService) PreviewExport(agentID, id string) (SessionExportPrevie
 // overwritten. No directories are created and no path is passed to a shell.
 func (s *SessionsService) SaveExport(token, path string) (string, error) {
 	s.mu.Lock()
-	markdown, ok := s.exports[token]
-	s.mu.Unlock()
-	if !ok {
+	index := slices.IndexFunc(s.exports, func(p *exportSnapshot) bool { return p.token == token })
+	if index < 0 {
+		s.mu.Unlock()
 		return "", errors.New("export preview expired; preview this session again")
 	}
+	p := s.exports[index]
+	if p.saving {
+		s.mu.Unlock()
+		return "", errors.New("this preview is already being saved")
+	}
+	// Reserve just this preview. A failed save can be retried at another
+	// destination without holding the shared service lock during disk I/O.
+	p.saving = true
+	s.mu.Unlock()
+	saved := false
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		p.saving = false
+		if saved {
+			s.exports = slices.DeleteFunc(s.exports, func(other *exportSnapshot) bool { return other == p })
+		}
+	}()
 	path = strings.TrimSpace(path)
 	if !filepath.IsAbs(path) || strings.ToLower(filepath.Ext(path)) != ".md" {
 		return "", errors.New("choose an absolute local path ending in .md")
@@ -72,7 +93,7 @@ func (s *SessionsService) SaveExport(token, path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("save export: %w", err)
 	}
-	_, writeErr := f.WriteString(markdown)
+	_, writeErr := f.WriteString(p.markdown)
 	if writeErr == nil {
 		writeErr = f.Sync()
 	}
@@ -84,8 +105,6 @@ func (s *SessionsService) SaveExport(token, path string) (string, error) {
 		_ = os.Remove(path)
 		return "", fmt.Errorf("save export: %w", writeErr)
 	}
-	s.mu.Lock()
-	delete(s.exports, token)
-	s.mu.Unlock()
+	saved = true
 	return path, nil
 }

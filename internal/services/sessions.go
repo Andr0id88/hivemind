@@ -40,7 +40,7 @@ type SessionsService struct {
 	unlinked      map[string]UnlinkedTerminal
 	terminalError error
 	steps         map[string]cachedSteps // timelines by transcript
-	exports       map[string]string      // reviewed masked Markdown snapshots, bounded to four
+	exports       []*exportSnapshot      // oldest first, bounded to four
 }
 
 func NewSessionsService(hub *overview.Hub) *SessionsService {

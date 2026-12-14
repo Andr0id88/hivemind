@@ -139,3 +139,70 @@ func TestSessionExportUsesFullSourceInsteadOfCache(t *testing.T) {
 		t.Fatal("malformed source produced a saveable preview")
 	}
 }
+
+func previewService(t *testing.T) *SessionsService {
+	t.Helper()
+	dir := t.TempDir()
+	h, err := overview.Open(overview.Paths{Data: dir, Cache: filepath.Join(dir, "cache.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close() })
+	transcript := filepath.Join(dir, "session.jsonl")
+	raw := `{"type":"user.message","id":"p","timestamp":"2026-01-01T00:00:00Z","data":{"content":"Preview fixture"}}` + "\n"
+	if err := os.WriteFile(transcript, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Store.Apply(transcript, store.FileState{}, []agent.Event{agent.Prompt{Agent: "copilot", Key: "p", Session: "s", At: time.Now(), Text: "Preview fixture"}}); err != nil {
+		t.Fatal(err)
+	}
+	return NewSessionsService(h)
+}
+
+func TestExportKeepsFourNewestPreviews(t *testing.T) {
+	svc := previewService(t)
+	var previews [5]SessionExportPreview
+	for i := range previews {
+		p, err := svc.PreviewExport("copilot", "s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		previews[i] = p
+	}
+	dir := t.TempDir()
+	for i, p := range previews {
+		_, err := svc.SaveExport(p.Token, filepath.Join(dir, p.Token+".md"))
+		if (err == nil) != (i > 0) {
+			t.Errorf("save preview %d: %v", i, err)
+		}
+	}
+}
+
+func TestConcurrentExportConsumesPreviewOnce(t *testing.T) {
+	svc := previewService(t)
+	p, err := svc.PreviewExport("copilot", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	start := make(chan struct{})
+	saved := make(chan bool, 8)
+	for i := range cap(saved) {
+		go func() {
+			<-start
+			_, err := svc.SaveExport(p.Token, filepath.Join(dir, string(rune('a'+i))+".md"))
+			saved <- err == nil
+		}()
+	}
+	close(start)
+	successes := 0
+	for range cap(saved) {
+		if <-saved {
+			successes++
+		}
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || successes != 1 || len(files) != 1 {
+		t.Fatalf("one preview produced %d successes and %d files: %v", successes, len(files), err)
+	}
+}
