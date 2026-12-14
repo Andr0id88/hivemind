@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Dialog from "./ui/Dialog.svelte";
   import Button from "./ui/Button.svelte";
   import Notice from "./ui/Notice.svelte";
@@ -9,13 +9,26 @@
   import { nav } from "./nav.svelte";
 
   let selected = $state<string[]>([]);
-  let seen = "";
+  let initialized = false;
   $effect(() => {
-    if (recovery.open && recovery.state?.revision !== seen) {
-      seen = recovery.state?.revision ?? "";
-      selected = recovery.state?.items.filter(i => i.available).map(i => i.id) ?? [];
-    }
+    if (!recovery.open) { initialized = false; return; }
+    if (!recovery.state) return;
+    const available = recovery.state.items.filter(i => i.available).map(i => i.id);
+    // Removing or retrying one row must never opt another session back in.
+    selected = initialized ? untrack(() => selected.filter(id => available.includes(id))) : available;
+    initialized = true;
   });
+  async function openSettings() {
+    if (!recovery.state) return;
+    if (!recovery.state.decided) {
+      await recovery.fresh();
+      if (recovery.open) return; // Deferral failed. Keep the error visible.
+    } else {
+      recovery.open = false;
+    }
+    nav.settingsGroup = "Startup";
+    nav.view = "settings";
+  }
   onMount(() => {
     void recovery.init();
     const timer = setInterval(() => void recovery.poll(), 5000);
@@ -63,7 +76,9 @@
         <p>The snapshot cannot be used. Start fresh preserves the invalid file for inspection.</p>
       {/if}
       <p class="muted">Unavailable and unselected sessions stay in this recovery list. Start fresh leaves running tmux sessions untouched.</p>
-      <Button disabled={recovery.busy} onclick={() => { recovery.open = false; nav.settingsGroup = "Startup"; nav.view = "settings"; }}>Recovery settings</Button>
+      <Button disabled={recovery.busy || !recovery.state} onclick={openSettings}>
+        {recovery.state?.decided ? "Recovery settings" : "Start fresh and open recovery settings"}
+      </Button>
 
       {#if recovery.state?.items.length}
         {#if recovery.state?.ui.project}<p class="path">Project: {recovery.state.ui.project}</p>{/if}

@@ -5,6 +5,9 @@ opens the app without attaching or launching any saved session. Unselected and
 unavailable entries remain under **Settings → Workspace → Review workspace
 recovery**, with Retry and Remove actions. Removing a recovery entry never kills
 its process. Escape at startup has the same deferral behavior as Start fresh.
+**Start fresh and open recovery settings** also defers saved sessions and
+enables new workspace captures. Removing or retrying a session leaves
+other unchecked sessions unchecked while the dialog is open.
 
 **Settings → Workspace → Workspace recovery at startup** offers **Ask at
 startup** (the default), **Resume automatically**, and **Start fresh**. The

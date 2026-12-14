@@ -55,6 +55,22 @@ await server.listen();
 const port=server.httpServer.address().port;
 const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN || process.env.CHROMIUM,headless:true,args:['--no-sandbox']});
 try{
+ const choices=await browser.newPage();
+ choices.setDefaultTimeout(5000);
+ await choices.goto(`http://127.0.0.1:${port}/recovery-test`);
+ const live=choices.getByRole('checkbox',{name:/Hivemind implementation/});
+ await live.uncheck();
+ await choices.getByRole('button',{name:'Remove Development server from recovery'}).press('Enter');
+ await choices.getByText('Development server',{exact:true}).waitFor({state:'detached'});
+ const reselected=await live.isChecked();
+ await choices.getByRole('button',{name:/recovery settings/i}).press('Enter');
+ await choices.getByRole('dialog').waitFor({state:'hidden'});
+ const deferred=await choices.evaluate(()=>window.recoveryCalls.map(c=>c.method));
+ assert.equal(reselected,false,'removing a different entry must preserve unchecked items');
+ assert.equal(deferred.filter(m=>m==='Fresh').length,1,'opening settings at startup must defer recovery and enable capture');
+ assert(!deferred.some(m=>['Resume','Open','ContinueLatest'].includes(m)));
+ await choices.waitForFunction(()=>window.recoveryCalls.some(c=>c.method==='Remember'));
+ await choices.close();
  for(const scenario of ['tmux','current']){
   const retry=await browser.newPage();
   retry.setDefaultTimeout(7000);
