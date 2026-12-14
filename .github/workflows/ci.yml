@@ -40,8 +40,6 @@ jobs:
           cache-dependency-path: go.sum
       - name: Staticcheck
         run: make staticcheck
-      - name: Race detector
-        run: make test-race
 
   # The desktop window links GTK 4 and WebKitGTK 6 through cgo, so the
   # test job (-tags server) never compiles it. Without this job a desktop-only
@@ -72,3 +70,7 @@ jobs:
         run: make frontend/node_modules frontend && go vet -tags production .
       - name: Build the desktop app
         run: make desktop
+      # The race detector enables cgo, so Wails needs GTK and WebKit even
+      # when the tests use the server build tag.
+      - name: Race detector
+        run: make test-race
