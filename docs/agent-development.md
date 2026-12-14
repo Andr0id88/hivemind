@@ -7,10 +7,17 @@ then choose **Rebuild & reload**. The icon rail opens the same panel. The full-w
 workspace puts release updates and one local build card on the same page, with running-build
 details alongside the source and progress. Before starting, it shows the source
 branch, full revision, working-file status and running executable. A checkout build
-includes uncommitted files; **Source & branch options** opens Development settings
-for source selection and isolated committed-revision builds. Local Makefile builds record their
-original checkout; discovery prefers a valid saved choice, then that checkout,
-then parents of the executable and working directory. Missing checkouts are
+includes uncommitted files.
+
+If the source folder is wrong, choose **Source & branch options**. This opens
+**Settings → About & updates**. Under **Where your changes are built**, enter
+the full path in **Source-folder override** and choose **Save source**. Return
+to **Build & updates** and check the source before rebuilding. An isolated
+revision build includes only committed changes.
+
+Local Makefile builds record their original checkout. Discovery prefers a valid
+saved choice, then that checkout, then parents of the executable and working
+directory. Missing checkouts are
 rejected rather than treating the installed binary as source. You can edit the
 folder; delayed status reads preserve your typing, including slashes and spaces.
 The app remembers it and runs `make desktop hive` into a private `bin/rebuild-*`
