@@ -77,3 +77,36 @@ func TestInvalidSnapshots(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingSchemaCannotBeOverwritten(t *testing.T) {
+	for _, data := range []string{"null", "{}", `{"entries":[]}`} {
+		path := filepath.Join(t.TempDir(), "workspace.json")
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, rev, err := Read(path)
+		if err == nil || rev == "" {
+			t.Errorf("unversioned snapshot %q: revision %q, error %v", data, rev, err)
+		}
+		if _, err := Write(path, rev, fixture()); err == nil {
+			t.Errorf("overwrote unversioned snapshot %q", data)
+		}
+	}
+}
+
+func TestPreserveInvalidRefusesReadFailures(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workspace.json")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, rev, err := Read(path)
+	if err == nil {
+		t.Fatal("expected a directory read error")
+	}
+	if err := PreserveInvalid(path, rev); err == nil {
+		t.Error("treated an unreadable path as corrupt JSON")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("moved unreadable path: %v", err)
+	}
+}

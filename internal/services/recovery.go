@@ -5,24 +5,19 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/agent/opencode"
 	"github.com/Andr0id88/hivemind/internal/launch"
-	"github.com/Andr0id88/hivemind/internal/live"
 	"github.com/Andr0id88/hivemind/internal/overview"
 	"github.com/Andr0id88/hivemind/internal/recovery"
-	"github.com/Andr0id88/hivemind/internal/shell"
-	"github.com/Andr0id88/hivemind/internal/store"
 	"github.com/Andr0id88/hivemind/internal/workspace"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -30,19 +25,20 @@ import (
 // RecoveryService serializes capture and recovery. A startup decision gates
 // capture: opening the app must never overwrite the workspace it is offering.
 type RecoveryService struct {
-	mu       sync.Mutex
-	path     string
-	t        *TerminalService
-	hub      *overview.Hub
-	snap     recovery.Snapshot
-	revision string
-	problem  string
-	invalid  bool
-	decided  bool
-	signal   chan struct{}
-	cancel   context.CancelFunc
-	done     chan struct{}
-	stopped  bool
+	mu         sync.Mutex
+	path       string
+	t          *TerminalService
+	hub        *overview.Hub
+	snap       recovery.Snapshot
+	revision   string
+	problem    string
+	captureErr error
+	invalid    bool
+	decided    bool
+	signal     chan struct{}
+	cancel     context.CancelFunc
+	done       chan struct{}
+	stopped    chan struct{}
 	// Current process tab IDs are not durable identities.
 	tabs map[string]string
 }
@@ -87,6 +83,7 @@ func recoveryID() string {
 	}
 	return hex.EncodeToString(b[:])
 }
+
 func newRecoveryService(path string, t *TerminalService, hub *overview.Hub) *RecoveryService {
 	snap, rev, err := recovery.Read(path)
 	s := &RecoveryService{path: path, t: t, hub: hub, snap: snap, revision: rev, signal: make(chan struct{}, 1), tabs: map[string]string{}}
@@ -101,6 +98,7 @@ func newRecoveryService(path string, t *TerminalService, hub *overview.Hub) *Rec
 	t.recovery = s
 	return s
 }
+
 func (s *RecoveryService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,19 +124,25 @@ func (s *RecoveryService) ServiceStartup(ctx context.Context, _ application.Serv
 	}()
 	return nil
 }
+
 func (s *RecoveryService) wake() {
 	select {
 	case s.signal <- struct{}{}:
 	default:
 	}
 }
+
 func (s *RecoveryService) stop() {
 	s.mu.Lock()
-	if s.stopped {
+	if s.stopped != nil {
+		stopped := s.stopped
 		s.mu.Unlock()
+		<-stopped
 		return
 	}
-	s.stopped = true
+	// TerminalService may concurrently be waiting to close all PTYs.
+	s.stopped = make(chan struct{})
+	defer close(s.stopped)
 	cancel, done := s.cancel, s.done
 	s.cancel = nil
 	s.mu.Unlock()
@@ -152,6 +156,7 @@ func (s *RecoveryService) stop() {
 		s.captureLocked()
 	}
 }
+
 func (s *RecoveryService) ServiceShutdown() error { s.stop(); return nil }
 
 func (s *RecoveryService) saveLocked(next recovery.Snapshot) error {
@@ -159,6 +164,10 @@ func (s *RecoveryService) saveLocked(next recovery.Snapshot) error {
 	if reflect.DeepEqual(next, s.snap) && s.revision != "" {
 		return nil
 	}
+	return s.forceSaveLocked(next)
+}
+
+func (s *RecoveryService) forceSaveLocked(next recovery.Snapshot) error {
 	next.Saved = time.Now().UTC()
 	rev, err := recovery.Write(s.path, s.revision, next)
 	s.revision = rev
@@ -171,196 +180,16 @@ func (s *RecoveryService) saveLocked(next recovery.Snapshot) error {
 	return nil
 }
 
-// observations uses the existing conservative session matcher. Ambiguous
-// processes are left without an ID; recovery never guesses the newest chat.
-func (s *RecoveryService) observations() map[string]live.Proc {
-	var rows []store.SessionInfo
-	if s.hub != nil {
-		rows, _ = s.hub.Store.Sessions("", 1000)
-	}
-	return matchSessions(live.Scan(), rows)
-}
-
-// matchedByFolder reports whether recovery may take an agent's conversation
-// id from live.Match's single-session-in-the-folder match. Not for
-// Antigravity: its id is stored only when certain, from
-// a source tied to the process itself. That source is live.Proc.Session,
-// which live.Scan fills for agy from the presence lock that process holds
-// and which is kept as it is (live.Match never matches agy by folder
-// either). Without it, recovery offers ContinueLatest. opencode is matched
-// by folder like the others, as a fallback: a terminal Hivemind starts names
-// its session on the command line (opencode --session), which live.Scan
-// reads, and a resumed one does too.
-func matchedByFolder(agentID string) bool { return agentID != "gemini" }
-
-// matchSessions is procs by terminal, each with the conversation id read from
-// the process or, where allowed, matched to one stored session.
-func matchSessions(procs []live.Proc, rows []store.SessionInfo) map[string]live.Proc {
-	var candidates []live.Candidate
-	for _, r := range rows {
-		if matchedByFolder(r.Agent) {
-			candidates = append(candidates, live.Candidate{Agent: r.Agent, ID: r.ID, Project: r.Project, Last: r.LastPrompt})
-		}
-	}
-	matched := live.Match(procs, nil, candidates)
-	for key, v := range matched {
-		for i := range procs {
-			if procs[i].PID == v.PID {
-				_, procs[i].Session, _ = strings.Cut(key, "/")
-			}
-		}
-	}
-	byTTY := map[string]live.Proc{}
-	for _, p := range procs {
-		if p.TTY != "" {
-			byTTY[p.TTY] = p
-		}
-	}
-	return byTTY
-}
-
-func (s *RecoveryService) captureLocked() {
-	panes, err := s.t.ws.Panes()
-	if err != nil {
-		s.problem = err.Error()
-		return
-	}
-	server := s.t.ws.RecoveryServerID()
-	byTTY := s.observations()
-	next := s.snap
-	next.Entries = []recovery.Entry{}
-	// Unselected/unavailable items are never erased by a successful partial save.
-	for _, e := range s.snap.Entries {
-		if e.Pending {
-			next.Entries = append(next.Entries, e)
-		}
-	}
-	s.t.metadataMu.Lock()
-	metadata := make(map[string]terminalMetadata, len(s.t.metadata))
-	for k, v := range s.t.metadata {
-		metadata[k] = v
-	}
-	s.t.metadataMu.Unlock()
-	for _, p := range panes {
-		var old recovery.Entry
-		for _, e := range s.snap.Entries {
-			if (e.Server == server && e.Pane == p.ID) || (p.Recovery != "" && p.Recovery == e.ID) {
-				old = e
-				break
-			}
-		}
-		if old.Pending {
-			continue
-		}
-		e := old
-		if e.ID == "" {
-			e.ID = recoveryID()
-		}
-		if e.Group == "" {
-			e.Group = fmt.Sprintf("%s/%d", server, p.Window)
-			e.SourcePane = p.ID
-		}
-		partial := slices.ContainsFunc(s.snap.Entries, func(peer recovery.Entry) bool { return peer.Pending && peer.Group == e.Group })
-		if !partial {
-			e.SourcePane, e.SourceLayout, e.Group = p.ID, p.Layout, fmt.Sprintf("%s/%d", server, p.Window)
-		}
-		e.Pane, e.Server, e.Window, e.Index, e.Layout = p.ID, server, p.Window, p.Index, p.Layout
-		e.Title, e.Dir, e.Active, e.WindowActive = p.WindowName, p.Dir, p.Active, p.WindowActive
-		if e.Dir == "" {
-			e.Dir = old.Dir
-		}
-		e.Kind, e.Conversation = "interrupted", ""
-		if slices.Contains([]string{"sh", "bash", "zsh", "fish", "dash", "ksh"}, p.Command) {
-			e.Kind = "shell"
-		}
-		if pr, ok := byTTY[p.TTY]; ok {
-			e.Kind, e.Conversation, e.AgentPID = pr.Agent, pr.Session, pr.PID
-			if e.Conversation == "" && old.Kind == pr.Agent && old.AgentPID == pr.PID {
-				e.Conversation = old.Conversation
-			}
-		}
-		if r, ok := metadata["pane:"+server+":"+p.ID]; ok && r.PID == p.PID && (e.Kind == r.Kind || e.Kind == "interrupted") && e.Conversation == "" {
-			e.Kind, e.Conversation = r.Kind, r.Resume
-		}
-		// A recovery launch has a known ID before /proc observes its agent.
-		if p.Recovery == old.ID && old.Conversation != "" && e.Conversation == "" && (e.Kind == old.Kind || p.Dead || (old.AgentPID == 0 && e.Kind == "interrupted")) {
-			e.Kind, e.Conversation = old.Kind, old.Conversation
-		}
-		// A pane continued on the agent's latest conversation keeps its kind
-		// and still no id: the next recovery offers the same explicit choice.
-		// Until the agent has started, its login shell is the pane's command
-		// (a slow machine): that is the launch under way, not a shell.
-		if p.Recovery == old.ID && old.Conversation == "" && len(launch.Continue(old.Kind, "").Argv) > 0 &&
-			(e.Kind == "interrupted" || (e.Kind == "shell" && old.ContinuedLatest)) {
-			e.Kind = old.Kind
-		}
-		e.Pending, e.Problem = p.Dead, ""
-		if p.Dead {
-			e.Problem = "The restored process exited. Its terminal contains the error; remove this item when resolved."
-		}
-		next.Entries = append(next.Entries, e)
-	}
-	s.t.wsTab.mu.Lock()
-	attach := s.t.wsTab.id
-	s.t.wsTab.mu.Unlock()
-
-	for _, t := range s.t.mgr.List() {
-		if t.ID == attach {
-			continue
-		}
-		id := s.tabs[t.ID]
-		if id == "" {
-			id = recoveryID()
-			s.tabs[t.ID] = id
-		}
-		if slices.ContainsFunc(next.Entries, func(e recovery.Entry) bool { return e.ID == id }) {
-			continue
-		}
-		e := recovery.Entry{ID: id, Tab: t.ID, Title: t.Title, Dir: t.Dir, Kind: "interrupted"}
-		// A tab continued on its agent's latest conversation keeps saying so.
-		e.ContinuedLatest = slices.ContainsFunc(s.snap.Entries, func(old recovery.Entry) bool { return old.ID == id && old.ContinuedLatest })
-		if r, ok := metadata[t.ID]; ok {
-			e.Kind, e.Conversation = r.Kind, r.Resume
-		}
-		tty, _ := os.Readlink(fmt.Sprintf("/proc/%d/fd/0", t.PID))
-		if pr, ok := byTTY[tty]; ok {
-			e.Kind, e.AgentPID = pr.Agent, pr.PID
-			if pr.Session != "" {
-				e.Conversation = pr.Session
-			}
-			if pr.Cwd != "" {
-				e.Dir = pr.Cwd
-			}
-		}
-		if e.Conversation == "" {
-			for _, old := range s.snap.Entries {
-				if old.ID == e.ID && old.Kind == e.Kind && old.AgentPID != 0 && old.AgentPID == e.AgentPID {
-					e.Conversation = old.Conversation
-					break
-				}
-			}
-		}
-		next.Entries = append(next.Entries, e)
-	}
-	// An agent which fails to launch remains recoverable even when its PTY
-	// disappears before the next observation. Closing a tab explicitly forgets it.
-	for _, old := range s.snap.Entries {
-		if old.Tab != "" && !old.Pending && s.tabs[old.Tab] == old.ID && !slices.ContainsFunc(next.Entries, func(e recovery.Entry) bool { return e.ID == old.ID }) {
-			old.Pending = true
-			old.Problem = "The terminal process exited. Retry the saved conversation or remove it."
-			next.Entries = append(next.Entries, old)
-		}
-	}
-
-	// Stable order prevents a hash change on every process scan.
-	slices.SortStableFunc(next.Entries, func(a, b recovery.Entry) int { return strings.Compare(a.ID, b.ID) })
-	_ = s.saveLocked(next)
+// The boot and server scope the pane number. The marker also covers a
+// successful launch just before a crash, before its number was persisted.
+func matchesRecoveryPane(e recovery.Entry, p workspace.Pane, server string) bool {
+	return (e.Pane != "" && e.Server == server && p.ID == e.Pane) || (p.Recovery != "" && p.Recovery == e.ID)
 }
 
 func (s *RecoveryService) item(e recovery.Entry, panes []workspace.Pane, server string) RecoveryItem {
 	it := RecoveryItem{Entry: e}
 	for _, p := range panes {
-		if (e.Pane != "" && e.Server == server && p.ID == e.Pane) || (p.Recovery != "" && p.Recovery == e.ID) {
+		if matchesRecoveryPane(e, p, server) {
 			if p.Dead {
 				if p.Recovery == e.ID {
 					break
@@ -434,12 +263,26 @@ func (s *RecoveryService) item(e recovery.Entry, panes []workspace.Pane, server 
 	it.Status, it.Available = "Saved conversation · resume in a new process", true
 	return it
 }
+
 func (s *RecoveryService) stateLocked() RecoveryState {
-	panes, err := s.t.ws.Panes()
-	server := s.t.ws.RecoveryServerID()
 	state := RecoveryState{Revision: s.revision, Saved: s.snap.Saved, UI: s.snap.UI, Items: []RecoveryItem{}, Problem: s.problem, Decided: s.decided, Invalid: s.invalid}
+	if s.captureErr != nil {
+		state.Problem = s.captureErr.Error()
+	}
+	// The capture worker already checks running processes. An idle status
+	// poll only needs a new pane listing to classify pending items.
+	if s.decided && !slices.ContainsFunc(s.snap.Entries, func(e recovery.Entry) bool { return e.Pending }) {
+		return state
+	}
+	panes, server, err := s.t.ws.RecoveryPanes()
 	if err != nil {
 		state.Problem = err.Error()
+		for _, e := range s.snap.Entries {
+			if e.Pending {
+				state.Items = append(state.Items, RecoveryItem{Entry: e, Status: "Could not verify running terminals · refresh to retry"})
+			}
+		}
+		return state
 	}
 	state.Items = append(state.Items, s.pendingItems(panes, server)...)
 	return state
@@ -501,6 +344,7 @@ func (s *RecoveryService) pendingItems(panes []workspace.Pane, server string) []
 	}
 	return items
 }
+
 func (s *RecoveryService) State() RecoveryState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -513,6 +357,7 @@ func (s *RecoveryService) State() RecoveryState {
 	}
 	return s.stateLocked()
 }
+
 func (s *RecoveryService) checkLocked(revision string) error {
 	if revision != s.revision {
 		return errors.New("workspace recovery changed; refresh before retrying")
@@ -578,14 +423,15 @@ func (s *RecoveryService) Fresh(revision string) (RecoveryState, error) {
 		}
 		s.revision, s.problem, s.invalid = "", "", false
 	}
-	s.decided = true
 	next := s.snap
 	next.UI = recovery.UI{}
 	if err := s.saveLocked(next); err != nil {
 		return s.stateLocked(), err
 	}
+	s.decided = true
 	return s.stateLocked(), nil
 }
+
 func (s *RecoveryService) Remove(id, revision string) (RecoveryState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -603,228 +449,6 @@ func (s *RecoveryService) Remove(id, revision string) (RecoveryState, error) {
 		return s.stateLocked(), err
 	}
 	return s.stateLocked(), nil
-}
-
-func (s *RecoveryService) Resume(ids []string, revision string) (RecoveryResult, error) {
-	return s.restore(ids, "", revision)
-}
-
-// ContinueLatest restores one item whose conversation id is not known for
-// certain by starting its agent on the agent's own latest conversation in
-// the saved folder: the action the user picked for that item (see
-// RecoveryItem.ContinueLatest). It refuses any other item.
-func (s *RecoveryService) ContinueLatest(id, revision string) (RecoveryResult, error) {
-	return s.restore([]string{id}, id, revision)
-}
-
-// restore resumes ids; latest, when set, is the one item to continue on its
-// agent's latest conversation instead.
-func (s *RecoveryService) restore(ids []string, latest, revision string) (RecoveryResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	release, leaseErr := recovery.Lease(s.path)
-	if leaseErr != nil {
-		return RecoveryResult{}, leaseErr
-	}
-	defer release()
-	result := RecoveryResult{UI: s.snap.UI, Tabs: []RecoveredTab{}}
-	if err := s.checkLocked(revision); err != nil {
-		return result, err
-	}
-	if s.invalid {
-		return result, errors.New("invalid snapshot; choose Start fresh to preserve it and continue")
-	}
-	if latest != "" {
-		panes, err := s.t.ws.Panes()
-		if err != nil {
-			return result, err
-		}
-		items := s.pendingItems(panes, s.t.ws.RecoveryServerID())
-		i := slices.IndexFunc(items, func(it RecoveryItem) bool { return it.ID == latest })
-		if i < 0 {
-			return result, errors.New("that recovery item is gone; refresh before retrying")
-		}
-		if it := items[i]; it.ContinueLatest == "" {
-			return result, fmt.Errorf("this item cannot continue the latest conversation: %s", it.Status)
-		}
-	}
-	// Save the exact recovery intent before any new process is launched.
-	if _, err := s.forceSaveLocked(s.snap); err != nil {
-		return result, err
-	}
-	slices.SortStableFunc(s.snap.Entries, func(a, b recovery.Entry) int {
-		if a.Pane != "" && b.Pane == "" {
-			return -1
-		}
-		if a.Pane == "" && b.Pane != "" {
-			return 1
-		}
-		if a.Pane != "" && b.Pane != "" {
-			if a.Window != b.Window {
-				return a.Window - b.Window
-			}
-			return a.Index - b.Index
-		}
-		return 0
-	})
-	selected := map[string]bool{}
-	for _, id := range ids {
-		selected[id] = true
-	}
-	s.decided = true
-	panes, err := s.t.ws.Panes()
-	if err != nil {
-		return result, err
-	}
-	server := s.t.ws.RecoveryServerID()
-	mapping := map[string]map[string]string{}
-	changedGroups := map[string]bool{}
-	mapPane := func(group, old, id string) {
-		if mapping[group] == nil {
-			mapping[group] = map[string]string{}
-		}
-		mapping[group][old] = id
-	}
-	groups := map[string]string{}
-	// Include previously recovered peers when retrying part of a window.
-	for _, e := range s.snap.Entries {
-		if !e.Pending && e.Pane != "" && e.Server == server {
-			groups[e.Group] = e.Pane
-			mapPane(e.Group, e.SourcePane, e.Pane)
-		}
-	}
-	var active string
-	workspaceUsed := false
-	for i := range s.snap.Entries {
-		e := s.snap.Entries[i]
-		if !e.Pending || !selected[e.ID] {
-			continue
-		}
-		item := s.item(e, panes, server)
-		cont := e.ID == latest && item.ContinueLatest != ""
-		if !item.Available && !cont {
-			s.snap.Entries[i].Problem = item.Status
-			continue
-		}
-		var pane string
-		dead := false
-		for _, p := range panes {
-			if (e.Pane != "" && e.Server == server && p.ID == e.Pane) || (p.Recovery != "" && p.Recovery == e.ID) {
-				pane, dead = p.ID, p.Dead
-				break
-			}
-		}
-		if e.Pane != "" && (pane == "" || dead) {
-			// Rebuild only from an allowlisted kind and a validated conversation ID.
-			r := launch.Request{Kind: e.Kind, Dir: e.Dir, Resume: e.Conversation, Continue: cont}
-			var specErr error
-			spec, specErr := launch.WithTerm(r, os.Getenv("SHELL"), e.Dir, s.t.ws.DefaultTerminal())
-			err = specErr
-			if err == nil {
-				p := workspace.Place{Where: workspace.Window, Dir: e.Dir, Name: e.Title, Command: shell.Join(spec.Argv), Recovery: e.ID}
-				if target := groups[e.Group]; target != "" {
-					p.Where, p.Target = workspace.Down, target
-				}
-				if dead {
-					err = s.t.ws.RetryRestored(pane, e.ID, e.Dir, p.Command)
-				} else {
-					pane, err = s.t.ws.RestorePane(p)
-				}
-				if pane != "" {
-					groups[e.Group] = pane
-					changedGroups[e.Group] = true
-					_ = s.t.ws.Tile(pane)
-				}
-			}
-		} else if e.Pane == "" {
-			var tab RecoveredTab
-			t, openErr := s.t.Open(OpenRequest{Kind: e.Kind, Dir: e.Dir, Resume: e.Conversation, Continue: cont})
-			err = openErr
-			if err == nil {
-				tab = RecoveredTab{ID: t.ID, Title: e.Title, Dir: t.Dir, Kind: e.Kind, SavedTab: "tab/" + e.ID}
-				result.Tabs = append(result.Tabs, tab)
-				s.tabs[t.ID] = e.ID
-				s.snap.Entries[i].Tab = t.ID
-			}
-		}
-		if err != nil {
-			s.snap.Entries[i].Problem = err.Error()
-			err = nil
-			continue
-		}
-		if pane != "" {
-			workspaceUsed = true
-			groups[e.Group] = pane
-			mapPane(e.Group, e.SourcePane, pane)
-			s.snap.Entries[i].Pane, s.snap.Entries[i].Server = pane, s.t.ws.RecoveryServerID()
-			if e.Active && e.WindowActive {
-				active = pane
-			}
-		}
-		s.snap.Entries[i].Pending = false
-		s.snap.Entries[i].Problem = ""
-		if cont {
-			s.snap.Entries[i].ContinuedLatest = true
-		}
-		// Commit each success; tmux's recovery marker covers a crash before this save.
-		next := s.snap
-		next.Entries = slices.Clone(s.snap.Entries)
-		next.Saved = time.Time{}
-		if _, saveErr := s.forceSaveLocked(next); saveErr != nil {
-			// Return the already opened terminals along with the visible save error.
-			break
-		}
-	}
-	// Apply an exact layout only when all of its panes were recovered. Partial
-	// windows stay tiled and unavailable entries keep their original layout.
-	for _, e := range s.snap.Entries {
-		if e.Pending || e.Pane == "" || e.SourceLayout == "" || !changedGroups[e.Group] {
-			continue
-		}
-		if layoutErr := s.t.ws.RestoreLayout(e.Pane, e.SourceLayout, mapping[e.Group]); layoutErr != nil {
-			// Missing peers are expected in partial recovery; preserve layout metadata.
-			continue
-		}
-	}
-	for _, e := range s.snap.Entries {
-		if !e.Pending && e.Pane != "" && e.Active && changedGroups[e.Group] {
-			_ = s.t.ws.Select(e.Pane)
-		}
-	}
-	if active != "" {
-		_ = s.t.ws.Select(active)
-	}
-	if workspaceUsed {
-		t, openErr := s.t.OpenWorkspace("")
-		if openErr != nil {
-			s.problem = openErr.Error()
-			for i, e := range s.snap.Entries {
-				if selected[e.ID] && !e.Pending && e.Pane != "" {
-					s.snap.Entries[i].Pending = true
-					s.snap.Entries[i].Problem = "Could not attach workspace: " + openErr.Error()
-				}
-			}
-		} else {
-			result.Tabs = append([]RecoveredTab{{ID: t.ID, Title: "Workspace", Dir: t.Dir, Kind: "workspace", SavedTab: "workspace"}}, result.Tabs...)
-		}
-	}
-	_, err = s.forceSaveLocked(s.snap)
-	result.State = s.stateLocked()
-	if workspaceUsed || len(result.Tabs) > 0 {
-		return result, nil
-	}
-	return result, err
-}
-func (s *RecoveryService) forceSaveLocked(next recovery.Snapshot) (string, error) {
-	next.Saved = time.Now().UTC()
-	rev, err := recovery.Write(s.path, s.revision, next)
-	s.revision = rev
-	if err != nil {
-		s.problem = err.Error()
-		return rev, err
-	}
-	s.snap = next
-	return rev, nil
 }
 
 func (s *RecoveryService) forgetTab(id string) {

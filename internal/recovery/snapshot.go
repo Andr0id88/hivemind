@@ -125,6 +125,9 @@ func Read(path string) (Snapshot, string, error) {
 	if len(b) > MaxBytes {
 		return s, rev, errors.New("workspace snapshot exceeds size limit")
 	}
+	// Only a missing file gets a default version. Decoding over that
+	// default would accept null and unversioned objects as empty workspaces.
+	s = Snapshot{}
 	if err := json.Unmarshal(b, &s); err != nil {
 		return Snapshot{Version: Version}, rev, fmt.Errorf("invalid workspace snapshot: %w", err)
 	}
@@ -222,6 +225,10 @@ func PreserveInvalid(path, revision string) error {
 	_, rev, readErr := Read(path)
 	if rev != revision {
 		return errors.New("workspace snapshot changed; reload before starting fresh")
+	}
+	if readErr != nil && rev == "" {
+		// A failed open or read gives us no content revision to verify.
+		return readErr
 	}
 	if readErr == nil {
 		return errors.New("workspace snapshot is valid; reload before starting fresh")

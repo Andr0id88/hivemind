@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -92,7 +91,7 @@ func (m *Manager) Open(spec Spec) (Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.restarting {
-		return Session{}, errors.New("Hivemind is restarting")
+		return Session{}, errors.New("cannot open a terminal while Hivemind is restarting")
 	}
 	if len(spec.Argv) == 0 {
 		return Session{}, errors.New("nothing to run")
@@ -359,17 +358,28 @@ func (m *Manager) Busy(id string) (string, error) {
 	var ierr error
 	// Through Control, not Fd: Fd would put the PTY in blocking mode under
 	// the goroutine that reads it.
-	if c, err := r.pty.SyscallConn(); err == nil {
-		c.Control(func(fd uintptr) { pgrp, ierr = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP) })
+	conn, err := r.pty.SyscallConn()
+	if err != nil {
+		return "", err
 	}
-	if ierr != nil || pgrp <= 0 {
-		pgrp = r.cmd.Process.Pid
+	if err = conn.Control(func(fd uintptr) { pgrp, ierr = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP) }); err != nil {
+		return "", err
 	}
-	// The process's own name, not Argv[0]: an agent tab is a login shell
-	// that execs the agent, so its argv says "bash" while claude runs.
-	name := filepath.Base(r.Argv[0])
-	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pgrp)); err == nil {
-		name = strings.TrimSpace(string(b))
+	if ierr != nil {
+		return "", ierr
+	}
+	if pgrp <= 0 {
+		return "", errors.New("foreground process is unknown")
+	}
+	// An agent tab starts as a shell and then execs the agent. Argv[0]
+	// cannot tell us that the shell is idle if the process lookup fails.
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pgrp))
+	if err != nil {
+		return "", err
+	}
+	name := strings.TrimSpace(string(b))
+	if name == "" {
+		return "", errors.New("foreground process has no name")
 	}
 	if pgrp == r.cmd.Process.Pid && shells[strings.TrimPrefix(name, "-")] {
 		return "", nil

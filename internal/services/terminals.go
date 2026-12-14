@@ -156,7 +156,7 @@ func (s *TerminalService) Paste(pane, tab, text string) error {
 			return err
 		}
 		if !slices.ContainsFunc(panes, func(p workspace.Pane) bool { return p.ID == pane }) {
-			return errors.New("That agent's pane is gone")
+			return errors.New("that agent's pane is gone")
 		}
 		if err := s.ws.Paste(pane, text); err != nil {
 			return err
@@ -165,7 +165,7 @@ func (s *TerminalService) Paste(pane, tab, text string) error {
 		return nil
 	case tab != "":
 		if !slices.ContainsFunc(s.mgr.List(), func(t term.Session) bool { return t.ID == tab }) {
-			return errors.New("That agent's pane is gone")
+			return errors.New("that agent's pane is gone")
 		}
 		return s.mgr.Send(tab, []byte("\x1b[200~"+text+"\x1b[201~"))
 	}

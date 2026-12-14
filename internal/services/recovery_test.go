@@ -28,6 +28,9 @@ func capture(t *testing.T, s *RecoveryService) {
 	s.mu.Lock()
 	s.captureLocked()
 	problem := s.problem
+	if s.captureErr != nil {
+		problem = s.captureErr.Error()
+	}
 	s.mu.Unlock()
 	if problem != "" {
 		t.Fatal(problem)

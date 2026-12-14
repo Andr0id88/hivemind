@@ -11,13 +11,16 @@ package workspace
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -244,7 +247,7 @@ const paneEscape = "s/%/%25/g;s/\t/%09/g;s/\n/%0A/g:"
 const paneFormat = "#{pane_id}\t#{pane_tty}\t#{pane_pid}\t" +
 	"#{?pane_current_path,#{" + paneEscape + "pane_current_path},#{" + paneEscape + "pane_start_path}}\t" +
 	"#{window_index}\t#{" + paneEscape + "window_name}\t#{pane_active}\t#{window_active}\t" +
-	"#{" + paneEscape + "pane_current_command}\t#{pane_index}\t#{window_layout}\t#{" + paneEscape + "@hivemind_recovery}\t#{pane_dead}"
+	"#{" + paneEscape + "pane_current_command}\t#{pane_index}\t#{window_layout}\t#{" + paneEscape + "@hivemind_recovery}\t#{pane_dead}\t#{pid}:#{start_time}"
 
 // Panes lists every pane of the session, or none if it is not running.
 func (w *Workspace) Panes() ([]Pane, error) {
@@ -256,10 +259,17 @@ func (w *Workspace) Panes() ([]Pane, error) {
 
 // PanesChecked refuses read failures instead of treating an unreachable server as idle.
 func (w *Workspace) PanesChecked() ([]Pane, error) {
+	panes, _, err := w.paneListing()
+	return panes, err
+}
+
+// The server identity and its pane numbers must come from the same tmux
+// response. A server restart can reuse those numbers between two queries.
+func (w *Workspace) paneListing() ([]Pane, string, error) {
 	out, err := w.output("list-panes", "-s", "-t", "="+w.Session, "-F", paneFormat)
 	if err != nil {
 		// Do not confuse an unreadable server with an absent one. Only accept
-		// tmux's exact absent-socket diagnostics together with an absent socket,
+		// tmux's absent-server diagnostics with a missing or stale socket,
 		// or a successful session listing proving this dedicated session absent.
 		base := os.Getenv("TMUX_TMPDIR")
 		if base == "" {
@@ -267,9 +277,8 @@ func (w *Workspace) PanesChecked() ([]Pane, error) {
 		}
 		if filepath.Base(w.Socket) == w.Socket && w.Socket != "" {
 			socket := filepath.Join(base, fmt.Sprintf("tmux-%d", os.Getuid()), w.Socket)
-			_, statErr := os.Lstat(socket)
-			if os.IsNotExist(statErr) && (strings.HasSuffix(err.Error(), "no server running on "+socket) || strings.HasSuffix(err.Error(), "error connecting to "+socket+" (No such file or directory)")) {
-				return nil, nil
+			if absentSocket(socket, err) {
+				return nil, "", nil
 			}
 		}
 		sessions, readErr := w.output("list-sessions", "-F", "#{session_name}")
@@ -281,22 +290,24 @@ func (w *Workspace) PanesChecked() ([]Pane, error) {
 				}
 			}
 			if !present {
-				return nil, nil
+				return nil, "", nil
 			}
 		}
-		return nil, err
+		return nil, "", err
 	}
 
 	var panes []Pane
+	var server string
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) != 13 {
-			return nil, fmt.Errorf("invalid tmux pane status")
+		if len(f) != 14 || (server != "" && server != f[13]) {
+			return nil, "", fmt.Errorf("invalid tmux pane status")
 		}
+		server = f[13]
 		for _, i := range []int{3, 5, 8, 11} {
 			f[i], err = url.PathUnescape(f[i])
 			if err != nil {
-				return nil, fmt.Errorf("invalid tmux pane field: %w", err)
+				return nil, "", fmt.Errorf("invalid tmux pane field: %w", err)
 			}
 		}
 		idx, _ := strconv.Atoi(f[9])
@@ -305,7 +316,26 @@ func (w *Workspace) PanesChecked() ([]Pane, error) {
 		panes = append(panes, Pane{ID: f[0], TTY: f[1], PID: pid, Dir: f[3], Window: win, Index: idx, WindowName: f[5],
 			Active: f[6] == "1", WindowActive: f[7] == "1", Command: f[8], Layout: f[10], Recovery: f[11], Dead: f[12] == "1"})
 	}
-	return panes, nil
+	return panes, server, nil
+}
+
+// tmux can leave its socket behind when the last session exits. Require
+// both its diagnostic and a refused connection before treating it as gone.
+func absentSocket(socket string, readErr error) bool {
+	noServer := strings.HasSuffix(readErr.Error(), "no server running on "+socket)
+	info, err := os.Lstat(socket)
+	if os.IsNotExist(err) {
+		return noServer || strings.HasSuffix(readErr.Error(), "error connecting to "+socket+" (No such file or directory)")
+	}
+	if !noServer || err != nil || info.Mode()&os.ModeSocket == 0 {
+		return false
+	}
+	conn, err := net.DialTimeout("unix", socket, 250*time.Millisecond)
+	if err == nil {
+		conn.Close()
+		return false
+	}
+	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
 // KillPane closes pane id, but only while it still runs wantCommand: a pane

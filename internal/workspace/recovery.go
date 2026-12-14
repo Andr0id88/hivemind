@@ -11,8 +11,26 @@ import (
 // RecoveryServerID includes the boot identity: tmux pane numbers, process IDs
 // and even wall-clock start times can be reused after a machine reboot.
 func (w *Workspace) RecoveryServerID() string {
-	id := w.ServerID()
-	if id == "" {
+	return w.recoveryServerID(w.ServerID())
+}
+
+// RecoveryPanes only returns live panes with a verified server identity.
+func (w *Workspace) RecoveryPanes() ([]Pane, string, error) {
+	panes, id, err := w.paneListing()
+	if err != nil || len(panes) == 0 {
+		return nil, "", err
+	}
+	server := w.recoveryServerID(id)
+	if server == "" {
+		return nil, "", fmt.Errorf("cannot verify the tmux server identity")
+	}
+	return panes, server, nil
+}
+
+var serverIdentity = regexp.MustCompile(`^[0-9]+:[0-9]+$`)
+
+func (w *Workspace) recoveryServerID(id string) string {
+	if !serverIdentity.MatchString(id) {
 		return ""
 	}
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")

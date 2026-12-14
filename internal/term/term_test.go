@@ -2,6 +2,8 @@ package term
 
 import (
 	"bytes"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -336,5 +338,25 @@ func TestOutputStaysInOrderBeforeTheEnd(t *testing.T) {
 	all := strings.Join(got[:len(got)-1], "")
 	if !strings.HasPrefix(all, "FIRST") || !strings.HasSuffix(all, "SECOND") || strings.Count(strings.Join(got, "|"), "DONE") != 1 {
 		t.Errorf("chunks out of order: %q", got)
+	}
+}
+
+// Failed foreground detection cannot be interpreted as a shell waiting at
+// a prompt. The frontend must ask before hanging up on an unknown process.
+func TestBusyCannotInspectForeground(t *testing.T) {
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close()
+	defer write.Close()
+	m := NewManager(func(Chunk) {})
+	m.open["tab"] = &running{
+		Session: Session{Argv: []string{"bash"}},
+		cmd:     &exec.Cmd{Process: &os.Process{Pid: 2147483647}},
+		pty:     read, exited: make(chan struct{}),
+	}
+	if what, err := m.Busy("tab"); err == nil && what == "" {
+		t.Fatal("failed foreground read reported as idle")
 	}
 }

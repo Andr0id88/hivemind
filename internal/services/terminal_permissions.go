@@ -133,10 +133,10 @@ func (s *TerminalService) preparePermissions(r OpenRequest) (OpenRequest, error)
 			return r, err
 		}
 		if summary.Error != "" {
-			return r, fmt.Errorf("Codex permissions: %s", summary.Error)
+			return r, fmt.Errorf("cannot verify Codex permissions: %s", summary.Error)
 		}
 		if permissionRevision(summary) != r.PermissionRevision {
-			return r, fmt.Errorf("Codex configuration changed since issue launch review. Reopen the issue to review a new launch. If a task already exists, inspect permissions in New terminal and explicitly select the same agent and retained worktree.")
+			return r, fmt.Errorf("the Codex configuration changed since issue launch review. Reopen the issue to review a new launch. If a task already exists, inspect permissions in New terminal and explicitly select the same agent and retained worktree")
 		}
 	}
 	mode, _ := s.permissionMode(r.CodexPermission, r.CodexReview)
@@ -154,7 +154,7 @@ func (s *TerminalService) preparePermissions(r OpenRequest) (OpenRequest, error)
 		return r, err
 	}
 	if summary.Error != "" {
-		return r, fmt.Errorf("Codex permissions: %s", summary.Error)
+		return r, fmt.Errorf("cannot verify Codex permissions: %s", summary.Error)
 	}
 	return r, nil
 }
