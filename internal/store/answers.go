@@ -8,14 +8,14 @@ type AnswerRow struct {
 	Prompt string
 }
 
-func (s *Store) AllAnswers() ([]AnswerRow, error) { return s.answers("", "") }
+func (s *Store) AllAnswers() ([]AnswerRow, error) { return s.answers("") }
 func (s *Store) SessionAnswers(who, session string) ([]AnswerRow, error) {
-	return s.answers(who, session)
+	return s.answers(" WHERE a.agent=? AND a.session=?", who, session)
 }
-func (s *Store) answers(who, session string) ([]AnswerRow, error) {
+func (s *Store) answers(where string, args ...any) ([]AnswerRow, error) {
 	rows, err := s.db.Query(`SELECT a.agent,a.session,COALESCE(a.project,''),a.at,a.text,
  COALESCE((SELECT p.text FROM prompts p WHERE p.agent=a.agent AND p.session=a.session AND p.at<=a.at ORDER BY p.at DESC LIMIT 1),'')
- FROM answers a WHERE (?='' OR a.agent=?) AND (?='' OR a.session=?) ORDER BY a.at DESC`, who, who, session, session)
+ FROM answers a`+where+` ORDER BY a.at DESC`, args...)
 	if err != nil {
 		return nil, err
 	}

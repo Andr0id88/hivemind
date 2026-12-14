@@ -301,6 +301,9 @@ func TestActivityInterleavesCommandsAndWrites(t *testing.T) {
 		t.Errorf("all = %s", got)
 	}
 	// A project holds the commands run in it and the files written under it.
+	if got := keys(ActivityQuery{CommandQuery: CommandQuery{Dir: "/Repo"}}); got != "" {
+		t.Errorf("activity from a different directory = %s", got)
+	}
 	if got := keys(ActivityQuery{CommandQuery: CommandQuery{Dir: "/repo/x"}}); got != "c:c2,w:w1,c:c1" {
 		t.Errorf("dir = %s", got)
 	}
@@ -393,6 +396,28 @@ func TestFileWrites(t *testing.T) {
 	got, err := s.FileWrites([]string{"/v/"}, []string{"/memory/"})
 	if err != nil || len(got) != 2 || got[0].Agent != "codex" {
 		t.Errorf("= %+v %v", got, err)
+	}
+	if got, err := s.FileWrites([]string{"/V/", "/_/"}, []string{"/Memory/", "/%/"}); err != nil || len(got) != 0 {
+		t.Errorf("path filters must be literal and case-sensitive: %+v %v", got, err)
+	}
+}
+
+func TestFailedWriteOnlyDropsMatchingCall(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	events := []agent.Event{
+		agent.FileWrite{Agent: "codex", Key: "call_a@0", Session: "s", Path: "/a"},
+		agent.FileWrite{Agent: "codex", Key: "call_A@0", Session: "s", Path: "/b"},
+		agent.CommandResult{Agent: "codex", Key: "call_a", Failed: true},
+	}
+	if err := s.Apply("f", FileState{Size: 1, Offset: 1}, events); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SessionWrites("codex", "s"); err != nil || len(got) != 1 || got[0].Path != "/b" {
+		t.Fatalf("remaining writes = %+v, %v", got, err)
 	}
 }
 

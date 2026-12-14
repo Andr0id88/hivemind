@@ -10,6 +10,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -215,48 +216,26 @@ type hit struct {
 // holds the prompts (HitKey) behind proposals I dismissed or added: they
 // never make a proposal again, under any word.
 func Find(prompts []store.PromptRow, dismissed map[string]bool) []Proposal {
-	// A session's first prompt is the task: a correction comes after the
-	// agent has acted.
-	bySession := map[string][]store.PromptRow{}
-	for _, p := range prompts {
-		k := p.Agent + "/" + p.Session
-		bySession[k] = append(bySession[k], p)
-	}
 	var hits []hit
-	for _, ps := range bySession {
-		sort.SliceStable(ps, func(i, j int) bool {
-			if !ps[i].At.Equal(ps[j].At) {
-				return ps[i].At.Before(ps[j].At)
-			}
-			return ps[i].Text < ps[j].Text
-		})
-		for _, p := range ps[1:] {
-			if dismissed[HitKey(p)] {
-				continue
-			}
-			if isCorrection(p.Text) {
-				if ks := keys(words(p.Text)); len(ks) > 0 {
-					hits = append(hits, hit{p, ks})
-				}
-			}
+	for _, p := range Each(prompts) {
+		if len(dismissed) != 0 && dismissed[HitKey(p)] {
+			continue
+		}
+		if ks := keys(words(p.Text)); len(ks) > 0 {
+			hits = append(hits, hit{p, ks})
 		}
 	}
-	sort.SliceStable(hits, func(i, j int) bool {
-		if !hits[i].row.At.Equal(hits[j].row.At) {
-			return hits[i].row.At.Before(hits[j].row.At)
-		}
-		return hits[i].row.Session+hits[i].row.Text < hits[j].row.Session+hits[j].row.Text
-	})
 	// Each key's sessions; the keys most sessions share are the patterns,
 	// two words before one when they tie.
 	sessions := map[string]map[string]bool{}
 	index := map[string][]int{} // key → its hits, in order
 	for i, h := range hits {
+		session := h.row.Agent + "/" + h.row.Session
 		for _, k := range h.keys {
 			if sessions[k] == nil {
 				sessions[k] = map[string]bool{}
 			}
-			sessions[k][h.row.Agent+"/"+h.row.Session] = true
+			sessions[k][session] = true
 			index[k] = append(index[k], i)
 		}
 	}
@@ -357,21 +336,38 @@ func better(a, b string) string {
 // Each is every correction in the prompts, one by one, oldest first: a
 // prompt that reads as one and is not its session's first.
 func Each(prompts []store.PromptRow) []store.PromptRow {
-	bySession := map[string][]store.PromptRow{}
-	for _, p := range prompts {
-		k := p.Agent + "/" + p.Session
-		bySession[k] = append(bySession[k], p)
-	}
-	var out []store.PromptRow
-	for _, ps := range bySession {
-		sort.SliceStable(ps, func(i, j int) bool { return ps[i].At.Before(ps[j].At) })
-		for _, p := range ps[1:] {
-			if isCorrection(p.Text) {
-				out = append(out, p)
-			}
+	// Only the first prompt in each session is excluded. Find it in one
+	// pass instead of allocating and sorting a slice for every session.
+	type key struct{ agent, session string }
+	first := make(map[key]int)
+	for i, p := range prompts {
+		k := key{p.Agent, p.Session}
+		j, ok := first[k]
+		if !ok || p.At.Before(prompts[j].At) || (p.At.Equal(prompts[j].At) && p.Text < prompts[j].Text) {
+			first[k] = i
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	var out []store.PromptRow
+	for i, p := range prompts {
+		if first[key{p.Agent, p.Session}] != i && isCorrection(p.Text) {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.PromptRow) int {
+		if n := a.At.Compare(b.At); n != 0 {
+			return n
+		}
+		if n := strings.Compare(a.Session, b.Session); n != 0 {
+			return n
+		}
+		if n := strings.Compare(a.Text, b.Text); n != 0 {
+			return n
+		}
+		if n := strings.Compare(a.Agent, b.Agent); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Project, b.Project)
+	})
 	return out
 }
 

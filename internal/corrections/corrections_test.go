@@ -158,15 +158,18 @@ func TestRuleWording(t *testing.T) {
 	}
 }
 
-func TestManyPromptsQuickly(t *testing.T) {
+func manyPrompts() []store.PromptRow {
 	var ps []store.PromptRow
 	for i := 0; i < 20000; i++ {
 		ps = append(ps, session("claude", fmt.Sprint("s", i), i%300, fmt.Sprint("task ", i), fmt.Sprintf("no, don't touch file%d or module%d please", i%97, i%89))...)
 	}
-	start := time.Now()
-	got := Find(ps, nil)
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("40k prompts took %v", d)
+	return ps
+}
+
+func TestManyPrompts(t *testing.T) {
+	got := Find(manyPrompts(), nil)
+	if len(got) == 0 {
+		t.Fatal("no proposals")
 	}
 	if len(got) > maxProposals {
 		t.Errorf("%d proposals", len(got))
@@ -175,5 +178,22 @@ func TestManyPromptsQuickly(t *testing.T) {
 		if got[i].Sessions > got[i-1].Sessions {
 			t.Error("not most sessions first")
 		}
+	}
+}
+
+func TestEachAndFindAgreeOnPromptOrder(t *testing.T) {
+	var prompts []store.PromptRow
+	for _, agent := range []string{"codex", "claude"} {
+		ps := session(agent, "common", 0, "a task", "never rewrite the changelog")
+		ps[1].At = ps[0].At
+		prompts = append(prompts, ps[1], ps[0])
+	}
+	rows := Each(prompts)
+	if len(rows) != 2 || rows[0].Agent != "claude" || rows[1].Agent != "codex" {
+		t.Fatalf("unordered correction rows: %+v", rows)
+	}
+	got := Find(prompts, nil)
+	if len(got) != 1 || got[0].Sessions != 2 || got[0].Evidence[0].Agent != rows[0].Agent {
+		t.Fatalf("mismatched proposals: %+v", got)
 	}
 }

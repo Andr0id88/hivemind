@@ -32,19 +32,23 @@ func MaskForSharing(s string) string {
 	s = namedHost.ReplaceAllString(s, "${1}"+SharingMarker)
 	return networkWord.ReplaceAllStringFunc(s, func(word string) string {
 		candidate := strings.TrimRight(word, ".")
-		if _, err := netip.ParseAddr(candidate); err == nil {
-			return SharingMarker
+		// All address forms and dotted hostnames contain a dot or colon.
+		// Avoid building parse errors for every word of ordinary prose.
+		if !strings.ContainsAny(candidate, ".:") {
+			return word
 		}
-		if _, err := netip.ParseAddrPort(candidate); err == nil {
+		if _, err := netip.ParseAddr(candidate); err == nil {
 			return SharingMarker
 		}
 		// A hostname may carry a port; IPv6 was handled above.
 		host, _, found := strings.Cut(candidate, ":")
-		if !found {
-			host = candidate
-		}
-		if _, err := netip.ParseAddr(host); err == nil {
-			return SharingMarker
+		if found {
+			if _, err := netip.ParseAddrPort(candidate); err == nil {
+				return SharingMarker
+			}
+			if _, err := netip.ParseAddr(host); err == nil {
+				return SharingMarker
+			}
 		}
 		if hostName.MatchString(host) {
 			return SharingMarker

@@ -20,3 +20,11 @@ func TestMaskForSharing(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSharingAddressBoundaries(t *testing.T) {
+	const in = "Ordinary text. docs.example.invalid. docs.example.invalid:8443 192.0.2.1:80 2001:db8::1 ::1 runner: ready"
+	const want = "Ordinary text. [MASKED] [MASKED] [MASKED] [MASKED] [MASKED] runner: ready"
+	if got := MaskForSharing(in); got != want {
+		t.Fatalf("shared text = %q, want %q", got, want)
+	}
+}
