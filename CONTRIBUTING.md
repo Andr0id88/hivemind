@@ -45,7 +45,9 @@ make test-browser
 
 Run `make check` for the full local suite. It uses a temporary profile
 for tests, builds the CLI and server, and includes browser tests, Staticcheck
-and the Go race detector. The race detector needs cgo and a C compiler.
+and the Go race detector. The race detector needs cgo, a C compiler and the
+[GTK and WebKit development packages](README.md#from-source), even with the
+server tag. Use `make test` for the core checks without those headers.
 See the [individual targets](README.md#building-and-testing) and
 [CI jobs](.github/workflows/ci.yml) for the separate desktop checks.
 

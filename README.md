@@ -273,9 +273,13 @@ make test       # Go tests and vet, Svelte checks, theme and contrast checks, fr
 make check      # run the local suite in a temporary profile, including race and browser tests
 make profile-terminal  # measure idle rendering and repeated terminal navigation in Chromium
 make test-browser  # build the frontend and run isolated Chromium checks
-make test-race     # all Go packages under the race detector (requires cgo)
+make test-race     # all Go packages under the race detector (requires cgo and desktop headers)
 make staticcheck   # pinned Staticcheck release, server build tags
 ```
+
+Both `make check` and `make test-race` need the [desktop development packages](#from-source).
+The Go race detector enables cgo, which brings in GTK and WebKit even with the
+server tag. For checks without desktop headers, use `make test`.
 
 For the browser checks, install the matching Chromium headless shell once
 with `make frontend/node_modules` followed by
