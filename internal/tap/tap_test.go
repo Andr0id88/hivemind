@@ -300,3 +300,37 @@ func TestDriftIsQuietBehindTheShim(t *testing.T) {
 		t.Errorf("a shim resolves hive at run time; nothing is pinned: %q", got)
 	}
 }
+
+func TestTapUpdatesLinkedSettingsInPlace(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	state := filepath.Join(dir, "tap-state.json")
+	target := filepath.Join(dir, "dotfiles.json")
+	if err := os.WriteFile(target, []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Base(target), path); err != nil {
+		t.Fatal(err)
+	}
+	if err := Enable(path, state, "/opt/bin/hive"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(readCommand(t, target), ShimPath(state)) {
+		t.Fatal("linked settings did not receive the tap")
+	}
+	if err := Disable(path, state); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := os.Readlink(path); err != nil || link != filepath.Base(target) {
+		t.Fatalf("settings link changed: %q, %v", link, err)
+	}
+	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("settings permissions changed: %v, %v", info, err)
+	}
+	if got := readCommand(t, target); got != "~/.claude/scripts/context-bar.sh" {
+		t.Fatalf("original command not restored: %q", got)
+	}
+}

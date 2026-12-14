@@ -20,8 +20,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Andr0id88/hivemind/internal/shell"
-	"github.com/Andr0id88/hivemind/internal/version"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,7 +27,10 @@ import (
 	"time"
 
 	"github.com/Andr0id88/hivemind/internal/agent/claude"
+	"github.com/Andr0id88/hivemind/internal/atomicfile"
 	"github.com/Andr0id88/hivemind/internal/contextwindow"
+	"github.com/Andr0id88/hivemind/internal/shell"
+	"github.com/Andr0id88/hivemind/internal/version"
 )
 
 const (
@@ -221,10 +222,7 @@ func writeShim(path, fallback string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := atomicWrite(path, []byte(script)); err != nil {
-		return err
-	}
-	return os.Chmod(path, 0o700)
+	return atomicfile.Write(path, []byte(script), 0o700)
 }
 
 // Enable chains the tap in front of the current statusline command. Run
@@ -380,7 +378,7 @@ func writeSettings(path string, obj map[string]json.RawMessage, order []string) 
 		buf.WriteByte('\n')
 	}
 	buf.WriteString("}\n")
-	return atomicWrite(path, buf.Bytes())
+	return atomicfile.WriteConfig(path, buf.Bytes())
 }
 
 func writeJSON(path string, v any) error {
@@ -391,29 +389,5 @@ func writeJSON(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return atomicWrite(path, append(data, '\n'))
-}
-
-func atomicWrite(path string, data []byte) error {
-	mode := os.FileMode(0o600)
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode().Perm()
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".hivemind-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.Write(path, append(data, '\n'), 0o600)
 }

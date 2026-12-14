@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Andr0id88/hivemind/internal/agent"
@@ -542,4 +543,29 @@ func TestInstructionProposalNamesEveryAgentThatReadsIt(t *testing.T) {
 	if !slices.ContainsFunc(v.Errors, func(e string) bool { return strings.Contains(e, "portable across "+every) }) {
 		t.Errorf("errors = %v", v.Errors)
 	}
+}
+
+func TestProposalLateCompletionCannotReopenAppliedDraft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, r, req := proposalFixture(t)
+		j, err := p.Start(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Cancel(j.ID); err != nil {
+			t.Fatal(err)
+		}
+		review, err := p.Review(j.ID, "Use plain language.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Apply(j.ID, review.Token); err != nil {
+			t.Fatal(err)
+		}
+		complete(t, p, r, j, "Late provider result.")
+		synctest.Wait()
+		if got, err := p.Get(j.ID); err != nil || got.Status != "applied" {
+			t.Fatalf("late result reopened an applied draft: %+v, %v", got, err)
+		}
+	})
 }

@@ -1,6 +1,7 @@
 package prefs
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,6 +19,77 @@ func TestSetGetSurvivesReopen(t *testing.T) {
 	st, _ := os.Stat(path)
 	if st.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600", st.Mode().Perm())
+	}
+}
+
+func TestIndependentWritersKeepOtherPreferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	desktop, server := Open(path), Open(path)
+	if err := desktop.Set("set.defaults.agent", `"codex"`); err != nil {
+		t.Fatal(err)
+	}
+	// Switching views saves startup.last even without opening Settings.
+	if err := server.Set("set.startup.last", `"sessions"`); err != nil {
+		t.Fatal(err)
+	}
+	if got := Open(path).All()["set.defaults.agent"]; got != `"codex"` {
+		t.Errorf("switching views lost the saved agent: %q", got)
+	}
+	if err := desktop.Delete("set.defaults.agent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := Open(path).All()["set.startup.last"]; got != `"sessions"` {
+		t.Errorf("resetting the agent lost the saved view: %q", got)
+	}
+	if err := desktop.Delete("set.startup.last"); err != nil {
+		t.Fatal(err)
+	}
+	if got := Open(path).All(); len(got) != 0 {
+		t.Fatalf("reset left preferences behind: %v", got)
+	}
+}
+
+func TestConcurrentSavesAcrossHandles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	const writers = 8
+	start := make(chan struct{})
+	done := make(chan error)
+	for i := range writers {
+		p := Open(path)
+		go func() {
+			<-start
+			done <- p.Set(fmt.Sprintf("choice.%d", i), "saved")
+		}()
+	}
+	close(start)
+	for range writers {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if got := Open(path).All(); len(got) != writers {
+		t.Errorf("concurrent saves lost preferences: %v", got)
+	}
+}
+
+func TestFailedRereadDoesNotReplacePreferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prefs.json")
+	p := Open(path)
+	if err := p.Set("theme", "light"); err != nil {
+		t.Fatal(err)
+	}
+	const broken = `{"theme":"dark"`
+	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Set("set.startup.last", `"sessions"`); err == nil {
+		t.Error("save succeeded with unreadable preferences")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != broken {
+		t.Errorf("unreadable preferences replaced: %q, %v", got, err)
+	}
+	if got := p.All(); len(got) != 1 || got["theme"] != "light" {
+		t.Errorf("failed save changed memory: %v", got)
 	}
 }
 

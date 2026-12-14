@@ -1,7 +1,6 @@
 package knowledge
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -57,11 +56,6 @@ type ProposalReview struct {
 	Errors   []string                `json:"errors"`
 	Warnings []string                `json:"warnings"`
 }
-type ProposalRunner interface {
-	StartWhy(hive.Spec, string) (hive.Run, error)
-	Wait(context.Context, string) (hive.Run, error)
-	Cancel(string) error
-}
 type proposalJob struct {
 	destination string
 	Proposal
@@ -72,7 +66,7 @@ type proposalJob struct {
 }
 type Proposals struct {
 	Library *Library
-	Runner  ProposalRunner
+	Runner  hive.DraftRunner
 	mu      sync.Mutex
 	jobs    map[string]*proposalJob
 	closed  bool
@@ -108,39 +102,26 @@ func (p *Proposals) Start(r ProposalRequest) (Proposal, error) {
 	if err != nil {
 		return Proposal{}, err
 	}
-	dir, err := os.MkdirTemp("", "hivemind-proposal-*")
-	if err != nil {
-		return Proposal{}, err
-	}
-	// A neutral cwd avoids loading the selected repository's hooks/instructions
-	// implicitly, especially when drafting global defaults. Context is explicit.
 	prompt := proposalPrompt(j)
 	if len(prompt) > 120<<10 {
-		os.RemoveAll(dir)
 		return Proposal{}, errors.New("context is too large for the local CLI; shorten the draft or request")
 	}
-	run, err := p.Runner.StartWhy(hive.Spec{Agent: r.Agent, Model: r.Model, Dir: dir, Prompt: prompt, Ephemeral: true}, "knowledge proposal")
+	spec := hive.Spec{Agent: r.Agent, Model: r.Model, Prompt: prompt}
+	j.run, err = hive.StartDraft(p.Runner, spec, "knowledge proposal", func(result hive.Run) {
+		p.finish(j, result)
+	})
 	if err != nil {
-		os.RemoveAll(dir)
 		return Proposal{}, err
 	}
-	j.run = run.ID
 	p.jobs[j.ID] = j
-	go p.finish(j.ID, run.ID, dir)
 	return j.Proposal, nil
 }
-func (p *Proposals) finish(id, run, dir string) {
-	defer os.RemoveAll(dir)
-	result, err := p.Runner.Wait(context.Background(), run)
+
+func (p *Proposals) finish(j *proposalJob, result hive.Run) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	j := p.jobs[id]
-	if j == nil || j.Status == "cancelled" {
-		return
-	}
-	if err != nil {
-		j.Status = "failed"
-		j.Error = err.Error()
+	// A cancelled draft can already have been reviewed and applied.
+	if j.Status != "running" {
 		return
 	}
 	if result.Status != hive.Done {

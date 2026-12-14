@@ -253,3 +253,21 @@ func TestTokensInArgsAndURLAreMasked(t *testing.T) {
 		t.Error("secrets in args/url not flagged")
 	}
 }
+
+func TestApplyRefusesBrokenLinkThatAppearedAfterPreview(t *testing.T) {
+	h := homes(t)
+	ss, _ := Read(h)
+	plan, err := Plan(h, *find(ss, "claude", "docs-server"), "copilot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing-config", h.CopilotConfig); err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(h, plan.Token); err == nil {
+		t.Fatal("applied a new config over a dangling link")
+	}
+	if link, err := os.Readlink(h.CopilotConfig); err != nil || link != "missing-config" {
+		t.Fatalf("changed the link: %q, %v", link, err)
+	}
+}

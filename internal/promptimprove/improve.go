@@ -3,14 +3,12 @@
 package promptimprove
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,7 +17,6 @@ import (
 
 	"github.com/Andr0id88/hivemind/internal/hive"
 	"github.com/Andr0id88/hivemind/internal/instructions"
-	"github.com/Andr0id88/hivemind/internal/knowledge"
 	"github.com/Andr0id88/hivemind/internal/launch"
 	"github.com/Andr0id88/hivemind/internal/prompts"
 )
@@ -53,7 +50,7 @@ type job struct {
 	run string
 }
 type Jobs struct {
-	Runner    knowledge.ProposalRunner
+	Runner    hive.DraftRunner
 	Available func(string) bool
 	mu        sync.Mutex
 	jobs      map[string]*job
@@ -118,37 +115,27 @@ func (p *Jobs) Start(q Request) (Proposal, error) {
 			return Proposal{}, errors.New("finish or cancel the running wording proposal first")
 		}
 	}
-	dir, err := os.MkdirTemp("", "hivemind-wording-*")
-	if err != nil {
-		return Proposal{}, err
-	}
 	var raw [16]byte
-	if _, err = rand.Read(raw[:]); err != nil {
-		os.RemoveAll(dir)
+	if _, err := rand.Read(raw[:]); err != nil {
 		return Proposal{}, err
 	}
-	run, err := p.Runner.StartWhy(hive.Spec{Agent: q.Agent, Model: q.Model, Dir: dir, Prompt: prompt, Ephemeral: true, Stdin: q.Agent == "claude"}, "selected prompt wording")
+	j := &job{Proposal: Proposal{ID: hex.EncodeToString(raw[:]), Status: "running", Agent: q.Agent, Model: q.Model, Original: q.Text, Started: time.Now()}}
+	spec := hive.Spec{Agent: q.Agent, Model: q.Model, Prompt: prompt, Stdin: q.Agent == "claude"}
+	run, err := hive.StartDraft(p.Runner, spec, "selected prompt wording", func(result hive.Run) {
+		p.finish(j, result)
+	})
 	if err != nil {
-		os.RemoveAll(dir)
 		return Proposal{}, err
 	}
-	j := &job{Proposal: Proposal{ID: hex.EncodeToString(raw[:]), Status: "running", Agent: q.Agent, Model: q.Model, Original: q.Text, Started: time.Now()}, run: run.ID}
+	j.run = run
 	p.jobs[j.ID] = j
-	go p.finish(j.ID, run.ID, dir)
 	return j.Proposal, nil
 }
-func (p *Jobs) finish(id, run, dir string) {
-	defer os.RemoveAll(dir)
-	result, err := p.Runner.Wait(context.Background(), run)
+
+func (p *Jobs) finish(j *job, result hive.Run) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	j := p.jobs[id]
-	if j == nil || j.Status == "cancelled" {
-		return
-	}
-	if err != nil {
-		j.Status = "failed"
-		j.Error = err.Error()
+	if j.Status != "running" {
 		return
 	}
 	if result.Status != hive.Done {

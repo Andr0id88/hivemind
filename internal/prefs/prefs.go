@@ -11,11 +11,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"syscall"
+
+	"github.com/Andr0id88/hivemind/internal/atomicfile"
 )
 
 const maxValue = 256
 
 var keyRe = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,63}$`)
+
+var errInvalid = errors.New("invalid prefs.json")
 
 type Prefs struct {
 	path       string
@@ -27,18 +32,23 @@ type Prefs struct {
 // Open reads path. A missing or unreadable file is an empty set, never an
 // error: losing a theme choice must not stop the app.
 func Open(path string) *Prefs {
-	p := &Prefs{path: path, m: map[string]string{}}
+	m, err := read(path)
+	return &Prefs{path: path, m: m, loadFailed: err != nil}
+}
+
+func read(path string) (map[string]string, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return p
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	var m map[string]string
-	if err != nil || json.Unmarshal(b, &m) != nil || m == nil {
-		p.loadFailed = true
-	} else {
-		p.m = m
+	if json.Unmarshal(b, &m) != nil || m == nil {
+		return nil, errInvalid
 	}
-	return p
+	return m, nil
 }
 
 // LoadFailed distinguishes an unreadable initial file from a first launch.
@@ -64,50 +74,54 @@ func (p *Prefs) Set(key, value string) error {
 	if len(value) > maxValue {
 		return errors.New("preference value too long")
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	next := p.copyLocked()
-	next[key] = value
-	return p.writeLocked(next)
+	return p.update(func(next map[string]string) bool {
+		next[key] = value
+		return true
+	})
 }
 
 // Delete forgets one preference and writes the file.
 func (p *Prefs) Delete(key string) error {
+	return p.update(func(next map[string]string) bool {
+		_, exists := next[key]
+		delete(next, key)
+		return exists
+	})
+}
+
+// The desktop and loopback server can share a data directory. Lock a
+// sibling across read, change and rename so a stale window cannot overwrite
+// preferences saved by the other process.
+func (p *Prefs) update(change func(map[string]string) bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if _, ok := p.m[key]; !ok {
-		return nil
-	}
-	next := p.copyLocked()
-	delete(next, key)
-	return p.writeLocked(next)
-}
-
-func (p *Prefs) copyLocked() map[string]string {
-	next := make(map[string]string, len(p.m)+1)
-	for k, v := range p.m {
-		next[k] = v
-	}
-	return next
-}
-
-// writeLocked writes next (0600, replaced whole) and only then keeps it, so
-// memory never claims a preference the next start will not find.
-func (p *Prefs) writeLocked(next map[string]string) error {
-	b, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 		return err
 	}
-	tmp := p.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	lock, err := os.OpenFile(p.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, p.path); err != nil {
-		os.Remove(tmp)
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		return err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	next, err := read(p.path)
+	if err == errInvalid && p.loadFailed && len(p.m) == 0 {
+		// Allow a first save after opening broken JSON, as before.
+		next = map[string]string{}
+	} else if err != nil {
+		return err
+	}
+	if change(next) {
+		b, err := json.MarshalIndent(next, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := atomicfile.Write(p.path, b, 0o600); err != nil {
+			return err
+		}
 	}
 	p.m = next
 	return nil

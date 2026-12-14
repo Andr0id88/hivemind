@@ -38,8 +38,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Andr0id88/hivemind/internal/agent"
-	"github.com/Andr0id88/hivemind/internal/shell"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -50,6 +48,10 @@ import (
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
+
+	"github.com/Andr0id88/hivemind/internal/agent"
+	"github.com/Andr0id88/hivemind/internal/atomicfile"
+	"github.com/Andr0id88/hivemind/internal/shell"
 )
 
 // Homes are the agents' MCP config files.
@@ -447,10 +449,10 @@ func Plan(h Homes, src Server, target string) (Copy, error) {
 		return Copy{}, errors.New("this server uses Codex's cwd, bearer_token_env_var or env_http_headers, which the other agents' formats have no verified place for; copy it by hand")
 	}
 	if target == "codex" && src.Transport == "sse" {
-		return Copy{}, errors.New("Codex speaks streamable HTTP, not SSE, so an SSE server would not connect there")
+		return Copy{}, errors.New("use streamable HTTP for Codex. Legacy SSE is unsupported")
 	}
 	if target == "gemini" && src.Transport == "sse" {
-		return Copy{}, errors.New("Gemini speaks streamable HTTP, not the legacy SSE transport, so an SSE server would not connect there")
+		return Copy{}, errors.New("use streamable HTTP for Gemini. Legacy SSE is unsupported")
 	}
 	if target == "opencode" && src.Transport == "sse" {
 		return Copy{}, errors.New("opencode's remote servers were verified with streamable HTTP, not SSE; copy an SSE server by hand")
@@ -594,6 +596,8 @@ func Apply(h Homes, token string) error {
 	}
 	now, err := os.ReadFile(p.file)
 	switch {
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return err
 	case p.before == nil && err == nil:
 		return fmt.Errorf("%s appeared since the preview; preview the copy again", p.file)
 	case p.before != nil && (err != nil || !bytes.Equal(now, p.before)):
@@ -605,41 +609,10 @@ func Apply(h Homes, token string) error {
 			return fmt.Errorf("backing up %s: %w", p.file, err)
 		}
 	}
-	// A config kept in dotfiles is a symlink; renaming over the link would
-	// replace it with a plain file, so the write goes to what it points at.
-	target := p.file
-	if real, err := filepath.EvalSymlinks(p.file); err == nil {
-		target = real
-	}
-	return atomicWrite(target, p.after)
-}
-
-func atomicWrite(path string, data []byte) error {
-	mode := os.FileMode(0o600)
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode().Perm()
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p.file), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".hivemind-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.WriteConfig(p.file, p.after)
 }
 
 // codexAppend is the file with one [mcp_servers.<name>] table appended, and

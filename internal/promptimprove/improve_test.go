@@ -20,6 +20,7 @@ type fakeRunner struct {
 	cancelled bool
 	cancelErr error
 	startErr  error
+	waitErr   error
 }
 
 func (f *fakeRunner) StartWhy(s hive.Spec, _ string) (hive.Run, error) {
@@ -28,7 +29,7 @@ func (f *fakeRunner) StartWhy(s hive.Spec, _ string) (hive.Run, error) {
 	f.spec = s
 	return hive.Run{ID: "fixture"}, f.startErr
 }
-func (f *fakeRunner) Wait(context.Context, string) (hive.Run, error) { return <-f.done, nil }
+func (f *fakeRunner) Wait(context.Context, string) (hive.Run, error) { return <-f.done, f.waitErr }
 func (f *fakeRunner) Cancel(string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -264,5 +265,26 @@ func TestAntigravityNeverLaunchesWordingRun(t *testing.T) {
 	}
 	if f.spec.Prompt != "" {
 		t.Fatal("runner was called")
+	}
+}
+
+func TestWaitErrorPreservesSelectionAndCleansWorkspace(t *testing.T) {
+	p, f, q := fixture(t)
+	q.Agent = "claude"
+	f.waitErr = errors.New("lost run record")
+	j, err := p.Start(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.spec.Stdin {
+		t.Error("Claude wording should be sent on stdin")
+	}
+	f.done <- hive.Run{Status: hive.Done, Output: output(q.Text)}
+	got := wait(t, p, j.ID)
+	if got.Status != "failed" || got.Error != "lost run record" || got.Original != q.Text || got.Text != "" {
+		t.Fatalf("accepted a result after Wait failed: %+v", got)
+	}
+	if _, err := os.Stat(f.spec.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("temporary workspace survived failed wait: %v", err)
 	}
 }

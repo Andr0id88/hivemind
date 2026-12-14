@@ -309,7 +309,7 @@ func (r *Runner) start(s Spec, why string) (Run, error) {
 	r.mu.Lock()
 	if r.restarting {
 		r.mu.Unlock()
-		return Run{}, errors.New("Hivemind is restarting")
+		return Run{}, errors.New("cannot start a run while Hivemind is restarting")
 	}
 	r.init()
 	r.seq++
