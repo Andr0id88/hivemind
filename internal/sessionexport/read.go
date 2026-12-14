@@ -19,6 +19,8 @@ import (
 const maxTranscriptBytes = 128 << 20
 const maxExportText = 32 << 20
 
+var errExportTooLarge = fmt.Errorf("transcript text exceeds %d MiB export limit; no partial export was produced", maxExportText>>20)
+
 // Parser is who's export parser for session id, nil for an agent whose
 // transcripts cannot be exported.
 func Parser(who, id string) agent.Parser {
@@ -43,6 +45,9 @@ func Supports(who string) bool { return who == "gemini" || who == "opencode" || 
 // Invalid/unsupported records abort the preview instead of producing an archive
 // that silently omits content. The file size fixes the snapshot boundary.
 func Read(who, id, path string) (Session, error) {
+	if path == "" && Supports(who) {
+		return Session{}, errors.New("full transcript unavailable; cached excerpts cannot produce a complete export")
+	}
 	switch who {
 	case "gemini":
 		return readAntigravity(id, path)
@@ -53,9 +58,7 @@ func Read(who, id, path string) (Session, error) {
 	if parser == nil {
 		return Session{}, fmt.Errorf("unsupported transcript agent %q", who)
 	}
-	if path == "" {
-		return Session{}, errors.New("full transcript unavailable; cached excerpts cannot produce a complete export")
-	}
+
 	f, err := os.Open(path)
 	if err != nil {
 		return Session{}, fmt.Errorf("read full transcript: %w", err)
@@ -86,7 +89,7 @@ func Read(who, id, path string) (Session, error) {
 		}
 		total += len(e.Text)
 		if total > maxExportText {
-			return errors.New("transcript text exceeds 32 MiB export limit; no partial export was produced")
+			return errExportTooLarge
 		}
 		return nil
 	}

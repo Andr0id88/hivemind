@@ -91,3 +91,18 @@ func TestOpencodeTimelineUnreadable(t *testing.T) {
 		t.Error("an unreadable database gave a timeline")
 	}
 }
+
+func TestOpencodeTimelineKeepsPendingToolWithoutAChangedFile(t *testing.T) {
+	s := ocSession()
+	reply := &s.Messages[4]
+	reply.Parts = append(reply.Parts, octest.Part{Ordinal: 3, Type: "tool",
+		Data: json.RawMessage(`{"name":"write","state":{"status":"pending","input":{"path":"pending.txt"}}}`)})
+	db := octest.BuildDB(t, t.TempDir(), s)
+	r, err := ReadSteps("opencode", agent.SessionPath(db, s.ID), s.Directory, nil)
+	if err != nil || len(r.Rows) == 0 {
+		t.Fatalf("timeline = %+v, err = %v", r, err)
+	}
+	if row := r.Rows[len(r.Rows)-1]; row.Tool != "write" || len(row.Files) != 0 {
+		t.Fatalf("pending write = %+v", row)
+	}
+}

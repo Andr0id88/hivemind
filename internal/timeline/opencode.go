@@ -48,7 +48,7 @@ func (r *reader) opencodeReply(m opencode.Message) {
 			continue
 		}
 		row := Row{At: t.At, Kind: Tool, Tool: t.Name, Text: attention.DescribeRaw(t.Name, t.Input)}
-		if t.Writes() && t.Status != "error" {
+		if t.CompletedWrite() {
 			r.file(&row, t.File)
 		}
 		i := r.add(row)

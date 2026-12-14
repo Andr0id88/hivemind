@@ -39,3 +39,35 @@ func TestOpencodeTakeover(t *testing.T) {
 		t.Errorf("missing session: %v", err)
 	}
 }
+
+func TestOpencodeTakeoverRejectsUnreadableLatestReply(t *testing.T) {
+	s := octest.Session{ID: "ses_a", Directory: octest.RealProj, Messages: []octest.Message{
+		{ID: "a", Seq: 1, Type: "assistant", Parts: []octest.Part{
+			{Type: "text", Data: json.RawMessage(`{"type":"text","text":"obsolete"}`)},
+		}},
+		{ID: "b", Seq: 2, Type: "assistant", Parts: []octest.Part{
+			{Type: "text", Data: json.RawMessage(`{"type":"text","text":null}`)},
+		}},
+	}}
+	db := octest.BuildDB(t, t.TempDir(), s)
+	got, err := Read("opencode", agent.SessionPath(db, s.ID), s.Directory)
+	if err == nil || got.Last != "" {
+		t.Fatalf("handoff with unreadable reply = %+v, err = %v", got, err)
+	}
+}
+
+func TestOpencodeTakeoverOnlyIncludesCompletedWrites(t *testing.T) {
+	s := octest.Session{ID: "ses_a", Directory: octest.RealProj, Messages: []octest.Message{
+		{ID: "a", Seq: 1, Type: "assistant", Parts: []octest.Part{
+			{Ordinal: 0, Type: "tool", Data: json.RawMessage(octest.RealWrite)},
+			{Ordinal: 1, Type: "tool", Data: json.RawMessage(`{"name":"write","state":{"status":"pending","input":{"path":"pending.txt"}}}`)},
+			{Ordinal: 2, Type: "tool", Data: json.RawMessage(`{"name":"edit","state":{"status":"running","input":{"path":"running.txt"}}}`)},
+			{Ordinal: 3, Type: "tool", Data: json.RawMessage(`{"name":"edit","state":{"status":"error","input":{"path":"error.txt"}}}`)},
+		}},
+	}}
+	db := octest.BuildDB(t, t.TempDir(), s)
+	got, err := Read("opencode", agent.SessionPath(db, s.ID), s.Directory)
+	if err != nil || len(got.Files) != 1 || got.Files[0] != "notes.txt" {
+		t.Fatalf("changed files = %v, err = %v", got.Files, err)
+	}
+}

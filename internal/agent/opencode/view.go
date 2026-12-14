@@ -105,11 +105,29 @@ func (s *Session) DoneSeq() int64 {
 
 // UserText is a user message's text: {"text":…,"files":[…]}.
 func UserText(m Message) (string, error) {
+	return readText(m.Data, false)
+}
+
+// ExportUserText rejects attachments a text-only archive cannot preserve.
+func ExportUserText(m Message) (string, error) {
+	return readText(m.Data, true)
+}
+
+func readText(data json.RawMessage, export bool) (string, error) {
 	var d struct {
-		Text string `json:"text"`
+		Text  *string           `json:"text"`
+		Files []json.RawMessage `json:"files"`
 	}
-	err := json.Unmarshal(m.Data, &d)
-	return d.Text, err
+	if err := json.Unmarshal(data, &d); err != nil {
+		return "", err
+	}
+	if d.Text == nil {
+		return "", fmt.Errorf("missing text")
+	}
+	if export && len(d.Files) > 0 {
+		return "", fmt.Errorf("unsupported attachment")
+	}
+	return *d.Text, nil
 }
 
 // Tokens is an assistant message's token counts. opencode counts uncached
@@ -156,29 +174,35 @@ func ParseReply(m Message) (Reply, error) {
 
 // PartText is a text part's text: {"type":"text","text":…}.
 func PartText(p Part) (string, error) {
-	var d struct {
-		Text string `json:"text"`
-	}
-	err := json.Unmarshal(p.Data, &d)
-	return d.Text, err
+	return readText(p.Data, false)
 }
 
 // ReplyText is an assistant message's text parts joined, reasoning left
 // out; "" when it has none or for another kind of message.
 func ReplyText(m Message) string {
+	text, _ := ReplyTextChecked(m)
+	return text
+}
+
+// ReplyTextChecked also reports unreadable text parts. Handoffs need a
+// complete last reply, while the timeline and digest keep readable parts.
+func ReplyTextChecked(m Message) (string, error) {
 	if m.Type != "assistant" {
-		return ""
+		return "", nil
 	}
 	var texts []string
+	var readErr error
 	for _, p := range m.Parts {
 		if p.Type != "text" {
 			continue
 		}
-		if t, err := PartText(p); err == nil && strings.TrimSpace(t) != "" {
+		if t, err := PartText(p); err != nil {
+			readErr = fmt.Errorf("cannot read message %d part %d: %w", m.Seq, p.Ordinal, err)
+		} else if strings.TrimSpace(t) != "" {
 			texts = append(texts, t)
 		}
 	}
-	return strings.Join(texts, "\n\n")
+	return strings.Join(texts, "\n\n"), readErr
 }
 
 // Tool is a tool call part as opencode v2.5.0 writes it:
@@ -205,6 +229,12 @@ func (t Tool) Shell() bool { return t.Name == "bash" || t.Name == "shell" }
 // Writes is a call of a tool that writes a file.
 func (t Tool) Writes() bool { return t.Name == "write" || t.Name == "edit" || t.Name == "multiedit" }
 
+// CompletedWrite reports a confirmed file change. A pending or running
+// call may already name a path before it changes anything.
+func (t Tool) CompletedWrite() bool {
+	return t.Writes() && t.Status == "completed" && t.File != ""
+}
+
 // Started is a call that ran, or began to.
 func (t Tool) Started() bool { return t.Status != "pending" && t.Status != "" }
 
@@ -217,6 +247,16 @@ func (t Tool) Failed() bool { return t.Status == "error" || t.HasExit && t.Exit 
 
 // ParseTool reads a tool part of message m.
 func ParseTool(m Message, p Part) (Tool, error) {
+	return parseTool(m, p, false)
+}
+
+// ParseExportTool requires all recorded tool output to be representable
+// in a text export. Other readers can still show a partly readable call.
+func ParseExportTool(m Message, p Part) (Tool, error) {
+	return parseTool(m, p, true)
+}
+
+func parseTool(m Message, p Part, export bool) (Tool, error) {
 	var d struct {
 		Name  string `json:"name"`
 		ID    string `json:"id"`
@@ -258,8 +298,24 @@ func ParseTool(m Message, p Part) (Tool, error) {
 		// v2 names the file "path"; v1 named it "filePath".
 		t.File = str("path", "filePath")
 	}
-	// The output is shown, never needed to read the call: content of
-	// another shape is no output, not a malformed part.
+	var exit *int
+	if raw, ok := d.State.Metadata["exit"]; ok && json.Unmarshal(raw, &exit) == nil && exit != nil {
+		t.Exit, t.HasExit = *exit, true
+	}
+	if export {
+		if t.Shell() && t.Started() && t.Command == "" {
+			return Tool{}, fmt.Errorf("missing shell command")
+		}
+		if t.Ended() && len(d.State.Content) > 0 {
+			var err error
+			t.Output, err = agent.ExportText(d.State.Content)
+			if err != nil {
+				return Tool{}, err
+			}
+		}
+		return t, nil
+	}
+	// Keep readable text even if another content block is unsupported.
 	var content []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -272,8 +328,5 @@ func ParseTool(m Message, p Part) (Tool, error) {
 		}
 	}
 	t.Output = strings.Join(out, "\n")
-	if raw, ok := d.State.Metadata["exit"]; ok && json.Unmarshal(raw, &t.Exit) == nil {
-		t.HasExit = true
-	}
 	return t, nil
 }

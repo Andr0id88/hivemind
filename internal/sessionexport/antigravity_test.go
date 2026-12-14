@@ -111,3 +111,11 @@ func TestExportAntigravityBeingWritten(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestExportAntigravityRejectsWrongSession(t *testing.T) {
+	path := agyDB(t, agyExchange([2]string{"hi", "hello"})...)
+	got, err := Read("gemini", "conv-other", path)
+	if err == nil || len(got.Entries) != 0 {
+		t.Fatalf("exported %d entries from a different conversation, err = %v", len(got.Entries), err)
+	}
+}

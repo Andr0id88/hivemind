@@ -196,6 +196,27 @@ func TestArchivedSessionIsListed(t *testing.T) {
 // sandbox run (v2-real-sample.txt): the read tool, which is not read.
 const realRead = `{"type":"tool","id":"call_6f26aad29cba415ab06c2b45","name":"read","executed":false,"state":{"status":"completed","input":{"path":"readme.txt"},"content":[{"type":"text","text":"Read file readme.txt, lines 1-1\n1: hello"}],"metadata":{"truncated":false}},"time":{"created":1796807749270,"ran":1796807749286,"completed":1796807749291}}`
 
+// A tool preamble belongs in the transcript, outside final answer search.
+func TestOpencodeToolPreambleIsNotAFinalAnswer(t *testing.T) {
+	dir := t.TempDir()
+	s := quickMeadow()
+	s.Messages[0].Seq = 3
+	s.Messages = append(s.Messages, octest.Message{ID: "msg_read", Type: "assistant", Seq: 2, At: t0,
+		Data: json.RawMessage(`{"finish":"tool-calls","tokens":{"input":42}}`),
+		Parts: []octest.Part{
+			{Ordinal: 0, Type: "text", Data: json.RawMessage(`{"type":"text","text":"Checking now"}`)},
+			{Ordinal: 1, Type: "tool", Data: json.RawMessage(realRead)},
+		}})
+	octest.BuildDB(t, dir, s)
+	events, _ := readAll(t, dir)
+	if got := ofType[agent.Answer](events[s.ID]); len(got) != 1 || got[0].Text != "hallo" {
+		t.Fatalf("final answers = %+v", got)
+	}
+	if got := ofType[agent.Usage](events[s.ID]); len(got) != 2 {
+		t.Fatalf("usage = %+v", got)
+	}
+}
+
 // A real v2.5.0 session, rows verbatim from the sandbox sample: a user
 // message, an assistant step with reasoning and a read call, an idle
 // marker, and the closing assistant step with reasoning and text.

@@ -62,6 +62,40 @@ func prompt(key, text string) agent.Prompt {
 	return agent.Prompt{Agent: "fake", Key: key, Session: "s", At: time.Unix(1, 0), Text: text}
 }
 
+func TestFailedDatabaseRefreshKeepsLastSuccessfulHistory(t *testing.T) {
+	st, path, wal := setupWhole(t)
+	write(t, path, "db", false)
+	var reads atomic.Int64
+	sc := New(st, wholeFake{path: path, also: wal, reads: &reads, read: func() ([]agent.Event, agent.FormatStats, error) {
+		switch reads.Load() {
+		case 1:
+			return []agent.Event{prompt("k", "original")}, agent.FormatStats{Lines: 1, Parsed: 1}, nil
+		case 2:
+			return []agent.Event{prompt("k", "partial")}, agent.FormatStats{Malformed: 1}, errors.New("read interrupted")
+		case 3:
+			return nil, agent.FormatStats{Malformed: 1}, errors.New("read interrupted")
+		default:
+			return []agent.Event{prompt("k", "refreshed")}, agent.FormatStats{Lines: 1, Parsed: 1}, nil
+		}
+	}})
+	scan(t, sc)
+	write(t, wal, "changed", false)
+	for range 2 {
+		report := sc.Scan(context.Background()).Agents[0]
+		if !strings.Contains(report.Err, "read interrupted") || report.Skipped != 1 {
+			t.Fatalf("failure was hidden: %+v", report)
+		}
+		if got := strings.Join(prompts(t, st), ","); got != "original" {
+			t.Errorf("failed refresh replaced history with %q", got)
+		}
+	}
+	scan(t, sc)
+	scan(t, sc)
+	if got := strings.Join(prompts(t, st), ","); got != "refreshed" || reads.Load() != 4 {
+		t.Fatalf("want one successful retry, got %q after %d reads", got, reads.Load())
+	}
+}
+
 func TestWholeSourceIsReadOnceUntilItOrItsCompanionChanges(t *testing.T) {
 	st, path, wal := setupWhole(t)
 	write(t, path, "db", false)

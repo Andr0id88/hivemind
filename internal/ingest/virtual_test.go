@@ -52,6 +52,35 @@ func sharedSetup(t *testing.T) (*store.Store, string) {
 	return st, db
 }
 
+func TestReindexUnchangedSessionWithOldToolHistory(t *testing.T) {
+	st, db := sharedSetup(t)
+	path := agent.SessionPath(db, "ses_x")
+	sc := New(st)
+	src := agent.Source{Path: path, Read: func() ([]agent.Event, agent.FormatStats, error) {
+		return nil, agent.FormatStats{}, nil
+	}}
+	if _, _, err := sc.whole(src, "opencode"); err != nil {
+		t.Fatal(err)
+	}
+	old, _, err := st.File(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.ParserRevision = 1 // Older adapters indexed running tools as completed writes.
+	pending := agent.FileWrite{Agent: "opencode", Session: "ses_x", Key: "call", Path: "/repo/pending.go"}
+	if err := st.Apply(path, old, []agent.Event{pending}); err != nil {
+		t.Fatal(err)
+	}
+	for _, wantRead := range []bool{true, false} {
+		if read, _, err := sc.whole(src, "opencode"); err != nil || read != wantRead {
+			t.Fatalf("reindex read = %v, want %v, error %v", read, wantRead, err)
+		}
+	}
+	if writes, err := st.SessionWrites("opencode", "ses_x"); err != nil || len(writes) != 0 {
+		t.Fatalf("pending write survived refresh: %v, %v", writes, err)
+	}
+}
+
 func TestVirtualSourceNotResetWhileDBExists(t *testing.T) {
 	st, db := sharedSetup(t)
 	ids, listErr := []string{"ses_x"}, error(nil)

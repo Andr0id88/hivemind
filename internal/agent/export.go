@@ -16,6 +16,24 @@ type ToolOutput struct {
 
 func (ToolOutput) isEvent() {}
 
+// ToolResultText extracts a string or the text in tool result blocks for
+// ingestion and digests. Full transcript exports require the stricter ExportText.
+func ToolResultText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	json.Unmarshal(raw, &parts)
+	var out []string
+	for _, p := range parts {
+		out = append(out, p.Text)
+	}
+	return strings.Join(out, "\n")
+}
+
 // ExportText decodes complete textual content without dropping non-text blocks.
 // Unsupported content is an explicit error rather than a successful partial archive.
 func ExportText(raw json.RawMessage) (string, error) {

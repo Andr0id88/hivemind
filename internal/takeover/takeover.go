@@ -167,7 +167,6 @@ func readLine(r *bufio.Reader) ([]byte, error) {
 		if len(b)+len(chunk) <= maxRecord {
 			b = append(b, chunk...)
 		} else {
-			b = b[:0:0]
 			for errors.Is(err, bufio.ErrBufferFull) {
 				_, err = r.ReadSlice('\n')
 			}

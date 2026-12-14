@@ -162,6 +162,7 @@ func events(s *Session, root string) ([]agent.Event, agent.FormatStats) {
 	for _, m := range s.Messages {
 		stats.Lines++
 		var texts []string
+		toolPreamble := false
 		switch m.Type {
 		case "user":
 			raw, err := UserText(m)
@@ -185,6 +186,7 @@ func events(s *Session, root string) ([]agent.Event, agent.FormatStats) {
 				stats.Malformed++
 				break
 			}
+			toolPreamble = d.Finish == "tool-calls"
 			if d.Tokens == nil {
 				stats.UnreadableShape++
 				break
@@ -219,7 +221,7 @@ func events(s *Session, root string) ([]agent.Event, agent.FormatStats) {
 				stats.Unknown++
 			}
 		}
-		if m.Type == "assistant" && !child && len(texts) > 0 {
+		if m.Type == "assistant" && !child && !toolPreamble && len(texts) > 0 {
 			out = append(out, agent.Answer{Agent: id, Key: s.ID + "/" + m.ID, Session: root, Project: s.Directory, At: m.At,
 				Text: agent.Cap(strings.Join(texts, "\n\n"))})
 		}
@@ -277,7 +279,7 @@ func tool(out []agent.Event, stats *agent.FormatStats, s *Session, root string, 
 			}
 			return out
 		}
-		if t.Status != "error" {
+		if t.CompletedWrite() {
 			out = append(out, agent.FileWrite{Agent: id, Key: key + "@0", Session: root, Path: shellcmd.Abs(t.File, s.Directory), At: t.At, Tool: t.Name})
 		}
 	default:

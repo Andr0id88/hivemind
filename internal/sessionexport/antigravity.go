@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/Andr0id88/hivemind/internal/agent"
 	"github.com/Andr0id88/hivemind/internal/agent/antigravity"
@@ -20,15 +21,16 @@ var readAgy = antigravity.ReadForView
 // hold text but cannot be read aborts the export, as an invalid record does
 // for the other agents.
 func readAntigravity(id, path string) (Session, error) {
-	if path == "" {
-		return Session{}, errors.New("full transcript unavailable; cached excerpts cannot produce a complete export")
-	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		return Session{}, fmt.Errorf("read full transcript: %w", err)
 	}
 	if !fi.Mode().IsRegular() {
 		return Session{}, errors.New("transcript is not a regular file")
+	}
+	// The Gemini adapter uses the conversation database name as its ID.
+	if filepath.Base(path) != id+".db" {
+		return Session{}, errors.New("transcript belongs to a different session")
 	}
 	if fi.Size() > maxTranscriptBytes {
 		return Session{}, errors.New("transcript exceeds 128 MiB export read limit; no partial export was produced")
@@ -55,7 +57,7 @@ func readAntigravity(id, path string) (Session, error) {
 		}
 		total += len(t.Text)
 		if total > maxExportText {
-			return Session{}, errors.New("transcript text exceeds 32 MiB export limit; no partial export was produced")
+			return Session{}, errExportTooLarge
 		}
 		result.Entries = append(result.Entries, Entry{At: t.At, Kind: kind, Text: t.Text})
 	}

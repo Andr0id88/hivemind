@@ -428,7 +428,7 @@ func (p *parser) command(b []byte) (evs []agent.Event, handled bool, err error) 
 			return evs, true, nil
 		}
 	default: // an output
-		out := outputText(pl.Output)
+		out := agent.ToolResultText(pl.Output)
 		keys, tool := p.calls[pl.CallID], p.tools[pl.CallID]
 		if f, ok := p.follow[pl.CallID]; ok {
 			keys, tool = p.running[f], "wait"
@@ -462,23 +462,6 @@ func (p *parser) command(b []byte) (evs []agent.Event, handled bool, err error) 
 		}
 	}
 	return evs, true, nil
-}
-
-// outputText is a tool output: a string, or text parts.
-func outputText(raw json.RawMessage) string {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	var parts []struct {
-		Text string `json:"text"`
-	}
-	json.Unmarshal(raw, &parts)
-	var out []string
-	for _, p := range parts {
-		out = append(out, p.Text)
-	}
-	return strings.Join(out, "\n")
 }
 
 func (p *parser) text(s string) string {

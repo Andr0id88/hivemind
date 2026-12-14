@@ -206,7 +206,6 @@ func (s *Scanner) Scan(ctx context.Context) Report {
 	return r
 }
 
-func (s *Scanner) file(src agent.Source) (bool, int, error) { return s.fileAgent(src, "") }
 func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skipped int, err error) {
 	if src.Read != nil {
 		return s.whole(src, agentID)
@@ -331,14 +330,18 @@ func (s *Scanner) whole(src agent.Source, agentID string) (read bool, skipped in
 		// files and the next scan reads again.
 		return false, 0, nil
 	}
+	if readErr != nil && known {
+		// Never replace cached history with a partial or empty snapshot.
+		// Keep the original stamp so the next scan retries the failed read.
+		return false, int(diagnostics.Malformed), readErr
+	}
 	diagnostics.Agent = agentID
 	diagnostics.HadActivity = prev.Diagnostics.HadActivity || prev.Diagnostics.Parsed > 0 || diagnostics.Parsed > 0
 	diagnostics.MissingAccounting = diagnostics.SupplementaryRecords > 0 && diagnostics.UsageRecords == 0
 	diagnostics.ZeroAfterPrior = diagnostics.HadActivity && diagnostics.Parsed == 0 && diagnostics.Lines > 0
 	skipped = int(diagnostics.Malformed)
 	if readErr != nil {
-		// Read again next scan, so the error is reported while it lasts
-		// and a read that raced the agent's own write is retried.
+		// On first discovery keep any readable summary and retry next scan.
 		modified = 0
 	}
 	if err := s.store.Apply(src.Path, store.FileState{Inode: inode, Size: size, Offset: size, Modified: modified, ParserRevision: agent.ParserRevision, Diagnostics: diagnostics, Replace: known}, events); err != nil {

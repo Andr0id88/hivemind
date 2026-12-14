@@ -13,7 +13,7 @@ type FormatParser interface{ FormatKind() string }
 
 // ParserRevision invalidates successful file parses after adapter/catalog changes.
 // The store commits this revision only with the replacement events and diagnostics.
-const ParserRevision = 1
+const ParserRevision = 2 // OpenCode excludes unfinished writes and tool preambles.
 
 type FormatStats struct {
 	Agent                string `json:"agent"`

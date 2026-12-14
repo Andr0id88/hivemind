@@ -1,14 +1,63 @@
 package services
 
 import (
-	"github.com/Andr0id88/hivemind/internal/agent"
-	"github.com/Andr0id88/hivemind/internal/overview"
-	"github.com/Andr0id88/hivemind/internal/store"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Andr0id88/hivemind/internal/agent"
+	"github.com/Andr0id88/hivemind/internal/live"
+	"github.com/Andr0id88/hivemind/internal/overview"
+	"github.com/Andr0id88/hivemind/internal/store"
 )
+
+func TestAnswerSearchOnlyReturnsSessionsThatCanOpen(t *testing.T) {
+	hub, dir := agyHub(t)
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	events := []agent.Event{
+		agent.Prompt{Agent: "codex", Session: "s", Key: "p", Project: dir, At: at, Text: "review"},
+		agent.Answer{Agent: "codex", Session: "s", Key: "a", Project: dir, At: at.Add(time.Minute), Text: "result"},
+		// A headless run can have a stored answer but no prompt of its own.
+		agent.Answer{Agent: "opencode", Session: "s", Key: "b", Project: dir, At: at.Add(time.Hour), Text: "result"},
+	}
+	if err := hub.Store.Apply("fixture", storeState(), events); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewSessionsService(hub)
+	svc.liveAt, svc.liveMap = time.Now(), map[string]live.Live{}
+	hits, err := svc.SearchContent("result", "", 1, "", "answers")
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("search returned %+v, %v", hits, err)
+	}
+	detail, err := svc.Get(hits[0].Agent, hits[0].Session)
+	if err != nil || detail.Agent != "codex" {
+		t.Fatalf("opening best hit %+v returned %+v, %v", hits[0], detail, err)
+	}
+}
+
+func TestSessionDetailUsesSameLastActivityAsList(t *testing.T) {
+	hub, dir := agyHub(t)
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	end := at.Add(time.Hour)
+	events := []agent.Event{
+		agent.Prompt{Agent: "codex", Session: "s", Key: "p", Project: dir, At: at, Text: "review"},
+		agent.Usage{Agent: "codex", Session: "s", Key: "u", Project: dir, At: end, Output: 10},
+	}
+	if err := hub.Store.Apply("fixture", storeState(), events); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewSessionsService(hub)
+	svc.liveAt, svc.liveMap = time.Now(), map[string]live.Live{}
+	rows, err := svc.List("", 10)
+	if err != nil || len(rows) != 1 || !rows[0].Last.Equal(end) {
+		t.Fatalf("list returned %+v, %v", rows, err)
+	}
+	detail, err := svc.Get("codex", "s")
+	if err != nil || !detail.Last.Equal(end) {
+		t.Fatalf("last activity in detail = %v, want %v, err = %v", detail.Last, end, err)
+	}
+}
 
 func TestAnswerSearchScopePromptMaskAndRevisions(t *testing.T) {
 	dir := t.TempDir()
@@ -27,6 +76,7 @@ func TestAnswerSearchScopePromptMaskAndRevisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewSessionsService(h)
+	svc.liveAt, svc.liveMap = time.Now(), map[string]live.Live{}
 	for _, tc := range []struct {
 		mode  string
 		count int

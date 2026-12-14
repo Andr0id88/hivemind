@@ -76,10 +76,10 @@ func readMustSucceed(from string) bool { return from == "gemini" || from == "ope
 
 // unreadable is a failed conversation read, said plainly.
 func unreadable(from string, err error) error {
-	return fmt.Errorf("Could not read the %s conversation: %w", agent.DisplayName(from), err)
+	return fmt.Errorf("could not read the %s conversation: %w", agent.DisplayName(from), err)
 }
 
-var errNoPrompt = errors.New("Nothing to look at yet: it has no prompt")
+var errNoPrompt = errors.New("this session has no prompt yet")
 
 // summary is a session's handoff material: its prompts (the user's own, not
 // Claude's "!" shell lines), plan, changed files and last message. With no

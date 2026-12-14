@@ -20,19 +20,20 @@ func readOpencode(path, dir string) (Summary, error) {
 	}
 	s := Summary{From: "opencode", Dir: dir}
 	seen := map[string]bool{}
+	var lastErr error
 	for _, m := range ses.Messages {
 		if m.Type != "assistant" {
 			continue
 		}
-		if t := opencode.ReplyText(m); t != "" {
-			s.Last = t
+		if t, err := opencode.ReplyTextChecked(m); err != nil || t != "" {
+			s.Last, lastErr = t, err
 		}
 		for _, p := range m.Parts {
 			if p.Type != "tool" {
 				continue
 			}
 			t, err := opencode.ParseTool(m, p)
-			if err != nil || !t.Writes() || t.File == "" || t.Status == "error" {
+			if err != nil || !t.CompletedWrite() {
 				continue
 			}
 			f := t.File
@@ -49,6 +50,9 @@ func readOpencode(path, dir string) (Summary, error) {
 				s.Files = append(s.Files, f)
 			}
 		}
+	}
+	if lastErr != nil {
+		return Summary{}, lastErr
 	}
 	return s, nil
 }

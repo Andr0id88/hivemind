@@ -9,7 +9,7 @@ import (
 
 // ErrBeingWritten is a conversation agy kept writing through every copy
 // attempt. It wraps agent.ErrRetry, so callers that retry still see it.
-var ErrBeingWritten = fmt.Errorf("Gemini is writing this conversation right now; try again in a moment: %w", agent.ErrRetry)
+var ErrBeingWritten = fmt.Errorf("try again in a moment. Gemini is still writing this conversation: %w", agent.ErrRetry)
 
 // ReadForView reads a conversation for something a person looks at or
 // hands on (the timeline, a session export, a takeover, a brain sweep

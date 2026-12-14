@@ -83,3 +83,63 @@ func TestExportOpencodeUnreadable(t *testing.T) {
 		t.Errorf("empty session: %v", err)
 	}
 }
+
+func TestOpenCodeExportRejectsMissingReplyTime(t *testing.T) {
+	s := ocMeadow()
+	s.Messages[1].At = time.UnixMilli(0)
+	s.Messages[1].Parts[1].At = time.UnixMilli(0)
+	db := octest.BuildDB(t, t.TempDir(), s)
+	got, err := Read("opencode", s.ID, agent.SessionPath(db, s.ID))
+	if err == nil || !strings.Contains(err.Error(), "timestamp") || len(got.Entries) != 0 {
+		t.Fatalf("exported %d entries with a missing reply timestamp, err = %v", len(got.Entries), err)
+	}
+}
+
+func TestOpenCodeExportRejectsWrongSession(t *testing.T) {
+	s := ocMeadow()
+	db := octest.BuildDB(t, t.TempDir(), s)
+	got, err := Read("opencode", "ses_other", agent.SessionPath(db, s.ID))
+	if err == nil || len(got.Entries) != 0 {
+		t.Fatalf("exported %d entries from a different session, err = %v", len(got.Entries), err)
+	}
+}
+
+func TestOpenCodeExportRejectsMissingAndUnsupportedContent(t *testing.T) {
+	for _, tc := range []struct{ name, kind, data string }{
+		{"missing user text", "user", `{"files":[]}`},
+		{"user attachment", "user", `{"text":"describe this","files":[{"type":"file","mime":"image/png"}]}`},
+		{"missing answer text", "text", `{"type":"text","text":null}`},
+		{"non-text tool output", "tool", `{"name":"read","state":{"status":"completed","content":[{"type":"text","text":"partial"},{"type":"image"}]}}`},
+		{"bad tool output", "tool", `{"name":"read","state":{"status":"completed","content":[{"type":"text","text":42}]}}`},
+		{"missing shell command", "tool", `{"name":"shell","state":{"status":"completed","input":{},"content":[{"type":"text","text":"output"}]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := ocMeadow()
+			if tc.kind == "user" {
+				s.Messages[0].Data = json.RawMessage(tc.data)
+			} else {
+				s.Messages[1].Parts = append(s.Messages[1].Parts, octest.Part{Ordinal: 2, Type: tc.kind, Data: json.RawMessage(tc.data)})
+			}
+			db := octest.BuildDB(t, t.TempDir(), s)
+			got, err := Read("opencode", s.ID, agent.SessionPath(db, s.ID))
+			if err == nil || len(got.Entries) != 0 {
+				t.Fatalf("partial export returned %d entries, err = %v", len(got.Entries), err)
+			}
+		})
+	}
+}
+
+func TestOpenCodeExportDoesNotReportNullExitAsSuccess(t *testing.T) {
+	s := ocMeadow()
+	s.Messages[1].Parts = append(s.Messages[1].Parts, octest.Part{Ordinal: 2, Type: "tool",
+		Data: json.RawMessage(`{"name":"shell","state":{"status":"error","input":{"command":"make"},"metadata":{"exit":null}}}`)})
+	db := octest.BuildDB(t, t.TempDir(), s)
+	got, err := Read("opencode", s.ID, agent.SessionPath(db, s.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := Render(got)
+	if err != nil || strings.Contains(preview.Markdown, "Exit code: 0") || !strings.Contains(preview.Markdown, "Failed") {
+		t.Fatalf("command status in preview: %v\n%s", err, preview.Markdown)
+	}
+}

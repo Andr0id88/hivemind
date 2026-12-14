@@ -108,16 +108,30 @@ func (s *SessionsService) ensureIndex() (*search.Index, error) {
 		return nil, err
 	}
 	items := make([]search.Item, len(rows))
+	// Sessions can only open conversations with a prompt. Keep their titles
+	// here so an answer from a headless run cannot crowd out an openable hit.
+	sessionTitles := make(map[string]string)
 	for i, r := range rows {
+		key := r.Agent + "/" + r.Session
+		title, ok := sessionTitles[key]
+		if !ok {
+			title = commands.Mask(titles[key])
+			sessionTitles[key] = title
+		}
 		items[i] = search.Item{Agent: r.Agent, Session: r.Session, Project: r.Project,
-			Title: commands.Mask(titles[r.Agent+"/"+r.Session]), Text: commands.Mask(r.Text), At: r.At, Kind: "prompt"}
+			Title: title, Text: commands.Mask(r.Text), At: r.At, Kind: "prompt"}
 	}
 	answers, err := s.hub.Store.AllAnswers()
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range answers {
-		items = append(items, search.Item{Agent: r.Agent, Session: r.Session, Project: r.Project, Title: commands.Mask(titles[r.Agent+"/"+r.Session]), Text: commands.Mask(r.Text), At: r.At, Kind: "answer", Prompt: commands.Mask(r.Prompt)})
+		title, ok := sessionTitles[r.Agent+"/"+r.Session]
+		if !ok {
+			continue
+		}
+		items = append(items, search.Item{Agent: r.Agent, Session: r.Session, Project: r.Project,
+			Title: title, Text: commands.Mask(r.Text), At: r.At, Kind: "answer", Prompt: commands.Mask(r.Prompt)})
 	}
 	slices.SortStableFunc(items, func(a, b search.Item) int { return b.At.Compare(a.At) })
 	s.index, s.stamp = search.New(items), st
@@ -356,12 +370,15 @@ func (s *SessionsService) Get(agent, id string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	if len(ps) == 0 {
+	info, ok, err := s.hub.Store.SessionOf(agent, id)
+	if err != nil {
+		return Detail{}, err
+	}
+	if !ok || len(ps) == 0 {
 		return Detail{}, errors.New("no such session")
 	}
-	titles, _ := s.hub.Store.Titles()
-	d := Detail{SessionRow: SessionRow{Agent: agent, ID: id, Project: ps[0].Project, Title: titles[agent+"/"+id],
-		First: ps[0].At, Last: ps[len(ps)-1].At, Prompts: len(ps), Live: liveOf(s.lives(), agent, id)}}
+	d := Detail{SessionRow: SessionRow{Agent: agent, ID: id, Project: ps[0].Project, Title: info.Title,
+		First: ps[0].At, Last: info.Last, Prompts: len(ps), Live: liveOf(s.lives(), agent, id)}}
 	for _, p := range ps {
 		d.PromptList = append(d.PromptList, PromptView{At: p.At, Text: p.Text})
 	}

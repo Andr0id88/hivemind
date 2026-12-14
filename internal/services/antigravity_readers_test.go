@@ -172,7 +172,7 @@ func TestHandBackFromAnAntigravityPartner(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(f.repo, ".handback")); string(b) != "Looks safe to me." {
 		t.Errorf("the origin got %q", b)
 	}
-	// agy writing: said so, not "It has not answered yet".
+	// agy writing: said so, not "the partner has not answered yet".
 	readTakeover = func(string, string, string) (takeover.Summary, error) {
 		return takeover.Summary{}, antigravity.ErrBeingWritten
 	}
@@ -183,7 +183,7 @@ func TestHandBackFromAnAntigravityPartner(t *testing.T) {
 }
 
 // A Gemini conversation that cannot be read is an error that says so: not
-// a handoff of my prompts alone, nor "It has not answered yet".
+// a handoff of my prompts alone, nor "the partner has not answered yet".
 func TestUnreadableAntigravityConversationIsAnError(t *testing.T) {
 	broken := errors.New("file is not a database")
 	readTakeover = func(string, string, string) (takeover.Summary, error) { return takeover.Summary{}, broken }
@@ -192,7 +192,7 @@ func TestUnreadableAntigravityConversationIsAnError(t *testing.T) {
 	hub, proj := agyHub(t)
 	agyIngest(t, hub, "conv-1", proj, agyAt, [2]string{"fix the parser", "Looking."})
 	_, err := NewTakeoverService(hub).Prepare("gemini", "conv-1", "claude")
-	if !errors.Is(err, broken) || !strings.Contains(err.Error(), "Could not read the Gemini conversation") {
+	if !errors.Is(err, broken) || !strings.Contains(err.Error(), "could not read the Gemini conversation") {
 		t.Errorf("takeover: %v", err)
 	}
 

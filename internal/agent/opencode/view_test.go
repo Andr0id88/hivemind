@@ -195,3 +195,18 @@ func TestReadSessionAfterDatabaseReplacement(t *testing.T) {
 		t.Errorf("old session: %v, want not-exist", err)
 	}
 }
+
+func TestUnfinishedWritesStayOutOfFileHistory(t *testing.T) {
+	dir := t.TempDir()
+	s := quickMeadow()
+	s.Messages[0].Parts = []octest.Part{
+		{Ordinal: 0, Type: "tool", Data: json.RawMessage(octest.RealWrite)},
+		{Ordinal: 1, Type: "tool", Data: json.RawMessage(`{"name":"write","state":{"status":"pending","input":{"path":"pending.txt"}}}`)},
+		{Ordinal: 2, Type: "tool", Data: json.RawMessage(`{"name":"edit","state":{"status":"running","input":{"path":"running.txt"}}}`)},
+	}
+	octest.BuildDB(t, dir, s)
+	evs, _ := readAll(t, dir)
+	if got := ofType[agent.FileWrite](evs[s.ID]); len(got) != 1 || got[0].Path != octest.RealProj+"/notes.txt" {
+		t.Fatalf("file writes = %+v", got)
+	}
+}

@@ -17,15 +17,15 @@ import (
 // not. A message or part that should hold text but cannot be read aborts
 // the export, as an invalid record does for the other agents.
 func readOpencode(id, path string) (Session, error) {
-	if path == "" {
-		return Session{}, errors.New("full transcript unavailable; cached excerpts cannot produce a complete export")
-	}
 	s, err := opencode.ReadSession(path)
 	if errors.Is(err, agent.ErrRetry) {
 		return Session{}, err
 	}
 	if err != nil {
 		return Session{}, fmt.Errorf("read full transcript: %w; no partial export was produced", err)
+	}
+	if s.ID != id {
+		return Session{}, errors.New("transcript belongs to a different session")
 	}
 	result := Session{Agent: "opencode", ID: id, Project: s.Directory}
 	total, conversations := 0, 0
@@ -35,7 +35,7 @@ func readOpencode(id, path string) (Session, error) {
 		}
 		total += len(e.Text)
 		if total > maxExportText {
-			return errors.New("transcript text exceeds 32 MiB export limit; no partial export was produced")
+			return errExportTooLarge
 		}
 		if e.Kind == "prompt" || e.Kind == "answer" {
 			conversations++
@@ -46,9 +46,9 @@ func readOpencode(id, path string) (Session, error) {
 	for _, m := range s.Messages {
 		switch m.Type {
 		case "user":
-			t, err := opencode.UserText(m)
+			t, err := opencode.ExportUserText(m)
 			if err != nil {
-				return Session{}, fmt.Errorf("message %d is malformed; no partial export was produced", m.Seq)
+				return Session{}, fmt.Errorf("cannot export message %d: %w", m.Seq, err)
 			}
 			if strings.TrimSpace(t) != "" {
 				if err := put(Entry{At: m.At, Kind: "prompt", Text: t}); err != nil {
@@ -68,13 +68,14 @@ func readOpencode(id, path string) (Session, error) {
 						return Session{}, fmt.Errorf("message %d part %d is malformed; no partial export was produced", m.Seq, p.Ordinal)
 					}
 					if strings.TrimSpace(t) != "" {
-						err = put(Entry{At: at, Kind: "answer", Text: t})
+						if err := put(Entry{At: at, Kind: "answer", Text: t}); err != nil {
+							return Session{}, err
+						}
 					}
 				case "tool":
-					err = opencodeTool(m, p, put)
-				}
-				if err != nil {
-					return Session{}, err
+					if err := opencodeTool(m, p, put); err != nil {
+						return Session{}, err
+					}
 				}
 			}
 		}
@@ -88,9 +89,9 @@ func readOpencode(id, path string) (Session, error) {
 // opencodeTool exports a tool call: a shell call's command with its exit
 // status, then, once the call ended, its output.
 func opencodeTool(m opencode.Message, p opencode.Part, put func(Entry) error) error {
-	t, err := opencode.ParseTool(m, p)
+	t, err := opencode.ParseExportTool(m, p)
 	if err != nil {
-		return fmt.Errorf("message %d part %d is malformed; no partial export was produced", m.Seq, p.Ordinal)
+		return fmt.Errorf("cannot export message %d part %d: %w", m.Seq, p.Ordinal, err)
 	}
 	if t.Shell() && t.Command != "" {
 		e := Entry{At: t.At, Kind: "command", Text: t.Command, Tool: t.Name, Failed: t.Failed()}
