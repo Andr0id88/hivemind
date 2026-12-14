@@ -25,14 +25,18 @@ func TestGoophyRealModelAccess(t *testing.T) {
 	if !filepath.IsAbs(bin) {
 		t.Fatal("HIVEMIND_GOOPHY_BIN must be an absolute path")
 	}
-	var refused atomic.Bool
+	var failure atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.URL.Path != "/v1/models" {
 			http.NotFound(w, r)
 			return
 		}
-		if r.Header.Get("Authorization") != "Bearer fixture-only" || refused.Load() {
+		if r.Header.Get("Authorization") != "Bearer fixture-only" {
 			http.Error(w, "login", http.StatusUnauthorized)
+			return
+		}
+		if status := failure.Load(); status != 0 {
+			http.Error(w, "fixture unavailable", int(status))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -70,8 +74,18 @@ func TestGoophyRealModelAccess(t *testing.T) {
 	if got := GoophyHealth(h, "goophy/other"); got != "missing" {
 		t.Errorf("missing model: %s", got)
 	}
-	refused.Store(true)
-	if got := GoophyHealth(h, ""); got != "login" {
-		t.Errorf("login required: %s", got)
+	for _, step := range []struct {
+		code int32
+		want string
+	}{
+		{http.StatusUnauthorized, "login"},
+		{0, "ready"},
+		{http.StatusServiceUnavailable, "upstream"},
+		{0, "ready"},
+	} {
+		failure.Store(step.code)
+		if got := GoophyHealth(h, "goophy/coder"); got != step.want {
+			t.Errorf("after upstream status %d: got %q, want %q", step.code, got, step.want)
+		}
 	}
 }

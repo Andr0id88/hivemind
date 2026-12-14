@@ -19,6 +19,7 @@ const huntConfig = `{
    "goophy":{"options":{"baseURL":"http://localhost:12345/v1"},"models":{"coder":{}}},
    "local":{"options":{"baseURL":"http://[::1]:8080/v1"},"models":{"small":{}}},
    "remote":{"options":{"baseURL":"https://localhost.example.org"},"models":{"paid":{}}},
+   "mixed":{"options":{"baseURL":"https://example.org","baseUrl":"http://localhost:8080"},"models":{"paid":{}}},
    "off":{"options":{"baseURL":"http://127.0.0.1:12345"},"models":{"disabled":{}}},
    "missing":{"models":{"unknown":{}}},
    "bad":{"options":{"baseURL":"http://user@localhost:8080"},"models":{"name":{}}}
@@ -56,7 +57,7 @@ printf '%s\n' '{"type":"text","part":{"messageID":"msg1","text":"cache.go:8 stal
 	if err != nil || !slices.Equal(names, []string{"local/small", "goophy/coder"}) {
 		t.Fatalf("models %v, %v", names, err)
 	}
-	for _, m := range []string{"", "auto", "goophy/missing", "remote/paid", "off/disabled"} {
+	for _, m := range []string{"", "auto", "goophy/missing", "remote/paid", "mixed/paid", "off/disabled"} {
 		if _, err := s.StartBugHunt(repo, m, ""); err == nil {
 			t.Fatalf("accepted model %q", m)
 		}

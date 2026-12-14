@@ -30,10 +30,13 @@ func GoophyHealth(h agent.Homes, model string) string {
 	if p != "goophy" {
 		return ""
 	}
+	if strings.TrimSpace(id) == "" {
+		return "config"
+	}
 	if !c.enabled(p) {
 		return "disabled"
 	}
-	return checkGoophy(c.Provider[p].Options.BaseURL, id, 2500*time.Millisecond)
+	return checkGoophy(c.Provider[p].BaseURL, id, 2500*time.Millisecond)
 }
 
 func checkGoophy(base, id string, timeout time.Duration) string {
@@ -42,7 +45,7 @@ func checkGoophy(base, id string, timeout time.Duration) string {
 		return "unconfigured"
 	}
 	// Do not let a custom hosts file or an HTTP proxy redirect the check.
-	host := u.Hostname()
+	host := strings.ToLower(u.Hostname())
 	switch host {
 	case "localhost":
 		host = "127.0.0.1"
@@ -88,10 +91,14 @@ func checkGoophy(base, id string, timeout time.Duration) string {
 	if err != nil || len(b) > limit || json.Unmarshal(b, &list) != nil || list.Data == nil {
 		return "invalid"
 	}
+	status := "missing"
 	for _, m := range list.Data {
-		if m.ID != "" && (id == "" || m.ID == id) {
-			return "ready"
+		if strings.TrimSpace(m.ID) == "" {
+			return "invalid"
+		}
+		if m.ID == id {
+			status = "ready"
 		}
 	}
-	return "missing"
+	return status
 }

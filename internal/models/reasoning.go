@@ -37,7 +37,7 @@ func CodexReasoning(h agent.Homes, model string) (ReasoningInfo, error) {
 		return info, errors.New("choose an explicit model before overriding reasoning")
 	}
 	if h.Codex == "" {
-		return info, errors.New("Codex model cache location is unavailable")
+		return info, errors.New("the Codex model cache location is unavailable")
 	}
 	info.Source = filepath.Join(h.Codex, "models_cache.json")
 	f, err := os.OpenFile(info.Source, os.O_RDONLY|unix.O_NONBLOCK, 0)
@@ -51,14 +51,14 @@ func CodexReasoning(h agent.Homes, model string) (ReasoningInfo, error) {
 	}
 	const limit = 8 << 20
 	if !st.Mode().IsRegular() || st.Size() > limit {
-		return info, errors.New("Codex model cache is not a bounded regular file")
+		return info, errors.New("the Codex model cache must be a regular file of at most 8 MiB")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return info, err
 	}
 	if len(b) > limit {
-		return info, errors.New("Codex model cache exceeds 8 MiB")
+		return info, errors.New("the Codex model cache exceeds 8 MiB")
 	}
 	var cache struct {
 		FetchedAt     string `json:"fetched_at"`
@@ -70,7 +70,7 @@ func CodexReasoning(h agent.Homes, model string) (ReasoningInfo, error) {
 		} `json:"models"`
 	}
 	if err = json.Unmarshal(b, &cache); err != nil {
-		return info, errors.New("Codex model reasoning metadata could not be parsed")
+		return info, errors.New("cannot parse reasoning metadata in the Codex model cache")
 	}
 	info.FetchedAt, info.ClientVersion = cache.FetchedAt, cache.ClientVersion
 	matches := 0
@@ -83,7 +83,7 @@ func CodexReasoning(h agent.Homes, model string) (ReasoningInfo, error) {
 		seen := map[string]bool{}
 		for _, c := range m.Choices {
 			if !effortName.MatchString(c.Effort) || seen[c.Effort] || len(c.Description) > 2048 {
-				return info, errors.New("Codex model reasoning metadata is invalid or ambiguous")
+				return info, errors.New("invalid or ambiguous reasoning metadata in the Codex model cache")
 			}
 			seen[c.Effort] = true
 			info.Choices = append(info.Choices, c)

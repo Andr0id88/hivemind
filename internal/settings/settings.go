@@ -171,7 +171,9 @@ func (s *Store) State() State {
 			}
 		}
 		if tp := d.tomlPath(); tp != "-" {
-			if raw, ok := lookup(file, tp); ok {
+			if raw, ok, err := lookup(file, tp); err != nil {
+				st.Problems = append(st.Problems, tp+": "+err.Error())
+			} else if ok {
 				if n, err := normalizeSaved(d, raw); err == nil {
 					v = Value{Value: n, Source: "toml"}
 				} else {
@@ -215,21 +217,21 @@ func readTOML(path string) (map[string]any, string) {
 	return m, ""
 }
 
-func lookup(m map[string]any, path string) (any, bool) {
+func lookup(m map[string]any, path string) (any, bool, error) {
 	parts := strings.Split(path, ".")
 	for i, p := range parts {
 		v, ok := m[p]
 		if !ok {
-			return nil, false
+			return nil, false, nil
 		}
 		if i == len(parts)-1 {
-			return v, true
+			return v, true, nil
 		}
 		if m, ok = v.(map[string]any); !ok {
-			return nil, false
+			return nil, false, fmt.Errorf("expected a [%s] table", strings.Join(parts[:i+1], "."))
 		}
 	}
-	return nil, false
+	return nil, false, nil
 }
 
 // normalize checks raw against d and returns it in its one Go type: bool,
@@ -266,7 +268,10 @@ func normalize(d Def, raw any) (any, error) {
 		}
 		return f, nil
 	case Enum:
-		str, _ := raw.(string)
+		str, ok := raw.(string)
+		if !ok {
+			return nil, errors.New("a string")
+		}
 		for _, c := range append(append([]Choice{}, d.Choices...), d.Legacy...) {
 			if c.Value == str {
 				return str, nil
@@ -346,8 +351,8 @@ func (s *Store) Set(key string, v any) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", key, err)
 	}
-	if s.State().Values[key].Source == "toml" {
-		return fmt.Errorf("%s is set in config.toml; edit it there", d.tomlPath())
+	if err := s.checkPin(d); err != nil {
+		return err
 	}
 	b, err := json.Marshal(n)
 	if err != nil {
@@ -356,10 +361,23 @@ func (s *Store) Set(key string, v any) error {
 	return s.p.Set(prefix+key, string(b))
 }
 
+// Recheck before both saving and resetting. The file can change after the
+// window last read the setting, including during a group reset.
+func (s *Store) checkPin(d Def) error {
+	if d.tomlPath() != "-" && s.State().Values[d.Key].Source == "toml" {
+		return fmt.Errorf("%s is set in config.toml; edit it there", d.tomlPath())
+	}
+	return nil
+}
+
 // Reset forgets what the Settings view saved for key.
 func (s *Store) Reset(key string) error {
-	if _, ok := s.byKey[key]; !ok {
+	d, ok := s.byKey[key]
+	if !ok {
 		return fmt.Errorf("no setting %q", key)
+	}
+	if err := s.checkPin(d); err != nil {
+		return err
 	}
 	if l, ok := legacy[key]; ok {
 		if err := s.p.Delete(l.key); err != nil {

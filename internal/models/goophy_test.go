@@ -20,6 +20,9 @@ func TestGoophyHealth(t *testing.T) {
 		{"missing", 200, `{"data":[{"id":"other"}]}`},
 		{"missing", 200, `{"data":[]}`},
 		{"invalid", 200, `{"ok":true}`},
+		{"invalid", 200, `{"data":[{"name":"coder"}]}`},
+		{"invalid", 200, `{"data":[{"id":" "}]}`},
+		{"invalid", 200, `{"data":[{"id":"coder"},null]}`},
 		{"invalid", 200, `{"data":[{"id":"coder"}]}garbage`},
 		{"invalid", 200, strings.Repeat(" ", 1<<20) + `{"data":[{"id":"coder"}]}`},
 		{"login", 401, "private error"},
@@ -44,8 +47,39 @@ func TestGoophyHealth(t *testing.T) {
 		})
 	}
 }
+
 func goophyConfig(base string) string {
 	return fmt.Sprintf(`{"model":"goophy/coder","provider":{"goophy":{"options":{"baseURL":%q,"apiKey":"test-key","headers":{"Authorization":"test-only"}}}}}`, base)
+}
+
+func TestGoophyHealthRequiresASelectedModel(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, `{"data":[{"id":"other"}]}`)
+	}))
+	defer server.Close()
+	for _, model := range []string{"goophy", "goophy/"} {
+		cfg := strings.Replace(goophyConfig(server.URL+"/v1"), "goophy/coder", model, 1)
+		if got := GoophyHealth(opencodeHomes(t, cfg), ""); got != "config" {
+			t.Errorf("default %q: %s", model, got)
+		}
+	}
+	if calls.Load() != 0 {
+		t.Error("checked a provider without a selected model")
+	}
+}
+
+func TestGoophyHealthAcceptsLocalhostRegardlessOfCase(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[{"id":"coder"}]}`)
+	}))
+	defer server.Close()
+	base := strings.Replace(server.URL, "127.0.0.1", "LOCALHOST", 1) + "/v1"
+	cfg := goophyConfig(base)
+	if got := GoophyHealth(opencodeHomes(t, cfg), ""); got != "ready" {
+		t.Errorf("status %q for %s", got, base)
+	}
 }
 
 func TestGoophyHealthOnlyUsesConfiguredLoopback(t *testing.T) {

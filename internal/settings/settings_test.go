@@ -162,6 +162,45 @@ func TestSetRefusedWhenTOMLPins(t *testing.T) {
 	}
 }
 
+func TestAgentChoiceRequiresString(t *testing.T) {
+	s, _, config := store(t, "[defaults]\nagent = false\n")
+	if err := s.Set("defaults.agent", "codex"); err != nil {
+		t.Fatal(err)
+	}
+	state := s.State()
+	if v := state.Values["defaults.agent"]; v.Source != "ui" || v.Value != "codex" || len(state.Problems) != 1 {
+		t.Fatalf("invalid agent pin replaced the saved choice: %+v, problems %v", v, state.Problems)
+	}
+	if err := os.WriteFile(config, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set("defaults.agent", nil); err == nil {
+		t.Error("null selected the first installed agent")
+	}
+	if err := s.Set("defaults.agent", ""); err != nil {
+		t.Fatalf("explicit first installed choice failed: %v", err)
+	}
+}
+
+func TestResetRespectsNewTOMLPin(t *testing.T) {
+	s, p, config := store(t, "")
+	if err := p.Set("inbox.notify", "off"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("[notify]\nwaiting = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reset("notify.waiting"); err == nil || !strings.Contains(err.Error(), "config.toml") {
+		t.Errorf("reset of newly pinned setting returned %v", err)
+	}
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
+	if v := s.State().Values["notify.waiting"]; v.Source != "ui" || v.Value != false {
+		t.Fatalf("reset deleted the saved choice behind a pin: %+v", v)
+	}
+}
+
 func TestReset(t *testing.T) {
 	s, p, _ := store(t, "")
 	s.Set("ui.density", "compact")
@@ -569,5 +608,20 @@ func TestBugHuntModelPreference(t *testing.T) {
 	}
 	if err := s.Reset(key); err != nil || s.String(key) != "" {
 		t.Fatalf("reset model: %v", err)
+	}
+}
+
+func TestBugHuntMalformedSectionReportsModelProblem(t *testing.T) {
+	for _, bad := range []string{`bug_hunt = "local/coder"`, "[[bug_hunt]]\nmodel = 'local/coder'"} {
+		s, _, _ := store(t, bad+"\n[ui]\nscale = 1.2\n")
+		st := s.State()
+		// Leader B checks for a problem on this key before assuming that
+		// the first eligible model was requested.
+		if len(st.Problems) != 1 || !strings.HasPrefix(st.Problems[0], "bug_hunt.model:") {
+			t.Errorf("%q had no model warning: %v", bad, st.Problems)
+		}
+		if st.ConfigError != "" || st.Values["ui.scale"].Value != 1.2 {
+			t.Errorf("%q invalidated an unrelated setting: %+v", bad, st.Values["ui.scale"])
+		}
 	}
 }

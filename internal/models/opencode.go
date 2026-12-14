@@ -27,28 +27,75 @@ type Model struct {
 }
 
 type opencodeConfig struct {
-	Enabled  []string `json:"enabled_providers"`
-	Disabled []string `json:"disabled_providers"`
-	Model    string   `json:"model"`
-	Provider map[string]struct {
-		Name    string `json:"name"`
-		Options struct {
-			BaseURL string `json:"baseURL"`
-		} `json:"options"`
-		Models map[string]struct {
-			Name        string `json:"name"`
-			Description string `json:"description"`
-			Reasoning   bool   `json:"reasoning"`
-			Tools       bool   `json:"tool_call"`
-			Modalities  struct {
-				Input []string `json:"input"`
-			} `json:"modalities"`
-			Limit struct {
-				Context int `json:"context"`
-				Output  int `json:"output"`
-			} `json:"limit"`
-		} `json:"models"`
-	} `json:"provider"`
+	Enabled  []string
+	Disabled []string
+	Model    string
+	Provider map[string]opencodeProvider
+}
+
+type opencodeProvider struct {
+	Name    string
+	BaseURL string
+	Models  map[string]struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Reasoning   bool   `json:"reasoning"`
+		Tools       bool   `json:"tool_call"`
+		Modalities  struct {
+			Input []string `json:"input"`
+		} `json:"modalities"`
+		Limit struct {
+			Context int `json:"context"`
+			Output  int `json:"output"`
+		} `json:"limit"`
+	}
+}
+
+// Match the exact keys used by the runner when pinning provider settings.
+// Decoding into a struct would treat baseUrl as baseURL and merge repeated
+// options objects, potentially classifying a remote endpoint as local.
+func opencodeFields(data []byte, fields map[string]any) error {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	if obj == nil {
+		return errors.New("expected a JSON object")
+	}
+	for key, dst := range fields {
+		raw, ok := obj[key]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, dst); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return nil
+}
+
+func (c *opencodeConfig) UnmarshalJSON(data []byte) error {
+	return opencodeFields(data, map[string]any{
+		"enabled_providers":  &c.Enabled,
+		"disabled_providers": &c.Disabled,
+		"model":              &c.Model,
+		"provider":           &c.Provider,
+	})
+}
+
+func (p *opencodeProvider) UnmarshalJSON(data []byte) error {
+	var options map[string]json.RawMessage
+	if err := opencodeFields(data, map[string]any{
+		"name":    &p.Name,
+		"models":  &p.Models,
+		"options": &options,
+	}); err != nil {
+		return err
+	}
+	if raw, ok := options["baseURL"]; ok {
+		return json.Unmarshal(raw, &p.BaseURL)
+	}
+	return nil
 }
 
 func (c opencodeConfig) enabled(p string) bool {
@@ -145,7 +192,7 @@ func LocalOpencodeModels(data []byte) ([]string, error) {
 		if !c.enabled(p) || p == "" || strings.Contains(p, "/") {
 			continue
 		}
-		u, err := url.Parse(prov.Options.BaseURL)
+		u, err := url.Parse(prov.BaseURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 			continue
 		}

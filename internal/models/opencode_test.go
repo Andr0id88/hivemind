@@ -79,3 +79,31 @@ func TestOpencodeCatalogWithoutFileIsEmptyAndInvalidJSONNamesIt(t *testing.T) {
 		t.Errorf("invalid file = %v, %v", got, err)
 	}
 }
+
+func TestLocalOpencodeModelsUsesExactProviderSettings(t *testing.T) {
+	// The runner pins the exact "provider" object in opencode.json. A
+	// differently cased key must never make a remote provider look local.
+	const local = `{"p":{"options":{"baseURL":"http://localhost:8080"},"models":{"m":{}}}}`
+	const remote = `{"p":{"options":{"baseURL":"https://example.org"},"models":{"m":{}}}}`
+	for _, data := range []string{
+		`{"provider":` + remote + `,"Provider":` + local + `}`,
+		`{"provider":` + local + `,"disabled_providers":["p"],"Disabled_providers":[]}`,
+		`{"provider":{"p":{"options":{"baseURL":"https://example.org"},"Options":{"baseURL":"http://localhost:8080"},"models":{"m":{}}}}}`,
+		`{"provider":{"p":{"options":{"baseURL":"http://localhost:8080"},"options":{},"models":{"m":{}}}}}`,
+	} {
+		ids, err := LocalOpencodeModels([]byte(data))
+		if err != nil || len(ids) != 0 {
+			t.Errorf("got %v, %v for %s", ids, err, data)
+		}
+	}
+}
+
+func TestOpencodeCatalogRejectsNullConfig(t *testing.T) {
+	h := opencodeHomes(t, "null")
+	if _, err := OpencodeCatalog(h); err == nil || !strings.Contains(err.Error(), "opencode.json") {
+		t.Errorf("catalog error = %v", err)
+	}
+	if _, err := LocalOpencodeModels([]byte("null")); err == nil || !strings.Contains(err.Error(), "opencode.json") {
+		t.Errorf("local model error = %v", err)
+	}
+}
