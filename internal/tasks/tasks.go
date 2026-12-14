@@ -439,10 +439,42 @@ func onBranch(t Task) error {
 	return nil
 }
 
+// Git status and worktree remove both trust index flags that hide local
+// edits. Refuse an incomplete review, including a flag set during merge.
+// An absent skip-worktree path is normal in a sparse checkout.
+func checkHiddenIndex(dir string) error {
+	list, err := git(dir, "ls-files", "-v", "-z")
+	if err != nil {
+		return err
+	}
+	for list != "" {
+		record, rest, ok := strings.Cut(list, "\x00")
+		if !ok || len(record) < 3 || record[1] != ' ' {
+			return errors.New("incomplete Git index while checking for hidden files")
+		}
+		list = rest
+		flag, name := record[0], record[2:]
+		if flag == 'S' {
+			if _, err := os.Lstat(filepath.Join(dir, name)); os.IsNotExist(err) {
+				continue
+			} else if err != nil {
+				return err
+			}
+		} else if flag < 'a' || flag > 'z' {
+			continue
+		}
+		return fmt.Errorf("cannot verify edits to %q because Git may hide changes. Back up the file and review its assume-unchanged or skip-worktree flag", name)
+	}
+	return nil
+}
+
 // A user's status.showUntrackedFiles preference must never hide work from
 // the diff, merge guard or discard review. Porcelain v2 includes staged blob
 // IDs. NUL separators preserve literal paths, including tabs and newlines.
 func taskStatus(dir string, options ...string) (string, error) {
+	if err := checkHiddenIndex(dir); err != nil {
+		return "", err
+	}
 	args := []string{"status", "--porcelain=v2", "-z", "--untracked-files=normal"}
 	return git(dir, append(args, options...)...)
 }
@@ -704,7 +736,9 @@ func (s *Store) Merge(id, seen string) (Result, error) {
 	note, leftover := res.How+" into "+t.Base, false
 	// Git permits normal worktree removal when all remaining local files
 	// are ignored. Keep them for the separate, reviewed discard operation.
-	if files, err := localFiles(t.Worktree); err != nil {
+	if err := checkHiddenIndex(t.Worktree); err != nil {
+		note, leftover = note+"; kept the worktree: "+err.Error(), true
+	} else if files, err := localFiles(t.Worktree); err != nil {
 		note, leftover = note+"; cannot verify local files, kept the worktree: "+err.Error(), true
 	} else if len(files) > 0 {
 		note, leftover = note+"; kept the worktree and branch for review because untracked or ignored files remain", true

@@ -137,3 +137,65 @@ func TestDiscardReviewCoversNestedRepository(t *testing.T) {
 		t.Fatalf("nested draft lost: %q, %v", got, err)
 	}
 }
+
+func TestDiscardRefusesHiddenIndexEdits(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			s, task := checkedTask(t)
+			review, err := s.Losses(task.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run(t, task.Worktree, "git", "update-index", flag, "a.txt")
+			writeCP(t, task, "a.txt", "hidden draft")
+			if _, err := s.Losses(task.ID); err == nil || !strings.Contains(err.Error(), "a.txt") {
+				t.Errorf("review failed to warn about hidden file: %v", err)
+			}
+			if err := s.Discard(task.ID, review.Fingerprint); err == nil {
+				t.Error("discard accepted an obsolete review")
+			}
+			if data, err := os.ReadFile(filepath.Join(task.Worktree, "a.txt")); err != nil || string(data) != "hidden draft" {
+				t.Fatalf("lost unreviewed draft: %q %v", data, err)
+			}
+		})
+	}
+}
+
+func TestDiscardDetectsReplacementPreservingSizeAndTime(t *testing.T) {
+	s, task := checkedTask(t)
+	writeCP(t, task, ".gitignore", "*.local\n")
+	writeCP(t, task, "notes.local", "first")
+	name := filepath.Join(task.Worktree, "notes.local")
+	info, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loss, err := s.Losses(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCP(t, task, "other", "later")
+	replacement := filepath.Join(task.Worktree, "other")
+	if err := os.Chtimes(replacement, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, name); err != nil {
+		t.Fatal(err)
+	}
+	refuseStaleDiscard(t, s, task, loss)
+}
+
+func TestDiscardAllowsAbsentSparseFile(t *testing.T) {
+	s, task := checkedTask(t)
+	run(t, task.Worktree, "git", "update-index", "--skip-worktree", "a.txt")
+	if err := os.Remove(filepath.Join(task.Worktree, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	review, err := s.Losses(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Discard(task.ID, review.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+}

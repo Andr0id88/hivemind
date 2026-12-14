@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -207,14 +208,11 @@ func hashDirtyFile(h io.Writer, root *os.Root, path string) error {
 	return nil
 }
 
-// ignoredWalk bounds how many entries of ignored directories are looked at:
-// a dependency tree can hold hundreds of thousands. Past it, only a change
-// in the first ones is noticed.
+// A partial walk must never authorize deleting the unreviewed remainder.
 const ignoredWalk = 100_000
 
-// hashIgnored adds the name, size and modification time of everything
-// under an ignored path, not its content: ignored trees are often large,
-// and a write changes the time.
+// Include Linux file identity and change time. A replacement or an in-place
+// edit can preserve both size and mtime. Avoid reading whole build trees.
 func hashIgnored(h io.Writer, worktree, path string) error {
 	root := filepath.Join(worktree, strings.TrimSuffix(path, "/"))
 	n := 0
@@ -223,7 +221,7 @@ func hashIgnored(h io.Writer, worktree, path string) error {
 			return err
 		}
 		if n++; n > ignoredWalk {
-			return filepath.SkipAll
+			return fmt.Errorf("ignored path %q exceeds the review limit; move it outside the task before discarding", path)
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -233,7 +231,11 @@ func hashIgnored(h io.Writer, worktree, path string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(h, "%s %o %d %d\x00", rel, info.Mode(), info.Size(), info.ModTime().UnixNano())
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return fmt.Errorf("cannot verify ignored file %q", rel)
+		}
+		fmt.Fprintf(h, "%s\x00%o %d %d %d %d %d %d\x00", rel, info.Mode(), info.Size(), info.ModTime().UnixNano(), stat.Dev, stat.Ino, stat.Ctim.Sec, stat.Ctim.Nsec)
 		return nil
 	})
 }

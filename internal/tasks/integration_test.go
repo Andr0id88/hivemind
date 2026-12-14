@@ -407,3 +407,50 @@ func TestMergePreservesIgnoredWorkInTask(t *testing.T) {
 		t.Fatalf("expected a merged task with retained work: %+v %v", current, err)
 	}
 }
+
+func TestMergeRefusesHiddenIndexEdits(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			s, task := checkedTask(t)
+			commitIn(t, task.Worktree, "work.txt", "ready")
+			run(t, task.Worktree, "git", "update-index", flag, "a.txt")
+			writeCP(t, task, "a.txt", "hidden draft")
+			prepareMergeCheck(t, s, task)
+			if _, err := s.Merge(task.ID, tip(t, task)); err == nil {
+				t.Error("merged a task with edits hidden from Git status")
+			}
+			if head := run(t, task.Repo, "git", "rev-parse", "HEAD"); head != task.BaseCommit {
+				t.Error("destination advanced")
+			}
+			if data, err := os.ReadFile(filepath.Join(task.Worktree, "a.txt")); err != nil || string(data) != "hidden draft" {
+				t.Fatalf("lost uncommitted draft: %q %v", data, err)
+			}
+		})
+	}
+}
+
+func TestMergeRechecksHiddenEditsBeforeCleanup(t *testing.T) {
+	s, task := checkedTask(t)
+	commitIn(t, task.Worktree, "work.txt", "ready")
+	prepareMergeCheck(t, s, task)
+	hook := filepath.Join(task.Repo, ".git", "hooks", "post-merge")
+	t.Setenv("TASK_FIXTURE_DIR", task.Worktree)
+	script := `#!/bin/sh
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+cd "$TASK_FIXTURE_DIR" || exit 1
+git update-index --assume-unchanged a.txt && printf draft > a.txt
+`
+	if err := os.WriteFile(hook, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Merge(task.ID, tip(t, task)); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(task.Worktree, "a.txt")); err != nil || string(data) != "draft" {
+		t.Fatalf("lost edit during integration: %q %v", data, err)
+	}
+	current, err := s.Get(task.ID)
+	if err != nil || current.State != Merged || !current.Leftover {
+		t.Fatalf("missing cleanup warning: %+v %v", current, err)
+	}
+}

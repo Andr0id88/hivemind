@@ -69,6 +69,16 @@ Hivemind keeps the worktree and branch. This includes generated build output.
 Check the task note or run `hive task list`. Copy anything you want to keep
 before using the separate discard review to remove the remaining files.
 
+Git can hide edits on paths marked `assume-unchanged` or `skip-worktree`.
+Hivemind stops an incomplete task review when it sees these flags. Absent
+sparse checkout files are allowed. Back up your edits and review the flags
+in the task worktree with `git ls-files -v` before retrying. If a flag
+appears during integration, Hivemind keeps the worktree for review.
+
+Discard reviews include the Linux file identity and change time of ignored
+files. If an ignored path exceeds 100,000 entries, move the directory out
+of the worktree before reviewing again. Stop other writers before discard.
+
 ## Boundaries
 
 The fingerprint covers Git's index and tracked/nonignored untracked file bytes,
