@@ -43,8 +43,8 @@ const forgetAfter = 2 * time.Minute
 // terminalMetadata keeps only the launch identity, tied to its process. It
 // cannot preserve a prompt, command line or a previous process's conversation.
 type terminalMetadata struct {
-	Kind, Dir, Resume string
-	PID               int
+	Kind, Resume string
+	PID          int
 }
 
 // TerminalService runs agent CLIs and shells in terminals inside the app.
@@ -114,7 +114,7 @@ func (s *TerminalService) Open(r OpenRequest) (term.Session, error) {
 	if err == nil {
 		s.metadataMu.Lock()
 		// Keep only recovery metadata, never prompts or shell commands.
-		s.metadata[t.ID] = terminalMetadata{Kind: r.Kind, Dir: t.Dir, Resume: launch.Conversation(r), PID: t.PID}
+		s.metadata[t.ID] = terminalMetadata{Kind: r.Kind, Resume: launch.Conversation(r), PID: t.PID}
 		s.metadataMu.Unlock()
 		if s.recovery != nil {
 			s.recovery.wake()

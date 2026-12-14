@@ -135,7 +135,7 @@ func (s *TerminalService) placeIDShellUnlocked(r OpenRequest, where, target, log
 		}
 		server := s.ws.RecoveryServerID()
 		s.metadataMu.Lock()
-		s.metadata["pane:"+server+":"+id] = terminalMetadata{Kind: r.Kind, Dir: spec.Dir, Resume: launch.Conversation(r), PID: pid}
+		s.metadata["pane:"+server+":"+id] = terminalMetadata{Kind: r.Kind, Resume: launch.Conversation(r), PID: pid}
 		s.metadataMu.Unlock()
 		if s.recovery != nil {
 			s.recovery.wake()

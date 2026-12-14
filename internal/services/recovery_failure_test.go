@@ -170,3 +170,42 @@ func TestRecoveryStatusPollSkipsTmuxWithNoPendingItems(t *testing.T) {
 		t.Fatal("capture failure was hidden")
 	}
 }
+
+func TestRecoveryReleasesClosedTerminalMetadata(t *testing.T) {
+	s, w := recoveryFixture(t)
+	s.decided = true
+	dir := t.TempDir()
+	if err := w.Ensure(dir); err != nil {
+		t.Fatal(err)
+	}
+	tab, err := s.t.Open(OpenRequest{Kind: "shell", Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.t.Place(OpenRequest{Kind: "shell", Dir: dir}, "window"); err != nil {
+		t.Fatal(err)
+	}
+	capture(t, s)
+	panes, _, err := w.RecoveryPanes()
+	if err != nil || len(panes) != 2 || len(s.t.metadata) != 2 {
+		t.Fatalf("open panes %v metadata %v err %v", panes, s.t.metadata, err)
+	}
+	s.t.Close(tab.ID)
+	capture(t, s)
+	if _, ok := s.t.metadata[tab.ID]; ok {
+		t.Error("retained closed tab metadata")
+	}
+	if len(s.t.metadata) == 0 {
+		t.Fatal("lost metadata for a live pane")
+	}
+	if err := exec.Command("tmux", "-L", w.Socket, "kill-pane", "-t", panes[1].ID).Run(); err != nil {
+		t.Fatal(err)
+	}
+	capture(t, s)
+	if len(s.t.metadata) != 0 {
+		t.Fatalf("retained closed terminal metadata: %+v", s.t.metadata)
+	}
+	if len(s.snap.Entries) != 1 || s.snap.Entries[0].Pane != panes[0].ID {
+		t.Fatalf("remaining pane lost: %+v", s.snap.Entries)
+	}
+}

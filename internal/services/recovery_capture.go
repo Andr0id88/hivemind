@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -65,6 +66,11 @@ func matchSessions(procs []live.Proc, rows []store.SessionInfo) map[string]live.
 }
 
 func (s *RecoveryService) captureLocked() {
+	// Snapshot launch identities before listing live processes. Only these
+	// identities are eligible for expiry, never launches racing with the scan.
+	s.t.metadataMu.Lock()
+	metadata := maps.Clone(s.t.metadata)
+	s.t.metadataMu.Unlock()
 	panes, server, err := s.t.ws.RecoveryPanes()
 	if err != nil {
 		s.captureErr = err
@@ -84,13 +90,10 @@ func (s *RecoveryService) captureLocked() {
 			next.Entries = append(next.Entries, e)
 		}
 	}
-	s.t.metadataMu.Lock()
-	metadata := make(map[string]terminalMetadata, len(s.t.metadata))
-	for k, v := range s.t.metadata {
-		metadata[k] = v
-	}
-	s.t.metadataMu.Unlock()
 	for _, p := range panes {
+		key := "pane:" + server + ":" + p.ID
+		launchInfo := metadata[key]
+		delete(metadata, key)
 		var old recovery.Entry
 		for _, e := range s.snap.Entries {
 			if matchesRecoveryPane(e, p, server) {
@@ -128,7 +131,7 @@ func (s *RecoveryService) captureLocked() {
 				e.Conversation = old.Conversation
 			}
 		}
-		if r, ok := metadata["pane:"+server+":"+p.ID]; ok && r.PID == p.PID && (e.Kind == r.Kind || e.Kind == "interrupted") && e.Conversation == "" {
+		if r := launchInfo; r.PID != 0 && r.PID == p.PID && (e.Kind == r.Kind || e.Kind == "interrupted") && e.Conversation == "" {
 			e.Kind, e.Conversation = r.Kind, r.Resume
 		}
 		// A recovery launch has a known ID before /proc observes its agent.
@@ -154,6 +157,8 @@ func (s *RecoveryService) captureLocked() {
 	s.t.wsTab.mu.Unlock()
 
 	for _, t := range s.t.mgr.List() {
+		r, known := metadata[t.ID]
+		delete(metadata, t.ID)
 		if t.ID == attach {
 			continue
 		}
@@ -168,7 +173,7 @@ func (s *RecoveryService) captureLocked() {
 		e := recovery.Entry{ID: id, Tab: t.ID, Title: t.Title, Dir: t.Dir, Kind: "interrupted"}
 		// A tab continued on its agent's latest conversation keeps saying so.
 		e.ContinuedLatest = slices.ContainsFunc(s.snap.Entries, func(old recovery.Entry) bool { return old.ID == id && old.ContinuedLatest })
-		if r, ok := metadata[t.ID]; ok {
+		if known {
 			e.Kind, e.Conversation = r.Kind, r.Resume
 		}
 		tty, _ := os.Readlink(fmt.Sprintf("/proc/%d/fd/0", t.PID))
@@ -190,6 +195,17 @@ func (s *RecoveryService) captureLocked() {
 			}
 		}
 		next.Entries = append(next.Entries, e)
+	}
+	// Entries left in the copy belong to closed tabs or vanished panes.
+	// A failed listing above must leave all launch metadata intact.
+	if len(metadata) > 0 {
+		s.t.metadataMu.Lock()
+		for key, old := range metadata {
+			if s.t.metadata[key] == old {
+				delete(s.t.metadata, key)
+			}
+		}
+		s.t.metadataMu.Unlock()
 	}
 	// An agent which fails to launch remains recoverable even when its PTY
 	// disappears before the next observation. Closing a tab explicitly forgets it.
