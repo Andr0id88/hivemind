@@ -7,6 +7,7 @@
   import { getSession, jumpToPane, sessionFiles, type ChangedRepo, type Detail } from "./api/overview";
   import { errText } from "./api/rpc";
   import Button from "./ui/Button.svelte";
+  import { settings } from "./settings.svelte";
   import ContinueWith from "./ContinueWith.svelte";
   import Timeline from "./Timeline.svelte";
   import SessionFiles from "./SessionFiles.svelte";
@@ -27,6 +28,9 @@
   const contextMatches = $derived(inbox.all.filter(item=>item.agent===agent&&item.session===id));
   const sessionContext = $derived(contextMatches.length===1 ? contextMatches[0].context : undefined);
 
+  let previewWidth = $state(0);
+  // Use the reading pane, which can be much narrower than the window.
+  const compactHandoff = $derived(previewWidth < 1160 * settings.get("ui.scale", 1));
   let exporting = $state(false);
   let codexPermission = $state<PermissionMode>("");
   let permissionBlocked = $state(true);
@@ -139,7 +143,7 @@
   const prompts = $derived(detail ? [...detail.promptList].reverse() : []);
 </script>
 
-<div class="preview">
+<div class="preview" bind:clientWidth={previewWidth}>
   {#if error}
     <ReadFailure what="session details" {error} retry={() => readDetail(agent, id)} retained={!!detail} />
   {/if}
@@ -165,7 +169,7 @@
           {agent === "codex" ? "Copy default resume command" : "Copy resume command"}
         </Button>
         <Button onclick={() => { exporting = true; }}>Export Markdown</Button>
-        <ContinueWith from={agent} session={id} live={!!detail.live} />
+        <ContinueWith compact={compactHandoff} from={agent} session={id} live={!!detail.live} />
         {#if note}<span class="note">{note}</span>{/if}
       </div>
       {#if detail.live || sessionContext}<ContextGauge compact {agent} {now} value={sessionContext ? {...sessionContext, stale:sessionContext.stale||!!contextError||liveUnverified, error:contextError||sessionContext.error} : {at:'',stale:liveUnverified,error:contextError,reason:inbox.loaded?'No uniquely matched live session has a current context reading. Historical token totals are not current context usage.':'Reading live session observations…'}}/>{/if}

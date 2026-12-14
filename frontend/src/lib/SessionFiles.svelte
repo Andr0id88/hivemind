@@ -105,7 +105,7 @@
   ul { list-style: none; margin: 0; padding: 0; }
   .file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding-block: var(--sp-2); }
   li > .detail, li > :global(.file-error) { flex-basis: 100%; min-width: 0; }
-  li button[data-item] { all: unset; box-sizing: border-box; flex: 1 1 30ch; min-width: 0; cursor: pointer; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5);
+  li button[data-item] { all: unset; box-sizing: border-box; flex: 0 1 auto; min-width: 0; max-width: 100%; cursor: pointer; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5);
     align-items: baseline; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); }
   li button[data-item]:hover { background: var(--bg-hover); }
   li button[data-item]:focus-visible { outline: 2px solid var(--accent); }

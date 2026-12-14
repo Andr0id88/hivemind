@@ -8,14 +8,15 @@
   import { errText } from "./api/rpc";
   import { terminals } from "./terminals.svelte";
   import { go } from "./keys/global";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import Button from "./ui/Button.svelte";
   import Code from "./ui/Code.svelte";
   import Notice from "./ui/Notice.svelte";
+  import Select from "./ui/Select.svelte";
   import Panel from "./ui/Panel.svelte";
 
   /** session, or else the newest session from had in dir; live when from is still running there. */
-  let { from, session = "", dir = "", live = false }: { from: string; session?: string; dir?: string; live?: boolean } = $props();
+  let { from, session = "", dir = "", live = false, compact = false }: { from: string; session?: string; dir?: string; live?: boolean; compact?: boolean } = $props();
 
   let draft = $state<Draft | null>(null);
   let text = $state("");
@@ -25,12 +26,18 @@
   // The default agent (settings defaults.agent) first.
   const others = $derived(AGENTS.filter((a) => a.id !== from).sort((a, b) => Number(b.id === defaultAgent()) - Number(a.id === defaultAgent())));
 
+  const choices = $derived(others.map(a => ({ value: a.id, label: a.name })));
+  const disabled = $derived(busy || (!session && !dir));
+
   async function start(to: string) {
     busy = true; error = ""; editing = false;
     try {
       draft = session ? await prepare(from, session, to) : await prepareDir(from, dir, to);
       text = draft.text;
-    } catch (e) { error = errText(e); } finally { busy = false; }
+    } catch (e) {
+      error = errText(e);
+      void restoreChoice();
+    } finally { busy = false; }
   }
 
   // Edits go to the file as they are typed: switching panes or sessions
@@ -58,7 +65,7 @@
   // The draft takes the keyboard: Send on open, the text when editing; Esc
   // leaves editing, then closes, and focus goes back to the buttons.
   let box: HTMLDivElement | undefined = $state();
-  let bar: HTMLSpanElement | undefined = $state();
+  let bar: HTMLDivElement | undefined = $state();
   const focusIn = (sel: string) => setTimeout(() => box?.querySelector<HTMLElement>(sel)?.focus(), 0);
   $effect(() => { if (draft) untrack(() => focusIn(".row button")); });
   function toggleEdit() {
@@ -69,7 +76,13 @@
   function close() {
     draft = null;
     editing = false;
-    setTimeout(() => bar?.querySelector<HTMLElement>("button")?.focus(), 0);
+    void restoreChoice();
+  }
+
+  async function restoreChoice() {
+    await tick();
+    // A delayed preparation error should not take focus back from another view.
+    if (document.activeElement === document.body || bar?.contains(document.activeElement)) bar?.querySelector("button")?.focus();
   }
 
   function keys(e: KeyboardEvent) {
@@ -105,19 +118,23 @@
     </Panel>
   </div>
 {:else}
-  <span class="cw" bind:this={bar}>
-    <span class="lbl">Continue with</span>
-    {#each others as a (a.id)}
-      <Button size="sm" aria-label="Continue with {a.name}" onclick={() => start(a.id)} disabled={busy || (!session && !dir)} title="Hand this task to {a.name}, with a handoff you can read first">{a.name}</Button>
-    {/each}
-    {#if error}<span class="err">{error}</span>{/if}
-  </span>
+  <div class="cw" bind:this={bar}>
+    {#if compact}
+      <Select aria-label="Continue with" placeholder="Continue with…" options={choices} {disabled} resetAfterChange onchange={start} />
+    {:else}
+      <span class="lbl">Continue with</span>
+      {#each others as a (a.id)}
+        <Button size="sm" aria-label="Continue with {a.name}" onclick={() => start(a.id)} {disabled} title="Hand this task to {a.name}, with a handoff you can read first">{a.name}</Button>
+      {/each}
+    {/if}
+    {#if error}<span class="err" role="alert">{error}</span>{/if}
+  </div>
 {/if}
 
 <style>
-  .cw { display: inline-flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+  .cw { min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
   .lbl { color: var(--text-faint); font-size: var(--fs-xs); }
-  .err { color: var(--error); font-size: var(--fs-xs); }
+  .err { overflow-wrap: anywhere; color: var(--error); font-size: var(--fs-xs); }
   .draft { margin-top: var(--sp-4); flex-basis: 100%; min-width: 0; }
   .meta { color: var(--text-faint); font-size: var(--fs-xs); margin-bottom: var(--sp-3); overflow-wrap: anywhere; }
   textarea { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: var(--fs-sm); }

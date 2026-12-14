@@ -16,7 +16,7 @@
   }
 </script>
 <div class="sessions-hub">
-  <header><ViewHeader title="Sessions" sub="Conversations and the actions behind them, in one place." compact help="Conversations searches prompts and answers. All activity searches recorded commands and file changes across sessions. Open an activity row to inspect it or jump to its conversation." />
+  <header><ViewHeader title="Sessions" compact scopeInline help="Conversations searches prompts and answers. All activity searches recorded commands and file changes across sessions. Open an activity row to inspect it or jump to its conversation." />
     <Tabs label="Sessions sections" bind:value={()=>nav.sessionsTab,choose} items={[{id:'conversations',label:'Conversations'},{id:'activity',label:'All activity'}]} />
   </header>
   {#if nav.sessionsTab==='activity'}<div class="activity"><Commands embedded /></div>

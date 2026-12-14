@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {fileURLToPath} from 'node:url';import {createServer} from 'vite';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');const out=process.env.SESSIONS_REVIEW_DIR||'/tmp/sessions-hub';await fs.mkdir(out,{recursive:true});
 const server=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),logLevel:'error',server:{host:'127.0.0.1',port:0}});await server.listen();const base=`http://127.0.0.1:${server.httpServer.address().port}`;
-const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN||'/usr/bin/microsoft-edge-stable',headless:true,args:['--no-sandbox']}),page=await browser.newPage({viewport:{width:1600,height:1000},reducedMotion:'reduce'});page.setDefaultTimeout(12000);const errors=[],calls=[];page.on('pageerror',e=>errors.push(e.message));let failActivity=false, failAround=false, failWriters=false, deferDetails=false;const pendingDetails=[];let delayFavouriteList=false,deferNextList=false,pendingFavouriteList=null;
+const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN||undefined,headless:true,args:['--no-sandbox']}),page=await browser.newPage({viewport:{width:1600,height:1000},reducedMotion:'reduce'});page.setDefaultTimeout(12000);const errors=[],calls=[];page.on('pageerror',e=>errors.push(e.message));let failActivity=false, failAround=false, failWriters=false, deferDetails=false;const pendingDetails=[];let delayFavouriteList=false,deferNextList=false,pendingFavouriteList=null;
 const at='2026-11-04T11:50:00Z',row={agent:'claude',id:'one',project:'/fixture/project',title:'Review the new navigation',first:at,last:at,prompts:2},command={kind:'c',agent:'claude',key:'check',session:'one',dir:'/fixture/project',at,text:'go test ./internal/example',tool:'Bash',exit:0};
 // A Gemini timeline's note on the tool steps it leaves out.
 const timelineNote='Only prompts and replies are shown for Gemini conversations: 2 other steps (tool calls, their output, and steps Hivemind does not read) are not in this timeline.';
@@ -11,6 +11,9 @@ await page.route(base+'/',r=>r.fulfill({contentType:'text/html',body:`<html><bod
 await page.route('**/wails/custom.js',r=>r.fulfill({contentType:'text/javascript',body:''}));
 await page.route('**/src/lib/api/rpc.ts*',r=>r.fulfill({contentType:'text/javascript',body:`export const errText=e=>e.message;export const service=name=>async(method,...args)=>{const r=await fetch('/fixture-rpc',{method:'POST',body:JSON.stringify({name,method,args})});const v=await r.json();if(!r.ok)throw Error(v.error);return v;};`}));
 await page.route('**/fixture-rpc',async r=>{const{name,method,args}=r.request().postDataJSON();calls.push({name,method,args});let value=null,status=200;try{switch(name+'.'+method){
+ case'TakeoverService.Prepare':
+  if(args[2]==='gemini')throw Error('Fixture cannot prepare handoff');
+  value={from:args[0],session:args[1],to:args[2],text:'Review this handoff first',dir:row.project,path:'/fixture/draft.md'};break;
  case'UserConfigService.Get':value={keys:{},path:'/fixture/config'};break;
  case'SessionsService.Favourite':if(delayFavouriteList)deferNextList=true;value=null;break;
  case'SessionsService.List':case'SessionsService.ListProject':if(deferNextList){deferNextList=false;pendingFavouriteList={route:r,args};return;}value=args[2]==='/fixture/other'?[{...row,id:'two',project:'/fixture/other',title:'Different project session'}]:[row,{...row,id:'ses_fixture123',agent:'opencode',title:'Read the project layout'},...['Refine the memory map','Investigate a failed build','Review terminal shortcuts','Plan the next release'].map((title,i)=>({...row,id:'history-'+i,title,agent:i%2?'codex':'claude',prompts:12+i,last:'2026-11-03T10:00:00Z'}))];if(args[0])value=value.filter(row=>row.agent===args[0]);break;
@@ -38,7 +41,32 @@ try{
  await page.getByRole('button',{name:'All',exact:true}).first().click();await page.locator('[data-key="claude/one"]').waitFor();
  await page.locator('[data-key="claude/one"]').click();
  const input=page.getByPlaceholder('Search conversations… fuzzy, \'exact, ^prefix, !not');await input.fill('navigation');await page.getByRole('button',{name:'Answers',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.list li button')?.textContent?.includes('Check navigation'));
+ const title=await page.locator('.view-header h2').boundingBox(),scope=await page.getByRole('button',{name:/Choose project scope/}).boundingBox();
+ assert(scope.x>title.x+title.width&&scope.y<title.y+title.height,'Sessions shows project scope beside its title');
+ assert((await input.boundingBox()).y<230,'search starts near the top');
+ const chooser=page.getByRole('combobox',{name:'Continue with',exact:true});
+ await chooser.waitFor();
  await page.screenshot({path:out+'/conversations-desktop.png'});
+ await page.locator('.preview .actions button').first().focus();await page.keyboard.press('c');
+ assert(await chooser.evaluate(el=>el===document.activeElement),'c focuses the handoff chooser');
+ await page.keyboard.press('Enter');await page.getByRole('option',{name:'Codex',exact:true}).waitFor();
+ assert.equal(await page.getByRole('option',{name:'Claude Code',exact:true}).count(),0,'cannot hand off to self');
+ await page.keyboard.press('Escape');
+ assert(await chooser.evaluate(el=>el===document.activeElement),'Escape restores focus without creating a draft');
+ assert(!calls.some(c=>c.name==='TakeoverService'));
+ await chooser.press('Enter');await page.keyboard.type('codex');await page.keyboard.press('Enter');
+ await page.getByText('Review this handoff first',{exact:true}).waitFor();
+ assert.deepEqual(calls.filter(c=>c.name==='TakeoverService').map(c=>[c.method,...c.args]),[['Prepare','claude','one','codex']]);
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Continue with');
+ await chooser.press('Enter');await page.keyboard.type('gemini');await page.keyboard.press('Enter');
+ await page.getByRole('alert').filter({hasText:'Fixture cannot prepare handoff'}).waitFor();
+ await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Continue with');
+ assert(calls.filter(c=>c.name==='TakeoverService').every(c=>c.method==='Prepare'),'browsing never sends a handoff');
+ await page.setViewportSize({width:3408,height:1380});
+ await page.getByRole('button',{name:'Continue with Codex'}).waitFor();
+ assert.equal(await chooser.count(),0,'wide reading panels expose the handoff choices directly');
+ await page.setViewportSize({width:1600,height:1000});await chooser.waitFor();
  await tabs().getByRole('tab',{name:'Conversations',exact:true}).focus();await page.keyboard.press(']');await page.getByRole('button',{name:command.text,exact:false}).first().waitFor();assert.equal(await tabs().getByRole('tab',{name:'All activity',exact:true}).getAttribute('aria-selected'),'true');
  await choose('Conversations');assert.equal(await input.inputValue(),'navigation');assert.equal(await page.getByRole('button',{name:'Answers',exact:true}).getAttribute('aria-pressed'),'true');
  await page.getByRole('button',{name:'Fixture activity shortcut'}).click();await page.getByRole('button',{name:command.text,exact:false}).first().click();await page.getByRole('button',{name:'In its session',exact:false}).click();await tabs().getByRole('tab',{name:'Conversations',exact:true}).waitFor();assert.equal(await tabs().getByRole('tab',{name:'Conversations',exact:true}).getAttribute('aria-selected'),'true');assert.equal(await page.getByRole('tab',{name:'Timeline',exact:true}).getAttribute('aria-selected'),'true');await page.getByRole('status').filter({hasText:timelineNote}).waitFor({timeout:4000});await page.getByRole('status').filter({hasText:timelineNote}).locator('xpath=..').screenshot({path:out+'/timeline-note.png'});

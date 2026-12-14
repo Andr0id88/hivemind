@@ -286,7 +286,7 @@ inactive while typing or using a terminal.
 | Selected session | `r` | Resume in terminal, if not already running |
 | Selected session | `p` | Jump to its tmux pane, if available |
 | Selected session | `y` | Copy its resume command, if not running |
-| Selected session | `c` | Focus the “Continue with” agent choices |
+| Selected session | `c` | Focus **Continue with**. On a narrower panel, press Enter to open the chooser, type to filter, then press Enter to prepare a draft or Esc to cancel. |
 | Work Queue | `s` | Start/pause the board |
 | Work Queue | `y` | Copy the task's branch |
 | Work Queue | `o` | Go to the existing agent pane; explicitly Resume in task details if it stopped |

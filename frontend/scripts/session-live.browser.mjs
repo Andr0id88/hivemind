@@ -74,6 +74,11 @@ try {
    for (const [width,height] of [[3408,1380],[390,780]]){
     await page.setViewportSize({width,height});
     assert(await page.locator('.preview').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'session detail overflow at '+width);
+    if(width===3408){
+     const meta=await file.locator('.m').boundingBox(),open=await page.getByRole('button',{name:/Open in editor: .*entry0/}).boundingBox();
+     assert(open.x>=meta.x+meta.width&&open.x-meta.x-meta.width<50,'editor action stays beside the file on a wide screen');
+     assert(open.y<meta.y+meta.height&&open.y+open.height>meta.y,'editor action and file details share the row');
+    }
     if(process.env.SESSION_REVIEW_DIR)await page.screenshot({path:process.env.SESSION_REVIEW_DIR+'/files-'+width+'.png',fullPage:true});
    }
    failDiff=false;

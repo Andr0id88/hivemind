@@ -4,6 +4,12 @@ Sessions and the search palette offer **Prompts**, **Answers**, and **Both**. Fi
 
 Sessions uses a conversation list beside a reading panel, with provider icons, a visible result count, search-content controls and a separate option for short or automated conversations. Search and project scope persist when switching to All activity. On narrow windows the list and reading panel stack without hiding conversation actions. Indexed prompts are readable in full within the existing indexing limit.
 
+In a wide reading panel, **Continue with** offers a button for each other
+agent. A narrower panel uses the same choices in a searchable menu. Press
+`c` to focus the choices. Choosing an agent prepares a draft for review.
+Only **Send** starts the handoff. In **Files**, **Open in editor** sits beside
+the file details. Select the filename to inspect changes.
+
 All activity groups search, period and provider filters above outcome counters. Selecting a command or file shows its evidence, related session activity and file writers. Failed supporting reads remain explicit errors with retry; they never appear as an empty history. Session detail and favourite-list refreshes discard obsolete responses after selection or scope changes.
 
 Each indexed prompt and answer is capped at 8 KiB at a UTF-8 boundary. Claude text-only final messages, Codex final assistant response items, and Copilot assistant messages without tool requests are supported. Older Claude/Codex records without a completion/channel field use their text-only assistant records. The cache schema upgrade rebuilds the derived index from local sources and also repairs historical failed Copilot write attribution.
