@@ -12,7 +12,7 @@ const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN,head
 const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});page.setDefaultTimeout(8000);
 let health='offline';const errors=[],calls=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
 const project='/fixture/home/atlas',favs=['/fixture/home/atlas','/fixture/home/beacon','/fixture/home/compass'];
-await page.route(url,r=>r.fulfill({contentType:'text/html',body:`<html><body><div id="app"></div><script type="module">import {mount} from '/node_modules/.vite/deps/svelte.js';import App from '/scripts/fixtures/new-terminal.svelte';import '/src/styles/tokens.css';import '/src/app.css';mount(App,{target:document.getElementById('app')});</script></body></html>`}));
+await page.route(url,r=>r.fulfill({contentType:'text/html',body:`<html><body><div id="app"></div><script type="module">import {mount} from '/node_modules/.vite/deps/svelte.js';import App from '/scripts/fixtures/new-terminal.svelte';import '/src/styles/tokens.css';import '/src/app.css';import '/src/styles/popups.css';mount(App,{target:document.getElementById('app')});</script></body></html>`}));
 await page.route('**/src/lib/api/rpc.ts*',r=>r.fulfill({contentType:'text/javascript',body:`export const errText=e=>e.message;export const service=name=>async(method,...args)=>{const r=await fetch('/fixture-rpc',{method:'POST',body:JSON.stringify({name,method,args})});const v=await r.json();if(!r.ok)throw new Error(v.error);return v;};`}));
 await page.route('**/fixture-rpc',async route=>{
  const {name,method,args}=route.request().postDataJSON();calls.push({name,method,args});let value=null;
@@ -93,9 +93,22 @@ try{
  const code=picker.getByRole('button').filter({hasText:'Code assistant'}).filter({hasText:'goophy/coder'});
  await code.filter({hasText:'1,048,576 context'}).waitFor();assert.match(await code.innerText(),/32,768 output/);
  assert.match(await code.innerText(),/Image input/);
+ // Moving the pointer must leave the keyboard target unambiguous.
+ await search.press('ArrowDown');await search.press('ArrowDown');
+ const large=picker.getByRole('button').filter({hasText:'goophy/large'});
+ const small=picker.getByRole('button').filter({hasText:'other/small'});
+ await small.hover();
+ const appearance=button=>button.evaluate(el=>[getComputedStyle(el).background,getComputedStyle(el).boxShadow]);
+ const [selectedStyle,hoverStyle]=await Promise.all([appearance(large),appearance(small)]);
+ assert.notEqual(selectedStyle[0],hoverStyle[0],'hover does not look selected');
+ assert.notEqual(selectedStyle[1],hoverStyle[1],'the keyboard choice has its own edge');
+ assert(await large.getByText('↵',{exact:true}).isVisible(),'Enter marker follows the keyboard choice');
  await page.screenshot({path:output+'/opencode-models.png'});
  const rowsFit=()=>picker.locator('[data-row]').evaluateAll(buttons=>buttons.every(b=>b.scrollHeight<=b.clientHeight+1&&b.scrollWidth<=b.clientWidth+1));
  assert(await rowsFit(),'desktop model details fit in each button');
+ await search.press('Enter');
+ await dialog.getByLabel('What opens').filter({hasText:'goophy/large'}).waitFor();
+ await page.keyboard.press('m');await search.waitFor();
  await search.fill('document review');await search.press('Enter');
  await dialog.getByLabel('What opens').filter({hasText:'goophy/large'}).waitFor();
  await state.filter({hasText:'Model list accessible'}).waitFor();

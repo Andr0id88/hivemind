@@ -78,6 +78,7 @@
         {:else}
           <span class="name">Use “{row.name}”</span><span class="tag">not in the list</span>
         {/if}
+        {#if selected === i}<span class="enter" aria-hidden="true">↵</span>{/if}
       </button>
     {:else}
       <p>{loading ? "Reading models…" : agent === "opencode" ? "No matches. Enter a provider/model to use a custom model." : "No matching model. A model name is letters, digits and . _ : / [ ] -"}</p>
@@ -90,7 +91,9 @@
   input { width: 100%; }
   .results { container-type: inline-size; max-height: 42vh; overflow-y: auto; margin: var(--sp-6) 0; display: flex; flex-direction: column; gap: var(--sp-1); }
   .results button { flex: none; font: inherit; text-align: left; border: 0; background: none; color: var(--text-dim); min-height: var(--menu-row-h); padding: var(--sp-6); border-radius: var(--r-md); cursor: pointer; width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-6); }
-  .results button.active, .results button:hover { background: var(--surface-menu-selected); color: var(--text); }
+  /* Reserve the same space on every row so moving the selection never reflows a model. */
+  .results .menu-row { position: relative; padding-right: calc(var(--sp-12) + var(--sp-6)); }
+  .enter { position: absolute; right: var(--sp-5); top: 50%; transform: translateY(-50%); color: var(--accent); font: var(--fs-num) var(--mono); }
   .results button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .name { overflow-wrap: anywhere; }
   .tag { color: var(--text-faint); font-size: var(--fs-xs); overflow-wrap: anywhere; }
