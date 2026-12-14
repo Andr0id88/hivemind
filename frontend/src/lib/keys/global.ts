@@ -211,7 +211,7 @@ export function registerGlobal(): () => void {
     ...[...AGENTS, { id: "shell", name: "Shell" }].map((a) => ({
       id: `terminal.${a.id}`, title: `${a.name} in a new window, latest project`, group: "Terminal",
       run: async () => {
-        const dirs = await recentDirs(1).catch(() => [] as string[]);
+        const dirs = await recentDirs(1);
         nav.view = "terminals";
         await terminals.place({ kind: a.id, dir: dirs[0] ?? "" }, "window");
       },

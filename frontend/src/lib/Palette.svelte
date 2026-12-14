@@ -63,6 +63,35 @@
   ]);
 
   const current = $derived(rows[active]);
+  // A hit may hold only an excerpt. Keep the result available for retry,
+  // and discard a late reply after the user moves on or closes search.
+  let readingPrompt = $state(false), promptError = $state("");
+  let promptRequest = 0;
+  $effect(() => {
+    void current;
+    promptRequest++;
+    readingPrompt = false;
+    promptError = "";
+  });
+
+  async function editPrompt(h: Hit) {
+    if (readingPrompt) return;
+    const request = ++promptRequest;
+    readingPrompt = true;
+    promptError = "";
+    try {
+      const text = h.kind === "answer" ? h.prompt || h.text :
+        fullPrompt(h, (await getSession(h.agent, h.session)).promptList);
+      if (request !== promptRequest) return;
+      nav.palette = false;
+      await tick();
+      nav.promptEditor = { id: "", text };
+    } catch (e) {
+      if (request === promptRequest) promptError = errText(e);
+    } finally {
+      if (request === promptRequest) readingPrompt = false;
+    }
+  }
   const selected = $derived(current?.kind === "cmd" ? current.c : undefined);
   const def = $derived(selected?.settingKey ? settings.def(selected.settingKey) : undefined);
   const source = $derived(def ? settings.source(def.key) : "");
@@ -125,21 +154,16 @@
     return () => { clearTimeout(t); seq++; };
   });
 
-  // A command that moves focus itself (going to a view) keeps it; after any
-  // other (a theme), focus goes back where it was -- often a terminal.
+  // Finish closing before dispatch. A new dialog needs the original control
+  // as its return target and Voice typing reads the focused field directly.
   async function run(i: number) {
     const r = rows[i];
     if (!r) return;
     if (r.kind === "hit") { openSession(r.h.agent, r.h.session); return; }
     if (r.kind === "note") { nav.palette = false; nav.brainNote = r.n.path; nav.view = "brain"; return; }
-    const back = returnTo;
-    returnTo = null;
     nav.palette = false;
+    await tick();
     await runCommand(r.c);
-    setTimeout(() => {
-      const a = document.activeElement;
-      if ((!a || a === document.body) && back?.isConnected) back.focus();
-    }, 20);
   }
 
   // The rows change on every keystroke; the highlight starts at the top again.
@@ -165,12 +189,9 @@
     else if (!prompts && e.altKey && /^[1-4]$/.test(e.key)) {
       e.preventDefault(); selectFilter(Number(e.key) - 1);
     }
-    else if (e.key === "s" && e.ctrlKey && rows[active]?.kind === "hit") {
+    else if (e.key === "s" && e.ctrlKey && current?.kind === "hit") {
       e.preventDefault();
-      const h = (rows[active] as { kind: "hit"; h: Hit }).h;
-      nav.palette = false;
-      void (h.kind === "answer" ? Promise.resolve(h.prompt || h.text) : getSession(h.agent, h.session).then((d) => fullPrompt(h, d.promptList), () => h.text))
-        .then((text) => { nav.promptEditor = { id: "", text }; });
+      if (!e.repeat) void editPrompt(current.h);
     }
     else if (e.key === "Tab" && e.target === input && !e.shiftKey && !e.ctrlKey && !e.altKey) { setMode(!prompts); e.preventDefault(); }
     else if (e.target !== input) return;
@@ -232,6 +253,7 @@
         <p role="alert">Could not refresh settings. {settings.schemaError || settings.loadError}</p>
       {/if}
       {#if failed}<p role="alert">{failed}</p>{/if}
+      {#if promptError}<p role="alert">Could not load the full prompt. Press Ctrl S to retry. {promptError}</p>{/if}
       <div class="results" class:empty={!rows.length}>
         <ul bind:this={list} id="palette-results" aria-label="Results">
           {#each cmds as c, i (c.id)}
@@ -318,7 +340,7 @@
       <footer>
         <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>
         <span><kbd>Tab</kbd> {prompts ? "Commands" : "Conversations"}</span>
-        {#if prompts && current?.kind === "hit"}<span><kbd>Ctrl S</kbd> Save prompt</span>
+        {#if prompts && current?.kind === "hit"}<span><kbd>Ctrl S</kbd> {readingPrompt ? "Reading prompt…" : "Save prompt"}</span>
         {:else if !prompts}<span class="alt"><kbd>Alt 1–4</kbd> Filter</span>{/if}
         <span class="compact"><kbd>Enter</kbd> {action}</span>
       </footer>

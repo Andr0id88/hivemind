@@ -20,6 +20,9 @@ for(const [key,value] of Object.entries({'startup.view':'sessions','sidebar.mode
 values['ui.density'] = {value:'compact',source:'toml'};
 values['views.hidden'] = {value:['analytics'],source:'toml'};
 let models = ['local/first','local/second'];
+const hitAt = new Date().toISOString();
+let rejectPrompt = true;
+let pendingPrompt;
 let delayRead = false, captured, release;
 const reading = new Promise(resolve => { captured = resolve; });
 const resume = new Promise(resolve => { release = resolve; });
@@ -59,11 +62,20 @@ await page.route('**/wails/runtime', async r => {
     case 'ConflictService.Find': case 'TaskService.List': case 'SessionsService.List':
     case 'SessionsService.ListProject': case 'SessionsService.Directories': result = []; break;
     case 'ApprovalsService.Inspect': result={sources:[],scope:'',limitations:[]};break;
+    case 'VoiceService.Devices': result=[];break;
+    case 'VoiceService.Engine': result={binary:'',model:'',ready:false,captureReady:false};break;
     case 'PromptService.List': result={prompts:[{name:'Review my changes',id:'review',text:'Review the changes and suggest tests.'}]};break;
-    case 'SessionsService.SearchContent': result=[{text:'Review these changes',title:'Test session',session:'1',agent:'codex',at:new Date().toISOString(),project:'/work/test'}];break;
+    case 'SessionsService.SearchContent': result=[{text:'Review these changes',title:'Test session',session:'1',agent:'codex',at:hitAt,project:'/work/test'}];break;
+    case 'SessionsService.Get':
+      if (rejectPrompt) return r.fulfill({status:500,body:'Fixture transcript unavailable'});
+      if (pendingPrompt) await pendingPrompt.promise;
+      result={promptList:[{at:hitAt,text:'Review these changes and identify missing regression tests.'}]};break;
     case 'BrainService.Search': return r.fulfill({status:500,body:'Fixture vault unavailable'});
     case 'HiveService.BugHuntModels': result=models;break;
-    case 'OverviewService.Get': case 'OverviewService.GetProject': result = { agents: [], recent: [], daily: [], generatedAt: new Date().toISOString() }; break;
+    case 'OverviewService.Get': case 'OverviewService.GetProject': result = {
+      agents: [], recent: [], daily: [], generatedAt: new Date().toISOString(),
+      lastScan: new Date().toISOString(), notice: 'Notifications are unavailable in this workspace'
+    }; break;
     case 'BoardService.Get': result = { items: [], started: false, concurrency: 2 }; break;
     case 'RecoveryService.State': result = { revision: 'fixture', items: [], decided: true, invalid: false, problem: '', ui: {tabs:[]} }; break;
     case 'RecoveryService.Current': result = { tabs: [], ui: {tabs:[]} }; break;
@@ -88,10 +100,62 @@ try {
   await input.fill('terminal.font_size');await dial.screenshot({path:out+'/setting.png'});
   await press('Escape');
   await main.focus();await press('Control+,');await search.waitFor();
+  const recovery = page.locator('[data-setting="startup.recovery"]');
+  async function checkCopyAction() {
+    const y = await recovery.evaluate(el => el.querySelector('.ctl').offsetTop);
+    await recovery.hover();
+    const copy = recovery.getByRole('button',{name:/^Copy .* as TOML$/});
+    await copy.waitFor();
+    assert(await copy.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth),
+      'the TOML key, copy action and default must fit in the row');
+    assert.equal(await recovery.evaluate(el => el.querySelector('.ctl').offsetTop), y);
+  }
+  await checkCopyAction();
   await page.screenshot({path:out+'/settings-desktop.png'});
   await page.setViewportSize({width:1536,height:940});
   await page.screenshot({path:out+'/settings.png'});
+
+  // A pinned sidebar used to leave just 160px for the entire Settings page.
+  const sidebar = page.getByRole('complementary',{name:'Sidebar', exact:true});
+  const pinned = (await sidebar.boundingBox()).width;
+  await page.setViewportSize({width:390,height:780});
+  await page.waitForFunction(() => document.querySelector('main').clientWidth >= 300);
+  await checkCopyAction();
+  await page.screenshot({path:out+'/settings-narrow.png'});
+  assert(await search.evaluate(el => el.clientWidth > 140), 'the search field must be usable');
+  const footer = page.locator('footer.status');
+  await footer.getByText(/Notifications are unavailable/).waitFor();
+  assert(await footer.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+    'keep notices and the keyboard shortcut button visible in a narrow window');
+  const groups = page.getByRole('navigation',{name:'Setting groups'});
+  assert(await groups.evaluate(el => {
+    const current = el.querySelector('[aria-current="page"]');
+    return current && current.getBoundingClientRect().right <= el.getBoundingClientRect().right;
+  }), 'show the current group alongside both filters');
+  await main.focus();
+  await press('Control+Shift+b');
+  const expanded = page.getByRole('complementary',{name:'Expanded sidebar'});
+  await page.waitForFunction(() => document.activeElement?.matches('.side.over .views [data-item]'));
+  await press('Escape');
+  await expanded.waitFor({state:'hidden'});
+  await page.waitForFunction(() => document.activeElement === document.querySelector('main'));
+  await page.setViewportSize({width:1536,height:940});
+  await page.waitForFunction(width => document.querySelector('aside[aria-label="Sidebar"]')?.offsetWidth === width, pinned);
+  assert(!writes.some(([,key])=>key.startsWith('sidebar.')), 'resizing must preserve the saved sidebar preference');
+
   {
+    // Commands that inspect focus must see the original field, even before
+    // their dialog mounts. Recording is disabled in this fixture.
+    await search.focus();
+    await press('Control+k');
+    await input.fill('Voice typing');
+    await press('Enter');
+    const voice=page.getByRole('dialog',{name:'Voice typing',exact:true});
+    await voice.waitFor();
+    assert.match(await voice.innerText(),/Insert into: Find a setting/);
+    await press('Escape');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Find a setting');
+    assert(!calls.includes('VoiceService.Start'));
     await search.fill('updates');
     await page.getByRole('button',{name:'Open About & updates',exact:true}).last().waitFor();
     await search.fill('approvals');
@@ -149,6 +213,39 @@ try {
     const conversations=page.getByRole('dialog',{name:'Search conversations'});
     await conversations.getByRole('button',{name:/Review these changes/}).waitFor();
     await conversations.getByText(/Fixture vault unavailable/).waitFor();
+    // Ctrl S needs the full prompt. A failed read must leave search available for retry.
+    await press('Control+s');
+    const editor=page.getByRole('dialog',{name:'Save as prompt'});
+    const problem=conversations.getByRole('alert').filter({hasText:'Fixture transcript unavailable'});
+    await problem.or(editor).first().waitFor();
+    assert(await problem.isVisible(),'a failed read silently opened the editor with the truncated search hit');
+    assert(await conversations.getByRole('textbox').evaluate(el=>el===document.activeElement));
+    await conversations.screenshot({path:out+'/prompt-error.png'});
+    await page.setViewportSize({width:390,height:780});
+    await conversations.screenshot({path:out+'/prompt-error-narrow.png'});
+    await page.setViewportSize({width:1536,height:940});
+    rejectPrompt=false;
+    await press('Control+s');
+    await editor.waitFor();
+    assert.equal(await editor.getByLabel('Saved prompt text').inputValue(),'Review these changes and identify missing regression tests.');
+    await press('Escape');
+    await page.locator('main:focus').waitFor();
+    await press('Control+p');
+    // A slow reply must not reopen the editor over a different search.
+    await conversations.getByRole('textbox').fill('review');
+    await conversations.getByRole('button',{name:/Review these changes/}).waitFor();
+    pendingPrompt = Promise.withResolvers();
+    const requested = page.waitForRequest(r=>r.postDataJSON()?.args?.methodName?.endsWith('SessionsService.Get'));
+    await press('Control+s');
+    const request = await requested;
+    await press('Tab');
+    await input.waitFor();
+    pendingPrompt.resolve();
+    await (await request.response()).finished();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert(!await editor.isVisible(),'a late transcript replaced the new search');
+    assert(await input.evaluate(el=>el===document.activeElement));
+    await press('Tab');
     await conversations.getByRole('textbox').fill('new search');await press('Enter');
     await conversations.waitFor();
     await press('Escape');

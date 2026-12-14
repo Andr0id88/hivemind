@@ -103,9 +103,9 @@ keep their normal terminal behavior.
 
 ### Workspace recovery and rebuilding
 
-**Settings → Workspace** controls recovery at startup: ask which sessions to
+In **Settings → General → Startup**, choose whether to ask which sessions to
 resume, resume available sessions automatically, or start fresh without prompting.
-Use **Review workspace recovery** there to resume or remove saved entries later.
+Open **Saved workspace** in General to resume or remove saved entries later.
 Start fresh keeps saved entries and leaves running tmux sessions untouched.
 
 The running version at the bottom of the sidebar opens **Build & updates** by
@@ -256,7 +256,7 @@ there, unless an open popup owns the key.
 | `/` | Search this view; palette when no search field exists |
 | `t t` | Next theme |
 | Ctrl `,` | Settings |
-| Ctrl Shift B | Hide/show the sidebar; also available in terminals |
+| Ctrl Shift B | Toggle the sidebar, including from a terminal. In a narrow window the pinned sidebar temporarily becomes an icon rail. The shortcut opens it over the current view. |
 | Ctrl `+`, Ctrl Shift `+`, or Ctrl `=` | Increase UI size |
 | Ctrl `-` | Decrease UI size |
 | Ctrl `0` | Reset UI size |
@@ -307,7 +307,7 @@ inactive while typing or using a terminal.
 | Palette search | Shift Tab | Focus filters |
 | Commands | Alt 1 / 2 / 3 / 4 | All, Actions, Settings or Saved prompts |
 | Palette search | Page Up / Page Down | Move six results |
-| Conversation result | Ctrl S | Open the prompt editor |
+| Conversation result | Ctrl S | Open the full prompt in the editor. If reading it fails, search stays open. Press Ctrl S to retry. |
 | Palette | Esc | Close and restore focus |
 | Keyboard help | Esc, `?` or `q` | Close |
 | Image preview | `f` | Toggle fullscreen within the Hivemind window |
@@ -402,6 +402,15 @@ Ctrl-click follows a terminal link. A program's own copy (OSC 52, such as
 tmux's `y`) reaches the clipboard only from the terminal that has the
 keyboard, and a short note says "Copied to clipboard from" that terminal;
 a copy from any other terminal is ignored, with a note saying so.
+
+Typing and Enter wait for a pending paste. If the paste fails or Hivemind
+cannot confirm that a keystroke reached the terminal, input pauses for that
+tab. Check the prompt, then select **Resume input**. Hivemind discards queued
+keystrokes, including Enter, and never resends uncertain input.
+If Hivemind cannot check for running work when you close a tab, **Cancel** is
+the default. Choose **Close anyway** only if you are ready to stop that work.
+A failed close leaves the tab open. Switching tabs dismisses the previous
+tab's close question.
 
 Terminal fullscreen fills the Hivemind window. The terminal resizes to fit,
 and its tmux windows and splits keep working normally. Switching to another

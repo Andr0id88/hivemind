@@ -34,7 +34,16 @@ export function pasteTarget(here: { agent: string; pane: string; tab: string } |
 /** A search hit holds only the start of its prompt; the session has all of
  *  it. The whole text when the session still has it, else the hit's. */
 export function fullPrompt(hit: { at: string; text: string }, list: { at: string; text: string }[] | null): string {
-  return list?.find((p) => p.at === hit.at)?.text ?? hit.text;
+  const matches = list?.filter(p => p.at === hit.at) ?? [];
+  if (matches.length < 2) return matches[0]?.text ?? hit.text;
+  // A timestamp can cover multiple prompts. Never guess when masking or
+  // a shared prefix prevents us from identifying the selected result.
+  const shortened = hit.text.endsWith("…");
+  const prefix = shortened ? hit.text.slice(0, -1) : hit.text;
+  const candidates = new Set(matches.map(p => p.text).filter(text =>
+    shortened ? text.startsWith(prefix) : text === prefix));
+  if (candidates.size !== 1) throw Error("Several prompts share the same time. Open the session to choose the text.");
+  return [...candidates][0];
 }
 
 /** Where focus starts in the fill-in form: the first blank, or with none the

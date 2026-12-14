@@ -25,6 +25,13 @@ test('saving a search hit uses the whole prompt, not the start a hit shows', asy
  assert.equal(fullPrompt(hit, null), 'Review the auth…');
  assert.equal(fullPrompt(hit, []), 'Review the auth…');
 });
+test('saving one of two prompts with the same timestamp never substitutes the other prompt', async () => {
+ const {fullPrompt} = await import('../src/lib/savedprompts.ts');
+ const at = '2026-10-06T10:00:00Z';
+ const choices = [{at, text:'Update the changelog'}, {at, text:'Review the tests'}];
+ assert.equal(fullPrompt({at, text:'Review…'}, choices), 'Review the tests');
+ assert.throws(() => fullPrompt({at, text:'Review…'}, [...choices, {at, text:'Review the diff'}]), /same time/);
+});
 test('paste is refused outside the Terminals view: the agent there is out of sight', () => {
  assert.equal(typeof pasteTarget({agent: 'claude', pane: '', tab: 'term-2'}, 'sessions'), 'string');
  assert.deepEqual(pasteTarget({agent: 'claude', pane: '', tab: 'term-2'}, 'terminals'), {pane: '', tab: 'term-2'});

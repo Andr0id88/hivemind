@@ -13,7 +13,15 @@
 
   const destinations=[...VIEWS.map(v=>({id:v.id,name:v.name,command:`go.${v.id}`,icon:v.id})),{id:'previews',name:'Previews',command:'preview.show',icon:'folder'},{id:'settings',name:'Settings',command:'settings.open',icon:'settings'}];
   let selected=$state(0),error=$state(''),opening=$state(false),list:HTMLDivElement|undefined=$state();
-  $effect(()=>{const open=nav.navigationMenu;untrack(()=>{if(open){selected=Math.max(0,destinations.findIndex(d=>d.id===viewID(nav.view)));error='';opening=false;}});});
+  let returnTo: HTMLElement | null = null;
+  $effect(() => {
+    if (!nav.navigationMenu) { returnTo = null; return; }
+    returnTo = document.activeElement as HTMLElement | null;
+    const current = untrack(() => viewID(nav.view));
+    selected = Math.max(0, destinations.findIndex(d => d.id === current));
+    error = '';
+    opening = false;
+  });
   const shortcut=(command:string)=>label(keys.keysFor(command)[0]??'');
   function focus(index:number){selected=Math.max(0,Math.min(destinations.length-1,index));const row=list?.querySelectorAll<HTMLButtonElement>('[data-item]')[selected];row?.focus();row?.scrollIntoView({block:'nearest'});}
   async function choose(index=selected){
@@ -21,6 +29,9 @@
     const destination=destinations[index],command=commands.get(destination.command);
     if(!command||command.available?.()===false){error=`${destination.name} is unavailable right now.`;return;}
     opening=true;error='';nav.navigationMenu=false;
+    // Previews opens another dialog over the same view. Let it remember
+    // the original control before the selected menu button disappears.
+    if (destination.id === 'previews' && returnTo?.isConnected) returnTo.focus({preventScroll:true});
     try{await command.run({list:null});}catch(e){nav.navigationMenu=true;await tick();error=errText(e);focus(index);}finally{opening=false;}
   }
   function key(e:KeyboardEvent){
@@ -35,7 +46,7 @@
 </script>
 
 {#if nav.navigationMenu}
-  <Dialog title="Navigate Hivemind" centered flush height="calc(690px * var(--ui-scale))" onclose={()=>nav.navigationMenu=false} onkey={key} restoreFocus={!opening}>
+  <Dialog title="Navigate Hivemind" centered flush height="auto" onclose={()=>nav.navigationMenu=false} onkey={key} restoreFocus={!opening}>
     <div class="destinations" bind:this={list} aria-label="App views">
       {#each destinations as destination,index}
         <button type="button" class="destination" class:selected={selected===index} data-item data-autofocus={selected===index?true:undefined} aria-label={destination.name} aria-current={viewID(nav.view)===destination.id?'page':undefined} onfocus={()=>selected=index} onclick={()=>choose(index)}>
