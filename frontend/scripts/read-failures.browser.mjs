@@ -8,7 +8,7 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const out=process.env.FAILURE_REVIEW_DIR||'/tmp/hivemind-read-failures';await fs.mkdir(out,{recursive:true});
 const server=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),logLevel:'error',server:{host:'127.0.0.1',port:0,strictPort:false}});await server.listen();
 const address=server.httpServer.address(),base=`http://127.0.0.1:${address.port}`;
-const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN||'/usr/bin/microsoft-edge-stable',headless:true,args:['--no-sandbox']});
+const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN || undefined,headless:true,args:['--no-sandbox']});
 const now=new Date().toISOString();
 const cases=[
  ['overview','overview','OverviewService.Get','account status'],
@@ -68,7 +68,7 @@ try {
     case 'SessionsService.Get':result={agent:'claude',id:'fixture-session',title:'Fixture session',project:'/fixture',first:now,last:now,prompts:1,promptList:[{at:now,text:'Fixture retained session content'}],answerList:[],resume:'claude -r fixture-session'};break;
     case 'CommandsService.Search':result={rows:[],counts:{total:0,failed:0,blocked:0,risky:0,writes:0},patterns:[],own:false};break;
     case 'BrainService.Status':result={vault:'/fixture/memory',notes:0,types:{},indexes:[],mappings:[]};break;
-    case 'BrainService.SweepStatus':result={on:false,last:now,queued:0,failed:0,nothing:0,done:0,dropped:0,droppedSessions:0,dropReasons:{},running:0,costUsd:0,atRisk:0,applied:0,waiting:0,lastError:'',otherSweeper:false};break;
+    case 'BrainService.SweepStatus':result={on:false,last:now,queued:0,failed:name==="memory-failed-reads"?1:0,nothing:0,done:0,dropped:0,droppedSessions:0,dropReasons:{},running:0,costUsd:0,atRisk:0,applied:0,waiting:0,lastError:'',otherSweeper:false};break;
     case 'BrainService.SweepLog':result={noGit:false,added:[],waiting:[],notWritten:[]};break;
     case 'BrainService.Graph':result={nodes:[],edges:[],broken:[],root:'/fixture/memory'};break;
     case 'HiveService.Route':result={agent:'claude',why:'Fixture',candidates:[]};break;
@@ -93,7 +93,7 @@ try {
    await page.goto(base+'/');
    if(name==='memory-agents')await page.getByRole('tab',{name:'Agent context',exact:true}).click();
    if(['memory-candidates','memory-learning','memory-failed-reads'].includes(name))await page.getByRole('tab',{name:'Learning',exact:true}).click();
-   if(name==='memory-failed-reads')await page.getByRole('tab',{name:'Failed reads',exact:true}).click();
+   if(name==='memory-failed-reads')await page.getByRole('button',{name:'1 failed',exact:true}).click();
    const failure=page.getByRole('alert',{name:'Could not load '+what,exact:true});await failure.waitFor();
    await failure.getByText(`Fixture unavailable: ${target}`,{exact:true}).waitFor();
    await failure.getByRole('button',{name:'Retry '+what,exact:true}).waitFor();
@@ -106,6 +106,10 @@ try {
     assert.equal(calls.filter(c=>c.method===target).length,hiddenReads,name+' hidden retained panel does not own retry');
     await tabs.getByRole('tab',{name:name==='memory-health'?'Memories':'Single run',exact:true}).click();await failure.waitFor();
    }
+   if(name==='memory-failed-reads'){
+    assert.equal(calls.filter(c=>c.method===target).length,1,'one request per failure list visit');
+    await page.getByRole('list',{name:'Failed sessions'}).getByText('Failed sessions unavailable.').waitFor();
+   }
    const before=calls.filter(c=>c.method===target).length;
    if(name==='library'||name==='workspace'){await page.setViewportSize({width:600,height:1000});await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));await failure.scrollIntoViewIfNeeded();assert.equal(await failure.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);await page.screenshot({path:`${out}/${name}-narrow160.png`,fullPage:true});}
    fail=false;await page.getByRole('main').focus();await page.keyboard.press(name==='settings'?'Alt+y':'Alt+r');
@@ -117,6 +121,9 @@ try {
     assert.equal(await summary.locator('strong').first().innerText(),'1','a later failure retains the last successful team count');
     await summary.getByText('Last known team history; refresh unavailable.',{exact:true}).waitFor();
     await failure.getByText('Previously loaded information is still shown and may be out of date.',{exact:true}).waitFor();
+   }
+   if(name==='memory-failed-reads'){
+    await page.getByRole('list',{name:'Failed sessions'}).getByText('None failed.').waitFor();
    }
    if(name==='session-detail'){
     await page.getByText('Fixture retained session content',{exact:true}).waitFor();fail=true;

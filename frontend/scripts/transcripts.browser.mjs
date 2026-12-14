@@ -18,12 +18,17 @@ const row={agent:'codex',id:'s1',project,title:'Cache explanation',first:now,las
 const hit={agent:'codex',session:'s1',project,title:row.title,at:now,text:'Write ahead logging explains durability. token=•••',kind:'answer',prompt:'Why is the cache safe?'};
 const saved={id:'review-code',name:'Review selected changes',text:'Inspect the diff without changing files.',target:'paste',agent:'codex',blanks:[],broken:'',stamp:{modTime:1,size:50},last:{},used:'',fav:false};
 let failSearch=false,failPrompts=false,failExport=false,failSave=false;
+const settings=Object.fromEntries(Object.entries({
+ 'startup.view':'sessions','sidebar.mode':'pinned','sidebar.width':230,
+ 'ui.scale':1,'ui.motion':'reduce','ui.workspace_background':'off','terminal.background':'none',
+}).map(([k,value])=>[k,{value,source:'ui'}]));
 const exported={token:"reviewed-snapshot",markdown:"# Session export\n\n"+"Full available transcript text. ".repeat(500)+"\n\nPrompt: contact [MASKED]\n\n## Command\nExit code: 0\n\n<details><summary>Tool output</summary><pre>token=[MASKED]</pre></details>\n",masked:2,filename:"session-export.md"};
 await page.route('**/wails/custom.js',route=>route.fulfill({status:200,contentType:'text/javascript',body:''}));
 await page.route('**/wails/runtime',async route=>{
  const body=route.request().postDataJSON(), method=(body.args?.methodName||'').replace('github.com/Andr0id88/hivemind/internal/services.',''),args=body.args?.args||[];calls.push({method,args});let result=null;
  switch(method){
- case 'SettingsService.All':result={values:Object.fromEntries(Object.entries({'startup.view':'sessions','sidebar.mode':'pinned','sidebar.width':230,'ui.scale':1,'ui.motion':'reduce','ui.workspace_background':'off','terminal.background':'none'}).map(([k,value])=>[k,{value,source:'ui'}])),problems:[],path:'/fixture/config'};break;
+ case 'SettingsService.All':result={values:settings,problems:[],path:'/fixture/config'};break;
+ case 'SettingsService.Set':settings[args[0]]={value:args[1],source:'ui'};break;
  case 'SettingsService.Schema':case 'SessionsService.ProjectFavourites':case 'TerminalService.List':case 'InboxService.Get':case 'ConflictService.Find':case 'TaskService.List':case 'HiveService.List':case 'BrainService.Search':result=[];break;
  case 'UserConfigService.Get':result={path:'/fixture/config',keys:{}};break;
  case 'OverviewService.Get':case 'OverviewService.GetProject':result={agents:[],recent:[],daily:[],generatedAt:now};break;
@@ -81,8 +86,18 @@ try{
  await page.setViewportSize({width:600,height:1000});await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));
  await search.focus();await page.screenshot({path:`${output}/search-narrow-pinned.png`,fullPage:true});
  assert(await page.locator('.sessions-view').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'narrow Sessions has no horizontal overflow');
- await page.keyboard.press('Control+Shift+b');await page.waitForFunction(()=>!document.querySelector('aside.side:not(.over)'));await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));await page.screenshot({path:`${output}/search-narrow.png`,fullPage:true});
- await page.keyboard.press('Control+Shift+b');
+ // Check the reloaded value too. The sidebar updates optimistically before the save returns.
+ async function toggleSidebar(hidden) {
+  const refreshed=page.waitForResponse(r=>r.request().postData()?.includes('SettingsService.All'));
+  await page.keyboard.press('Control+Shift+b');
+  const {values}=await (await refreshed).json();
+  assert.equal(values['sidebar.hidden']?.value,hidden);
+  await page.locator('aside.side:not(.over)').waitFor({state:hidden?'detached':'visible'});
+ }
+ await toggleSidebar(true);
+ await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));
+ await page.screenshot({path:`${output}/search-narrow.png`,fullPage:true});
+ await toggleSidebar(false);
  await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1'));
  failSearch=true;await search.fill('failure');await page.getByText(/Fixture search failed/).waitFor();assert.equal(await page.getByText('To: '+hit.prompt,{exact:true}).count(),0);
  failSearch=false;await page.keyboard.press('Control+k');

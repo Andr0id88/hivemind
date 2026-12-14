@@ -1,7 +1,8 @@
 <script lang="ts">
   import Select from '../lib/ui/Select.svelte';
   import ReadFailure from "../lib/ui/ReadFailure.svelte";
-  let readErrors = $state<Record<string,string>>({}), retryNotes = $state(0), notePath = $state("");
+  import { latestReads } from "../lib/memory-reads";
+  import { groupHealth, healthDescription, kinds, recentNotes, sessionGroups } from "../lib/memory-summary";
   import OpenFile from "../lib/OpenFile.svelte";
   import FileReferences from "../lib/FileReferences.svelte";
   import EmptyState from "../lib/ui/EmptyState.svelte";
@@ -39,6 +40,9 @@
 
   let tab = $state("home"), learningTab = $state("review"), selectedAgent = $state(""), graphPath = $state("");
   const memoryTabs = [{id:'home',label:'Home'},{id:'notes',label:'Notes'},{id:'health',label:'Health'},{id:'agents',label:'Agent context'},{id:'learn',label:'Learning'}];
+  const readErrors = $state<Record<string, string>>({});
+  const read = latestReads(readErrors, errText);
+  let retryNotes = $state(0), notePath = $state("");
   let status = $state<BrainStatus | null>(null);
   let error = $state("");
 
@@ -93,28 +97,42 @@
   // The last write, and its commit for Undo ("" when there is none).
   let done = $state<{ msg: string; commit: string; warn?: boolean } | null>(null);
   let busy = $state(false);
-  let healthSeq = 0, sweepStatusSeq = 0, sweepReadSeq = 0, candidatesSeq = 0, failuresSeq = 0;
-  let loading = { health: false, cands: false, sweep: false }; // not state: a request is under way
-  // The sweep: its status, the notes it proposes, the sessions it failed on.
   let sweep = $state<SweepStatus | null>(null);
   let swept = $state<SweepCandidate[] | null>(null); // open: proposed for a manual accept (a vault without git)
   let slog = $state<SweepLog | null>(null); // what the sweep wrote on its own
-  let recentLearning = $state<SweepLog | null>(null), recentLearningSeq = 0;
+  let recentLearning = $state<SweepLog | null>(null);
   let failures = $state<SweptSession[] | null>(null);
 
   let showLow = $state<Record<string, boolean>>({});
 
-  async function loadStatus() { try { status = await brainStatus(); delete readErrors.status; } catch(e) { readErrors.status = errText(e); } }
-  async function loadDirs() { try { const d = await recentDirs(200); const mapped = status?.mappings?.find(m=>m.project)?.project; dirs = mapped && !d.includes(mapped) ? [mapped,...d] : d; if (!dir) dir = mapped ?? d[0] ?? ""; delete readErrors.projects; } catch(e) {readErrors.projects=errText(e);} }
+  const loadStatus = () => read("status", brainStatus, value => status = value);
+  const loadDirs = () => read("projects", () => recentDirs(200), paths => {
+    const mapped = status?.mappings?.find(m => m.project)?.project;
+    dirs = mapped && !paths.includes(mapped) ? [mapped, ...paths] : paths;
+    if (!dir) dir = mapped ?? paths[0] ?? "";
+  });
   $effect(() => { if (active) untrack(() => { void loadStatus().then(loadDirs); }); });
   $effect(() => { if (active && tab === 'home') untrack(refreshOverview); });
-  async function loadSweepSummary(){const mine=++sweepStatusSeq;try{const result=await sweepStatus();if(mine===sweepStatusSeq){sweep=result;delete readErrors["learning status"];}}catch(e){if(mine===sweepStatusSeq)readErrors["learning status"]=errText(e);}}
-  function refreshOverview() { void loadSweepSummary(); void loadHealth(); void loadRecentLearning(); }
-  async function loadRecentLearning() {
-    const mine = ++recentLearningSeq;
-    try { const log = await sweepLog(); if (mine === recentLearningSeq) { recentLearning = log; delete readErrors['recent learning']; } }
-    catch (e) { if (mine === recentLearningSeq) readErrors['recent learning'] = errText(e); }
+  const loadSweepSummary = () => read("learning status", sweepStatus, value => sweep = value);
+  const loadRecentLearning = () => read("recent learning", sweepLog, value => recentLearning = value);
+  const loadHealth = () => read("health", brainHealth, findings => health = findings ?? []);
+  const loadFailures = () => read("sweep failures", sweepFailures, entries => failures = entries ?? []);
+  const loadCands = () => read("learning candidates", candidates, entries => {
+    cands = entries ?? [];
+    // Preserve edits when refreshing the list.
+    for (const x of cands) if (!(x.id in texts)) texts[x.id] = x.text;
+  });
+  function loadSweep() {
+    return Promise.all([
+      loadSweepSummary(),
+      read("sweep", () => Promise.all([sweepCandidates(), sweepLog()]), ([entries, log]) => {
+        swept = entries ?? [];
+        slog = log;
+      }),
+    ]);
   }
+  function refreshOverview() { void loadSweepSummary(); void loadHealth(); void loadRecentLearning(); }
+
   async function retryMemory(what: string) {
     switch(what) {
       case 'notes': retryNotes++; break;
@@ -130,33 +148,6 @@
       case 'sweep failures': await loadFailures(); break;
     }
   }
-  function loadHealth() {
-    const mine = ++healthSeq; loading.health = true;
-    return brainHealth().then((h) => {if(mine===healthSeq){health=h??[];delete readErrors.health;}}, (e) => {if(mine===healthSeq)readErrors.health = errText(e);}).finally(() => {if(mine===healthSeq)loading.health = false;});
-  }
-  function loadCands() {
-    const mine=++candidatesSeq;loading.cands = true;
-    return candidates().then((c) => {
-      if(mine!==candidatesSeq)return;
-      delete readErrors["learning candidates"];
-      cands = c ?? [];
-      // A note being edited keeps its edit.
-      for (const x of cands) if (!(x.id in texts)) texts[x.id] = x.text;
-    }, (e) => {if(mine===candidatesSeq)readErrors["learning candidates"] = errText(e);}).finally(() => {if(mine===candidatesSeq)loading.cands = false;});
-  }
-  function loadSweep() {
-    const mine = ++sweepReadSeq, statusRead=++sweepStatusSeq;
-    loading.sweep = true;
-    return Promise.all([sweepStatus(), sweepCandidates(), sweepLog()]).then(([st, cs, lg]) => {
-      if(mine!==sweepReadSeq)return;
-      if(statusRead===sweepStatusSeq){sweep = st;delete readErrors["learning status"];}
-      swept = cs ?? []; slog = lg; delete readErrors.sweep;
-    }, e => {if(mine===sweepReadSeq)readErrors.sweep=errText(e);}).finally(()=>{if(mine===sweepReadSeq)loading.sweep=false;});
-  }
-  function loadFailures() {
-    const mine=++failuresSeq;
-    return sweepFailures().then(f=>{if(mine===failuresSeq){failures=f??[];delete readErrors["sweep failures"];}}, e=>{if(mine===failuresSeq)readErrors["sweep failures"]=errText(e);});
-  }
   // Retaining the panels preserves edits, but a visit must still catch updates
   // that happened while its event subscription was inactive.
   $effect(() => {
@@ -169,38 +160,10 @@
 
   $effect(() => { if (active && tab === 'learn' && learningTab === 'failed') untrack(()=>void loadFailures()); });
 
-  // Sessions newest first, each with its candidates; low confidence apart.
-  const groups = $derived.by(() => {
-    const m = new Map<string, SweepCandidate[]>();
-    for (const c of swept ?? []) {
-      const k = c.agent + "/" + c.session;
-      if (!m.has(k)) m.set(k, []);
-      m.get(k)!.push(c);
-    }
-    return [...m].map(([key, cs]) => ({ key, cs, first: cs[0], high: cs.filter((c) => c.confidence !== "low"), low: cs.filter((c) => c.confidence === "low") }));
-  });
-  const learned = $derived.by(() => {
-    const seen = new Set<string>();
-    return [...(recentLearning?.added ?? [])]
-      .filter(c => c.state === 'applied' && c.path && !(!c.commit && c.reason?.startsWith('already in ')))
-      .sort((a,b) => Date.parse(b.appliedAt) - Date.parse(a.appliedAt))
-      .filter(c => { if (seen.has(c.path)) return false; seen.add(c.path); return true; }).slice(0,2);
-  });
-  const healthSummary = $derived.by(() => {
-    const counts = new Map<string,number>();
-    for (const p of health ?? []) counts.set(p.kind,(counts.get(p.kind)??0)+1);
-    const labels: Record<string,[string,string]> = {
-      'dead-link':['broken link','broken links'], 'not-indexed':['unindexed note','unindexed notes'],
-      'index-missing-file':['missing index target','missing index targets'], 'missing-memory-tag':['missing memory tag','missing memory tags'],
-      'near-duplicate':['possible duplicate','possible duplicates'], 'gone-in-repo':['missing repository path','missing repository paths'],
-      'past-date':['outdated note','outdated notes'], 'index-over-budget':['oversized index','oversized indexes'],
-    };
-    const categories = [...counts];
-    const summary = categories.slice(0,3).map(([kind,count]) => `${count} ${labels[kind]?.[count===1?0:1]??'other issues'}`);
-    const rest = categories.slice(3).reduce((total,[,count])=>total+count,0);
-    if (rest) summary.push(`${rest} other ${rest===1?'issue':'issues'}`);
-    return summary.join(' · ');
-  });
+  const groups = $derived(sessionGroups(swept));
+  const learned = $derived(recentNotes(recentLearning));
+  const grouped = $derived(groupHealth(health));
+  const healthSummary = $derived(healthDescription(grouped));
   const projects = $derived(new Set((status?.mappings??[]).map(m=>m.project).filter(Boolean)).size);
   const idle = $derived(settings.get("brain.sweep_idle_hours", 3));
   const sweptCount = $derived(sweep ? sweep.done + sweep.nothing + sweep.droppedSessions : 0);
@@ -210,7 +173,6 @@
     try { await settings.set("brain.sweep", !sweep.on); } catch (e) { error = errText(e); }
     loadSweep();
   }
-  function toggleFailures() { learningTab = "failed"; void loadFailures(); }
   async function retry(f: SweptSession) {
     try { await sweepRetry(f.agent, f.id); loadSweep(); loadFailures(); } catch (e) { error = errText(e); }
   }
@@ -282,12 +244,6 @@
     try { await dismissCandidate(c.id); cands = (cands ?? []).filter((x) => x.id !== c.id); } catch (e) { error = errText(e); }
   }
 
-  const kinds: Record<string, string> = {
-    "dead-link": "Dead links", "index-missing-file": "MEMORY.md lines with no file", "not-indexed": "Notes missing from MEMORY.md",
-    "near-duplicate": "Near duplicates", "gone-in-repo": "Paths gone from the repository", "past-date": "Dated ACTIVE or NEXT, long past",
-    "index-over-budget": "MEMORY.md too long for Claude to load", "missing-memory-tag": "Notes without the memory tag",
-  };
-  const grouped = $derived(Object.entries((health ?? []).reduce<Record<string, Problem[]>>((m, p) => ((m[p.kind] ??= []).push(p), m), {})));
   // [[links]] in a note's text, shown as links.
   const parts = (t: string) => t.split(/(\[\[[^\]\n]+\]\])/g);
   const target = (part: string) => {
@@ -387,7 +343,8 @@
   {:else if tab === "health"}
     <div class="section-heading"><div><span class="eyebrow">Memory health</span><h3>Review the connections that need attention</h3><p>Findings explain what was checked. Open the source note before deciding what to change.</p></div><Button size="sm" onclick={loadHealth}>Check again</Button></div>
     {#if health&&!readErrors.health&&health.length}<div class="health-summary" aria-label="Health findings by category">{#each grouped.slice(0,4) as [kind, ps] (kind)}<div><strong>{ps.length}</strong><span>{kinds[kind]??kind}</span></div>{/each}</div>{/if}
-    {#if !health}<Placeholder>Looking…</Placeholder>
+    {#if readErrors.health && !health?.length}<Placeholder>Health unavailable.</Placeholder>
+    {:else if !health}<Placeholder>Looking…</Placeholder>
     {:else if !health.length}<Placeholder>Nothing wrong found.</Placeholder>
     {:else}
       {#each grouped as [kind, ps] (kind)}
@@ -427,7 +384,7 @@
           <span>· last {last(sweep.last)}</span>
           <span>· {sweep.queued} to read</span>
           {#if sweep.running}<span>· {sweep.running} being read</span>{/if}
-          <span>· {#if sweep.failed}<button class="link" onclick={toggleFailures} aria-expanded={learningTab==='failed'}>{sweep.failed} failed</button>{:else}0 failed{/if}</span>
+          <span>· {#if sweep.failed}<button class="link" onclick={() => learningTab = "failed"} aria-expanded={learningTab==='failed'}>{sweep.failed} failed</button>{:else}0 failed{/if}</span>
           <span>· ${sweep.costUsd.toFixed(2)} so far</span>
           {#if sweep.lastError}<span class="err">· last look failed: {sweep.lastError}</span>{/if}
           {#if sweep.on && sweep.otherSweeper}<span>· Another Hivemind on this machine is sweeping.</span>{/if}
@@ -449,7 +406,7 @@
             {#each failures ?? [] as f (f.agent + "/" + f.id)}
               <li><Dot agent={f.agent} /> <span class="mono">{f.id.slice(0, 8)}</span> <span class="why">{f.reason || "no reason recorded"}</span>
                 <Button size="sm" onclick={() => retry(f)}>Retry</Button></li>
-            {:else}<li class="why">{failures ? "None failed." : "Reading…"}</li>{/each}
+            {:else}<li class="why">{readErrors["sweep failures"] ? "Failed sessions unavailable." : failures ? "None failed." : "Reading…"}</li>{/each}
           </ul>
         {/if}
     <div class="learning-history" class:section-hidden={learningTab!=='history'}>

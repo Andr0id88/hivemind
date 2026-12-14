@@ -13,7 +13,6 @@
   import { MatrixArt } from "../lib/graph/art";
   import { graphAction, searchSwallows, flowAwake } from "../lib/graph/input";
   import { keys } from "../lib/keys/keys.svelte";
-  import Notice from "../lib/ui/Notice.svelte";
   import BrainReader from "./BrainReader.svelte";
 
   let { onopen, preview = false, contained = false, active = true, focusPath = "", healthData, onescape }: { onopen: (path: string) => void; preview?: boolean; contained?: boolean; active?: boolean; focusPath?: string; healthData?: Problem[] | null; onescape?: () => void } = $props();

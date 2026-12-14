@@ -4,7 +4,7 @@
   import type { PermissionMode } from "./api/permissions";
   import SessionExport from "./SessionExport.svelte";
   import FileReferences from "./FileReferences.svelte";
-  import { getSession, jumpToPane, sessionFiles, type Detail } from "./api/overview";
+  import { getSession, jumpToPane, sessionFiles, type ChangedRepo, type Detail } from "./api/overview";
   import { errText } from "./api/rpc";
   import Button from "./ui/Button.svelte";
   import ContinueWith from "./ContinueWith.svelte";
@@ -12,7 +12,6 @@
   import SessionFiles from "./SessionFiles.svelte";
   import Tabs from "./ui/Tabs.svelte";
   import AgentIcon from "./ui/AgentIcon.svelte";
-  import Notice from "./ui/Notice.svelte";
   import Placeholder from "./ui/Placeholder.svelte";
   import { asOf, plural, tail } from "./format";
   import { fresh } from "./fresh.svelte";
@@ -40,36 +39,49 @@
   const contextError = $derived(inbox.error || (daemonLive ? inbox.discovery?.error : '') || '');
   let error = $state("");
   let note = $state("");
-  // The tab is nav's, so the palette and g f can open Files.
-  let files = $state<number | null>(null);
+  // The tab count and the visible rows always describe the same read.
+  let repos = $state.raw<ChangedRepo[] | null>(null);
+  let filesError = $state("");
+  const files = $derived(repos?.reduce((n, r) => n + (r.files?.length ?? 0), 0) ?? null);
 
   // Only the newest read may publish, even after A → B → A navigation.
-  let detailGeneration=0, filesGeneration=0;
-  async function readDetail(a:string,i:string) {
-    const mine=++detailGeneration;
-    try { const d=await getSession(a,i); if(mine===detailGeneration&&a===agent&&i===id){detail=d;error="";} }
-    catch(e){if(mine===detailGeneration&&a===agent&&i===id)error=errText(e);}
+  let detailGeneration = 0, filesGeneration = 0;
+  async function readDetail(a: string, i: string) {
+    const mine = ++detailGeneration;
+    try {
+      const d = await getSession(a, i);
+      if (mine !== detailGeneration || a !== agent || i !== id) return;
+      detail = d;
+      error = "";
+    } catch (e) {
+      if (mine === detailGeneration && a === agent && i === id) error = errText(e);
+    }
   }
-  async function readFileCount(a:string,i:string) {
-    const mine=++filesGeneration;
-    try {const r=await sessionFiles(a,i);if(mine===filesGeneration&&a===agent&&i===id)files=(r??[]).reduce((n,x)=>n+(x.files?.length??0),0);}
-    catch {if(mine===filesGeneration&&a===agent&&i===id)files=null;}
+  async function readFiles(a: string, i: string) {
+    const mine = ++filesGeneration;
+    try {
+      const rows = await sessionFiles(a, i);
+      if (mine !== filesGeneration || a !== agent || i !== id) return;
+      repos = rows ?? [];
+      filesError = "";
+    } catch (e) {
+      if (mine === filesGeneration && a === agent && i === id) filesError = errText(e);
+    }
   }
   $effect(() => {
-    const [a,i]=[agent,id];
-    detail=null;error="";note="";files=null;exporting=false;codexPermission="";
-    void readDetail(a,i);void readFileCount(a,i);
-    return ()=>{detailGeneration++;filesGeneration++;};
+    // Only changing sessions clears the old data. Scans refresh in place.
+    void agent; void id;
+    detail = null; error = ""; note = "";
+    repos = null; filesError = "";
+    exporting = false; codexPermission = "";
   });
 
-  // Refresh in place without replacing selection, tabs or scroll position.
-  let seenRev = fresh.rev;
   $effect(() => {
-    const rev=fresh.rev;if(rev===seenRev)return;seenRev=rev;
-    const [a,i]=untrack(()=>[agent,id]);
-    void readDetail(a,i);void readFileCount(a,i);
+    void fresh.rev;
+    void readDetail(agent, id);
+    void readFiles(agent, id);
+    return () => { detailGeneration++; filesGeneration++; };
   });
-  async function retryDetail(){await readDetail(agent,id);}
 
   async function copyResume() {
     if (!detail) return;
@@ -129,7 +141,7 @@
 
 <div class="preview">
   {#if error}
-    <ReadFailure what="session details" {error} retry={retryDetail} retained={!!detail} />
+    <ReadFailure what="session details" {error} retry={() => readDetail(agent, id)} retained={!!detail} />
   {/if}
   {#if !detail}
     {#if !error}<Placeholder>Loading…</Placeholder>{/if}
@@ -163,7 +175,14 @@
     {#if nav.sessionTab === "timeline"}
       <Timeline {agent} {id} dir={detail.project} />
     {:else if nav.sessionTab === "files"}
-      <SessionFiles {agent} {id} {now} oncount={(n) => (files = n)} />
+      {#if filesError}
+        <ReadFailure what="session files" error={filesError} retry={() => readFiles(agent, id)} retained={repos !== null} />
+      {/if}
+      {#if repos !== null}
+        <SessionFiles {agent} {id} {now} {repos} />
+      {:else if !filesError}
+        <Placeholder>Reading what this session wrote…</Placeholder>
+      {/if}
     {:else}
     {#if detail.answerList?.length}<details class="answers"><summary>Final answers ({detail.answerList.length})</summary>{#each detail.answerList as answer}<article><div class="ph">{asOf(answer.at, now)}</div><div class="answer-text">{answer.text}</div><FileReferences text={answer.text} dir={detail.project} /></article>{/each}</details>{/if}
     <ol>
@@ -199,7 +218,7 @@
   .actions { display: flex; gap: var(--sp-4); align-items: center; margin-top: var(--sp-5); flex-wrap: wrap; }
   .note { color: var(--text-dim); font-size: var(--fs-xs); word-break: break-all; }
   ol { list-style: none; margin: var(--sp-7) 0 0; padding: 0; display:flex;flex-direction:column;gap:var(--sp-5); }
-  li { padding: var(--sp-6) var(--sp-5); border-left: 2px solid var(--accent-soft); border:1px solid var(--border-soft);border-left:2px solid var(--accent-soft);border-radius:var(--r-md);background:var(--bg); }
+  li { padding: var(--sp-6) var(--sp-5); border:1px solid var(--border-soft);border-left:2px solid var(--accent-soft);border-radius:var(--r-md);background:var(--bg); }
   li.hl { background: var(--bg-active); margin: 0 calc(-1 * var(--sp-4)); padding: var(--sp-4); border-radius: var(--r-md); }
   .ph { color: var(--text-section); font-size: var(--fs-xs); margin-bottom: var(--sp-1); }
   .pt { white-space: pre-wrap; word-break: break-word; font-size: var(--fs-sm); color: var(--text-dim);  }
