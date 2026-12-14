@@ -146,7 +146,7 @@ browser version) and `hive` (the CLI). Keep the ones you want.
 
 ### From source
 
-Needs Go 1.26+ and Node 22+.
+Needs Go 1.26+ and a compatible Node.js release, such as Node 22.12 or later in the 22.x series.
 
 ```sh
 make install    # into ~/.local/bin, no sudo; PREFIX=... to change
@@ -260,6 +260,7 @@ vault = "~/notes/agent-memory"    # the shared memory vault, default ~/claude-me
 | [Claude notifications](docs/claude-notifications.md) | reported permission requests through a Claude hook |
 | [Failure states](docs/failure-states.md), [Format diagnostics](docs/format-diagnostics.md) | what happens when a read fails or a format changes |
 | [Local development](docs/agent-development.md) | Rebuild & reload, approvals and voice typing |
+| [Contributing](CONTRIBUTING.md), [Architecture](docs/architecture.md) | first build, focused tests and a keyboard action traced through the code |
 | [Roadmap](docs/roadmap.md) | where it is going |
 
 ## Building and testing
@@ -269,7 +270,29 @@ make            # tests, the hive CLI and the browser version
 make desktop    # bin/hivemind (needs the GTK 4 and WebKitGTK 6 headers)
 make run        # build and open the browser version
 make test       # Go tests and vet, Svelte checks, theme and contrast checks, frontend unit tests
+make check      # run the local suite in a temporary profile, including race and browser tests
+make profile-terminal  # measure idle rendering and repeated terminal navigation in Chromium
+make test-browser  # build the frontend and run isolated Chromium checks
+make test-race     # all Go packages under the race detector (requires cgo)
+make staticcheck   # pinned Staticcheck release, server build tags
 ```
+
+For the browser checks, install the matching Chromium headless shell once
+with `make frontend/node_modules` followed by
+`frontend/node_modules/.bin/playwright install --only-shell chromium`.
+You can also set `BROWSER_BIN` to an existing Chromium executable. CI runs
+these checks on pull requests and pushes to main. They cover terminal
+startup, failed input and close requests, paste ordering, view loading,
+Settings, session files, terminal creation, Leader navigation, terminal
+context and partner selection, Bug hunt, transcripts, Work,
+workspace recovery and retrying failed reads. The fixtures use synthetic
+service responses and temporary profiles.
+
+CI runs Staticcheck and the Go race detector in a separate job. The normal
+test suite enforces the corrections latency budget. The race suite checks
+the same prompts without the wall-clock limit. To measure the SQLite
+queries on a temporary history of 60,000 turns, run
+`go test -tags server ./internal/store -run '^$' -bench BenchmarkHistory`.
 
 Only the desktop window needs cgo. Packages that import Wails are tested with
 `CGO_ENABLED=0 go test -tags server ./...`. After changing a `hive` command,
