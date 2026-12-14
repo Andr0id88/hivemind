@@ -390,22 +390,100 @@ try {
     assert.deepEqual(errors,[]);console.log('PASS Settings General/cards, rail counts, changed card, chips, group reset, pinned row, footer, only changed, search, keyboard save, recovery action and responsive layouts. '+output);
   }else if(process.env.SIDEBAR_OVERVIEW_REVIEW==='1'){
     sidebarTheme='orion';await page.setViewportSize({width:1920,height:1200});await load();
-    await side().getByRole('button',{name:/Overview/}).first().click();await page.locator('.grid.list>li').first().locator('.screen pre').waitFor();
+    await side().getByRole('button',{name:/Overview/}).first().click();
+    const cards=page.locator('.grid.list>li');
+    await cards.first().locator('.screen pre').waitFor();
+    assert.equal(await cards.count(),3);
+    await page.mouse.move(1200,10);
+    for(const [width,height] of [[3408,1380],[1920,1080],[1440,900]]){
+      await page.setViewportSize({width,height});
+      await cards.nth(1).locator('.screen pre').waitFor();
+      const rows=await cards.evaluateAll(nodes=>nodes.map(node=>{
+        const row=node.getBoundingClientRect(),identity=node.querySelector('.identity');
+        return {x:row.x,y:row.y,bottom:row.bottom,preview:node.querySelector('.screen').getBoundingClientRect().height,
+          overflow:identity.scrollWidth-identity.clientWidth};
+      }));
+      assert(rows[0].preview<=height/3,'a single preview should leave room for other sessions at '+width);
+      assert(rows[1].y+60<=height,'the next session is identifiable without scrolling at '+width);
+      assert(rows.every(row=>row.overflow<=1),'long project names stay within the summary at '+width);
+      if(width===3408){
+        assert(rows[1].x>rows[0].x && rows[1].y===rows[0].y,'wide lists show sessions side by side');
+        assert(rows[2].bottom<=height,'both rows fit on the wide display');
+      }
+      await page.screenshot({path:`${output}/overview-${width}.png`});
+    }
+    await page.setViewportSize({width:1920,height:1200});
+    await page.getByRole('button',{name:'Focus',exact:true}).click();
+    await page.locator('.inspector .screen pre').waitFor();
+    assert((await page.locator('.inspector .screen').boundingBox()).height>400,'Focus still offers a larger preview');
+    await page.getByRole('button',{name:'List',exact:true}).click();
+    await cards.first().locator('.screen pre').waitFor();
     await page.screenshot({path:`${output}/overview-with-orion.png`,fullPage:true});
-    assert.equal(await page.locator('.grid.list>li').count(),3);
-    const summary=await page.locator('.grid.list>li').first().locator('.session-summary').boundingBox(),capture=await page.locator('.grid.list>li').first().locator('.session-capture').boundingBox();assert(capture.x>summary.x+summary.width,'compiled app shows summary beside capture');
-    sidebarTheme='circuit';await load();await side().getByRole('button',{name:/Overview/}).first().click();await page.locator('.grid.list .screen pre').first().waitFor();await page.screenshot({path:`${output}/overview-with-circuit.png`,fullPage:true});
-    await page.locator('.control-column').getByRole('button',{name:'New terminal',exact:true}).click();await page.getByRole('dialog').waitFor();assert(!calls.some(m=>/Launch|OpenWorkspace|Execute/.test(m)),'opening the quick action does not launch anything');
+    const summary=await cards.first().locator('.session-summary').boundingBox();
+    const capture=await cards.first().locator('.session-capture').boundingBox();
+    assert(capture.x>summary.x+summary.width,'compiled app shows summary beside capture');
+    settingsOverrides['ui.density']={value:'roomy',source:'ui'};
+    scale=1.6;await load();await side().getByRole('button',{name:/Overview/}).first().click();
+    await cards.first().locator('.screen pre').waitFor();
+    for(const width of [3408,1200,390]){
+      await page.setViewportSize({width,height:1380});
+      assert(await cards.locator('.identity').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1)),
+        'session labels fit at 160% UI scale and width '+width);
+      const actions=page.locator('.quick-actions');
+      assert(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&[...el.children].every(b=>b.scrollWidth<=b.clientWidth+1)),
+        'workspace actions fit at 160% UI scale and width '+width);
+      if(width===3408){
+        const last=await cards.last().boundingBox(),footer=await page.locator('footer.status').boundingBox();
+        assert(last.y+last.height<=footer.y,'Roomy at 160% keeps both rows above the status bar');
+      }
+      await page.screenshot({path:`${output}/overview-scaled-${width}.png`});
+    }
+    await page.setViewportSize({width:1920,height:1200});
+    delete settingsOverrides['ui.density'];
+    scale=1;sidebarTheme='circuit';await load();await side().getByRole('button',{name:/Overview/}).first().click();await page.locator('.grid.list .screen pre').first().waitFor();await page.screenshot({path:`${output}/overview-with-circuit.png`,fullPage:true});
+    await page.locator('.heading').getByRole('button',{name:'New terminal',exact:true}).click();await page.getByRole('dialog').waitFor();assert(!calls.some(m=>/Launch|OpenWorkspace|Execute/.test(m)),'opening the quick action does not launch anything');
     unlinkedOverview=true;delete waiting[1].pane;waiting[1].discovery='codex-daemon';await load();await side().getByRole('button',{name:/Overview/}).first().click();
     const physical=page.getByRole('region',{name:'Terminals without a conversation link'}),conversation=page.getByRole('region',{name:'Conversations without a terminal link'});
     await physical.locator('.screen pre').waitFor();await conversation.getByRole('button',{name:'Open session',exact:true}).waitFor();
-    assert.equal(await page.locator('.grid.list>li').count(),2,'unmapped conversation leaves the terminal card list');
+    assert.equal(await cards.count(),2,'unmapped conversation leaves the terminal card list');
     assert.equal(await conversation.locator('[data-terminal-thumbnail]').count(),0,'no invented terminal mapping');
     assert((await conversation.boundingBox()).height<180,'unmapped conversation is compact');
-    assert((await physical.locator('.screen').boundingBox()).height>=250,'physical terminal gets the same useful preview height');
+    const physicalHeight=(await physical.locator('.screen').boundingBox()).height;
+    assert(physicalHeight>=250 && physicalHeight<=400,'unlinked terminals use the same compact preview size');
     await conversation.getByText('Activity details',{exact:true}).click();await conversation.getByText('Active process observed',{exact:true}).waitFor();await conversation.getByText('Activity details',{exact:true}).click();
     await page.screenshot({path:`${output}/overview-unlinked-codex.png`,fullPage:true});
     await page.setViewportSize({width:390,height:844});await page.screenshot({path:`${output}/overview-narrow.png`,fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overview fits a narrow window');
+    await page.setViewportSize({width:3408,height:1380});
+    unlinkedOverview=false;
+    sidebarTheme='tidal';width=180;settingsOverrides['ui.density']={value:'roomy',source:'ui'};
+    waiting[0].state='permission';waiting[0].why='Review the requested operation';
+    await load();await side().getByRole('button',{name:/Overview/}).first().click();
+    const request=page.locator('.next-action'),first=cards.first();
+    await first.locator('.screen pre').waitFor();
+    const actionBox=await request.getByRole('button',{name:'Open terminal',exact:true}).boundingBox();
+    const textBox=await request.locator('.task-name').evaluate(node=>{
+      const range=document.createRange();range.selectNodeContents(node);return range.getBoundingClientRect().right;
+    });
+    assert(actionBox.x-textBox<120,'the action stays next to its request on a wide display');
+    const task=await first.locator('h4').boundingBox(),projectBox=await first.locator('.project').boundingBox();
+    assert(task.y<projectBox.y,'the session title leads the project');
+    assert(await first.evaluate(el=>parseFloat(getComputedStyle(el.querySelector('h4')).fontSize)>parseFloat(getComputedStyle(el.querySelector('strong')).fontSize)),'task title stands out from agent name');
+    await page.screenshot({path:output+'/overview-request.png'});
+    const oc={...agents[2],id:'opencode',name:'OpenCode',windows:[],quotaReason:'opencode does not report limits locally',today:{turns:24}};
+    agents.push(oc);
+    const provider=side().getByRole('button',{name:/^opencode:/});
+    for(const [status,props] of [['24×',{}],['Checking…',{probed:false}],['Unavailable',{probed:true,error:'Read failed'}]]){
+      Object.assign(oc,props);await load();
+      await provider.getByText(status,{exact:true}).waitFor();
+      const fits=await provider.evaluate(row=>{
+        const name=row.querySelector('strong').getBoundingClientRect(),value=row.querySelector('.quota-value').getBoundingClientRect();
+        return {clipped:name.right>row.querySelector('.nm').getBoundingClientRect().right+1,stacked:value.top>=name.bottom,
+          overflows:row.scrollWidth>row.clientWidth+1};
+      });
+      assert.deepEqual(fits,{clipped:false,stacked:status!=='24×',overflows:false},'narrow sidebar preserves name and '+status);
+    }
+    assert.match(await provider.getAttribute('aria-label'),/Usage unavailable/);
+    await side().locator('.provider-section').screenshot({path:output+'/provider-error.png'});
     assert.deepEqual(errors,[]);console.log('PASS compiled Overview list, terminal snapshots, sidebar themes and quick action dialog. '+output);
   } else if(process.env.SIDEBAR_LIVING_REVIEW==='1') {
     noLive=true;

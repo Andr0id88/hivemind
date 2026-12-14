@@ -117,8 +117,15 @@
  </div>
 {/if}
 <style>
- .overview .screen{height:calc(270px * var(--ui-scale));min-height:180px;max-height:48dvh;border-color:var(--control-border);border-radius:var(--r-lg);padding:var(--sp-4)}
- .overview .screen.whole{height:auto;min-height:calc(220px * var(--ui-scale));max-height:60dvh}
+ /* Keep multiple sessions visible in List and Grid. Focus can use more height. */
+ .overview .screen{
+  height:calc(270px * var(--ui-scale));
+  min-height:min(calc(180px * var(--ui-scale)),24dvh);
+  max-height:clamp(160px,30dvh,400px);
+  border-color:var(--control-border);border-radius:var(--r-lg);padding:var(--sp-4)
+ }
+ .overview .screen.whole{height:auto}
+ .overview.large .screen.whole:not(.unavailable){min-height:calc(220px * var(--ui-scale));max-height:60dvh}
  .overview .screen.unavailable{height:calc(90px * var(--ui-scale));min-height:calc(70px * var(--ui-scale));aspect-ratio:auto}
  .overview pre{font-size:var(--fs-prose)}
  .thumbnail{min-width:0}.preview-frame{position:relative}.expand{position:absolute;right:var(--sp-3);top:var(--sp-3);z-index:1;display:flex;align-items:center;justify-content:center;width:var(--control-h);height:var(--control-h);padding:0;border:1px solid var(--border);border-radius:var(--r-md);background:var(--bg-raised);color:var(--text);cursor:pointer;opacity:0;transition:opacity .15s}.preview-frame:hover .expand,.preview-frame:focus-within .expand{opacity:1}.expand:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media(hover:none){.expand{opacity:1}}@media(prefers-reduced-motion:reduce){.expand{transition:none}}

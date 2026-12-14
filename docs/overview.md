@@ -45,15 +45,18 @@ Context readings appear with the session and can be expanded. Terminal context
 is also available through the Agent menu or command palette without a permanent
 header above terminal output.
 
-The Live view uses a shared control-center masthead with Settings. Mission
-control lists observed agent activity and links to the existing workspace
-actions. Missing or stale discovery is labelled Not verified.
+Each **Agent activity** card shows session counts for the selected project
+alongside account limits across all projects. A missing or stale discovery
+reading shows **Not verified**. Expand **Data sources & limitations** to
+inspect read errors. **New terminal** sits beside the Live sessions controls.
 
 ## Terminal previews
 
-List is the default layout: on wide screens, each session has a compact summary
-beside a readable terminal preview. Grid shows cards in columns; Focus keeps a
-compact roster beside one selected session. Narrow windows stack the content.
+**List** is the default layout. Each session pairs a summary with its terminal
+preview. Wide windows can fit two or more sessions side by side. Narrow windows
+stack the summary above the preview. **Grid** fits more cards across a row.
+**Focus** keeps a compact roster beside a larger preview of the selected session.
+
 The main column uses the available width beside a smaller workspace-controls
 column containing quick actions, real account capacity observations and recent
 sessions. Genuine requests or passing recorded checks appear above running work;
@@ -61,18 +64,17 @@ the routine no-request state stays compact in the controls column. Task outcomes
 remain below the live work. The controls column moves below the work when the
 workspace is narrow. There are no invented aggregate health or utilization metrics.
 
-Terminal snapshots show the **Whole pane** by default. Overview gives them a
-height based on the pane's proportions rather than shrinking every terminal into
-a short strip. Click the image, or focus it and press Enter/Space, to open that
-exact terminal. One expand control appears on hover or keyboard focus, and remains
-visible on touch devices. The mode toolbar, redundant open button, and routine
-caption text are kept out of the way; failures and paused state remain visible.
+Terminal snapshots show the **Whole pane** by default. In List and Grid, the
+pane scales to fit a preview up to about 30% of the window height. Click the
+preview or focus it and press Enter or Space to open that exact terminal.
+**Expand** gives you a larger view without resizing the real terminal. The
+button appears on hover or keyboard focus and stays visible on touch devices.
+Failures and paused previews are labelled.
 
 **Settings → Terminals → Default terminal preview** saves the preference across
 navigation and restarts. An optional Readable output setting keeps unscaled,
 scrollable text and follows Claude's conversation above its composer/statusline.
-Expand provides a larger view;
-neither mode changes the real terminal size. Capture time is available on hover.
+Capture time is available on hover.
 Reported plans, background activities and context remain alongside the snapshot.
 
 Visible previews refresh about every five seconds, with at most two captures in

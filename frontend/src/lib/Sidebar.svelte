@@ -241,7 +241,11 @@
         {@const q = quota(a)}
         {@const active = sidebarActivityLabel(activity(a.id))}
         <button class="item row provider" class:attention={alert(a.id)} use:peekTrigger={a.id} aria-describedby={peekAgent===a.id?peekID:undefined} onclick={e => openUsage(a.id, e.currentTarget)} aria-label={`${providerName(a)}: ${activity(a.id)}. ${q.text}. ${q.note}. Open usage details`}>
-          <AgentIcon agent={a.id} framed /><span class="nm"><strong>{providerName(a)}</strong>{#if active && (q.percent !== null || a.quotaReason)}<span class="provider-activity" class:warn={alert(a.id)}>{active}</span>{/if}</span><b class="quota-value" title={a.quotaReason ? q.note : undefined}>{q.short}</b>
+          <AgentIcon agent={a.id} framed />
+          <span class="provider-info">
+            <span class="nm"><strong>{providerName(a)}</strong>{#if active && (q.percent !== null || a.quotaReason)}<span class="provider-activity" class:warn={alert(a.id)}>{active}</span>{/if}</span>
+            <b class="quota-value" title={a.quotaReason ? q.note : undefined}>{q.short}</b>
+          </span>
           {#if q.percent !== null || q.unlimited}<span class="quota-bar" class:stale={q.stale} class:unlimited={q.unlimited} aria-hidden="true">{#if !q.unlimited}<i style:width={`${q.percent}%`}></i>{/if}</span>{/if}
         </button>
       {:else}<p class="quota-scope">{status ? "No installed agents found" : "Reading agents…"}</p>{/each}
@@ -424,9 +428,12 @@
   .provider-section { flex: none; min-height: 0; display: flex; flex-direction: column; }
   .quota-scope { color: var(--text-faint); font-size: var(--fs-xs); margin: var(--sp-2) var(--sp-4) var(--sp-4); }
   .provider-list { display: flex; flex-direction: column; gap: var(--sp-1); min-height: 0; }
-  .provider .nm { display: flex; align-items: baseline; gap: var(--sp-4); }
+  /* Wrap the value only if the provider and value cannot share a line.
+     The activity label uses spare space and never displaces the name. */
+  .provider-info { display: flex; flex: 1; min-width: 0; align-items: baseline; flex-wrap: wrap; column-gap: var(--sp-3); }
+  .provider .nm { display: flex; align-items: baseline; gap: var(--sp-4); flex: 1 0 auto; }
   .provider strong { color: var(--text); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
-  .provider-activity { color: var(--text-faint); font-size: var(--fs-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .provider-activity { flex: 1; width: 0; color: var(--text-faint); font-size: var(--fs-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .provider-activity.warn { color: var(--sidebar-attention); }
   .side.narrow .provider-activity { display: none; }
   .quota-value { color: var(--text-dim); font: var(--fs-xs) var(--mono); font-variant-numeric: tabular-nums; flex: none; }

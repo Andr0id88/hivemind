@@ -33,6 +33,9 @@ try {
     startup: null,
     'settings-commands': 'SETTINGS_REVIEW_DIR',
     'session-live': 'SESSION_REVIEW_DIR',
+    'sessions-hub': 'SESSIONS_REVIEW_DIR',
+    'overview-hub': 'OVERVIEW_REVIEW_DIR',
+    sidebar: 'SIDEBAR_REVIEW_DIR',
     'new-terminal': 'NEW_TERMINAL_REVIEW_DIR',
     'navigation-menu': 'NAVIGATION_REVIEW_DIR',
     'terminal-context-navigation': 'CONTEXT_NAV_REVIEW_DIR',
@@ -44,6 +47,7 @@ try {
   };
   for (const [test, dir] of Object.entries(fixtures)) {
     const file = test === 'recovery-browser' ? test + '.mjs' : test + '.browser.mjs';
+    if (test === 'sidebar') env.SIDEBAR_OVERVIEW_REVIEW = '1';
     if (dir) {
       env[dir] = join(root, dir);
       mkdirSync(env[dir]);

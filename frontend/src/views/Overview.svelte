@@ -71,8 +71,8 @@
   <div role="tabpanel" tabindex="0" aria-label="Live" class="live">
    <div class="overview-columns"><div class="primary">
    {#if waiting.length||checked.length||!inbox.loaded||inbox.error||inbox.discovery?.error}
-   <div class="attention-strip">
-     <Panel title="Your next action">
+   <section class="attention-strip" class:waiting={waiting.length>0} aria-label="Your next action">
+     <Panel>
       {#if actionError}<Notice>{actionError}</Notice>{/if}
       <div class="next-action">
       {#if waiting.length}
@@ -86,7 +86,7 @@
       {#if checked.length && waiting.length}<div class="checks"><p class="muted">{checked.length} {checked.length===1?'task has':'tasks have'} passing recorded checks.</p><Button size="sm" onclick={()=>openTask(checked[0])}>Review checked work</Button></div>{/if}
       </div>
      </Panel>
-   </div>
+   </section>
    {/if}
    <OverviewRunning items={running} {now}/>
    <div class="outcome-section">
@@ -104,13 +104,12 @@
    <WeeklyBudgets warningsOnly refresh={status}/>
    </div>
    <aside class="control-column" aria-label="Workspace controls">
-    <Panel title="Mission control" hint={project.dir?base(project.dir):'All projects'}>
-     <div class="mission-agents" aria-label="Agent activity">{#each (status?.agents??[]).filter(a=>a.found) as a (a.id)}{@const sessions=running.filter(i=>i.agent===a.id)}{@const uncertain=!!inbox.error||!inbox.loaded||sessions.some(i=>i.stale)||(a.id==='codex'&&(!inbox.discovery||!!inbox.discovery.error||inbox.discovery.stale))}<div><AgentIcon agent={a.id}/><strong>{a.name}</strong><span class:working={!uncertain&&sessions.some(i=>i.state==='working')}>{uncertain?'Not verified':sessions.length?`${sessions.length} active`:'No active session reported'}</span></div>{/each}</div>
-     <div class="quick-actions"><Button onclick={()=>nav.newTerminal=true}>New terminal</Button><Button onclick={()=>go('hive')}>Open Work</Button><Button onclick={()=>go('sessions')}>Browse sessions</Button><Button onclick={showHealth}>Installation health</Button></div>
+    <Panel title="Agent activity" hint={project.dir?`Sessions in ${base(project.dir)} · Quota across all projects`:'Sessions and account limits across all projects'}>
+     {#if status}<OverviewCapacity agents={status.agents} {running} {now} scanned={!!status.lastScan&&!status.scanning} tapEnabled={status.tapEnabled} onhealth={showHealth}/>{:else if !statusError}<Placeholder>Reading account sources…</Placeholder>{/if}
+     <div class="quick-actions"><Button onclick={()=>go('hive')}>Open Work</Button><Button onclick={()=>go('sessions')}>Browse sessions</Button><Button onclick={showHealth}>Installation health</Button></div>
      {#if inbox.loaded&&!inbox.error&&!inbox.discovery?.error&&!waiting.length}<p class="muted">No waiting requests were reported in this scope.</p>{/if}
      <p class="source-status">{status?.scanning?'Scanning local sources…':status?.lastScan?`Last scan ${ago(status.lastScan,now)}`:'Scan time unavailable'}</p>
     </Panel>
-    {#if status}<OverviewCapacity agents={status.agents} {now} scanned={!!status.lastScan&&!status.scanning} tapEnabled={status.tapEnabled} onhealth={showHealth}/>{:else if !statusError}<Placeholder>Reading account sources…</Placeholder>{/if}
    {#if overview?.recent?.length}
     <section class="recent" aria-label="Recent sessions"><div class="section-head"><h3>Recent sessions</h3><Button size="sm" variant="ghost" onclick={()=>go('sessions')}>Browse sessions</Button></div><div class="sessions" data-list>
      {#each overview.recent as s (s.agent+s.id)}<button data-item onclick={()=>openSession(s.agent,s.id)}><AgentIcon agent={s.agent}/><span>{base(s.project)||'Project unknown'}<small>{s.model || s.agent}</small></span><time datetime={s.last}>{ago(s.last,now)}</time></button>{/each}
@@ -121,14 +120,30 @@
  {/if}
 </div>
 <style>
- .mission-agents{display:flex;flex-direction:column;margin-block:var(--sp-6)}.mission-agents>div{display:flex;align-items:center;gap:var(--sp-5);padding-block:var(--sp-6);border-bottom:1px solid var(--border-soft);min-width:0}.mission-agents strong{font-size:var(--fs-sm);font-weight:550}.mission-agents span{margin-left:auto;color:var(--text-dim);font-size:var(--fs-xs);text-align:right}.mission-agents .working{color:var(--accent)}
  .overview-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(calc(320px * var(--ui-scale)),24%);gap:var(--sp-8);align-items:start;min-width:0}
  .primary,.control-column{display:flex;flex-direction:column;gap:var(--sp-6);min-width:0}
- .quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-3);margin-top:var(--sp-4)}
+ .quick-actions{display:flex;flex-wrap:wrap;gap:var(--sp-3);margin-top:var(--sp-4)}
+ .quick-actions :global(button){flex:1 0 auto;max-width:100%}
  .source-status{font-size:var(--fs-xs);color:var(--text-faint);margin:var(--sp-4) 0 0}
  .control-column .sessions{grid-template-columns:minmax(0,1fr)}
  .control-column .recent{padding:var(--sp-5);border:1px solid var(--border-soft);border-radius:var(--r-lg);background:var(--surface-panel)}
  @container workspace (max-width:1100px){.overview-columns{grid-template-columns:minmax(0,1fr)}.control-column{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(var(--sp-20) * 8)),1fr))}}
 
- .content{flex:1;width:100%;max-width:none;box-sizing:border-box;min-width:0;overflow-y:auto;padding:var(--sp-10);display:flex;flex-direction:column;gap:var(--sp-7);background:var(--surface-workspace)}.usage{display:flex;flex-direction:column;gap:var(--sp-7)}.live{display:flex;flex-direction:column;gap:var(--sp-8);min-width:0}.attention-strip{min-width:0}.attention-strip :global(.panel){border-left:2px solid var(--accent)}.action-title{color:var(--warn);font-size:var(--fs-sm);margin:var(--sp-4) 0}.task-name{font-size:var(--fs-md);font-weight:500;overflow-wrap:anywhere;margin:var(--sp-2) 0}.muted{margin:var(--sp-3) 0;font-size:var(--fs-sm);line-height:1.6;color:var(--text-dim);overflow-wrap:anywhere}.next-action{display:flex;gap:var(--sp-6);align-items:center;flex-wrap:wrap}.action-copy{flex:1;min-width:min(100%,240px)}.checks{border-left:1px solid var(--border-soft);padding-left:var(--sp-5)}.outcome{display:flex;flex-direction:column;gap:var(--sp-2);width:100%;padding:var(--sp-4) 0;text-align:left;border:0;border-bottom:1px solid var(--border-soft);background:none;color:var(--text);font:var(--fs-sm) var(--font);cursor:pointer;overflow-wrap:anywhere}.outcome small{color:var(--text-faint);font-size:var(--fs-xs)}.outcome:hover,.sessions button:hover{background:var(--bg-hover)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.text-button{color:var(--accent);font:inherit;background:none;border:0;cursor:pointer}.section-head{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}h3{margin:0;font-size:var(--fs-lg);font-weight:550;color:var(--text-section)}.sessions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(260px * var(--ui-scale))),1fr));gap:var(--sp-3)}.sessions button{display:flex;align-items:center;gap:var(--sp-3);background:var(--surface-panel);border:1px solid var(--border-soft);border-radius:var(--r-md);padding:var(--sp-4);color:var(--text);font:var(--fs-sm) var(--font);text-align:left;cursor:pointer;min-width:0}.sessions button>span{min-width:0;overflow-wrap:anywhere}.sessions small{display:block;color:var(--text-faint);font-size:var(--fs-xs);margin-top:var(--sp-1)}time{margin-left:auto;color:var(--text-faint);font-size:var(--fs-xs);white-space:nowrap}[role=tabpanel]{min-width:0}@media(max-width:700px){.content{padding:var(--sp-6)}}
+ .content{flex:1;width:100%;max-width:none;box-sizing:border-box;min-width:0;overflow-y:auto;padding:var(--sp-10);display:flex;flex-direction:column;gap:var(--sp-7);background:var(--surface-workspace)}.usage{display:flex;flex-direction:column;gap:var(--sp-7)}.live{display:flex;flex-direction:column;gap:var(--sp-8);min-width:0}
+ .attention-strip{min-width:0;container-type:inline-size}
+ .attention-strip :global(.panel){border-left:3px solid var(--accent);padding:var(--sp-5) var(--sp-8)}
+ .attention-strip.waiting :global(.panel){border-left-color:var(--warn);background:var(--surface-attention)}
+ .next-action{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-5) var(--sp-9)}
+ .action-copy{display:grid;align-items:center;min-width:0;max-width:100%;overflow-wrap:anywhere;gap:var(--sp-1) var(--sp-6)}
+ .action-copy p{margin:0}
+ .action-title{color:var(--accent);font-size:var(--fs-sm);font-weight:600}
+ .waiting .action-title{color:var(--warn)}
+ .task-name{font-size:var(--fs-prose);font-weight:600}
+ .muted{margin:var(--sp-3) 0;font-size:var(--fs-sm);line-height:1.6;color:var(--text-dim);overflow-wrap:anywhere}
+ .checks{min-width:0;border-left:1px solid var(--border-soft);padding-left:var(--sp-5)}
+ @container(min-width:680px){
+  .action-copy{grid-template-columns:max-content minmax(0,1fr);max-width:min(100%,72ch)}
+  .action-title{grid-row:span 2}
+ }
+ .outcome{display:flex;flex-direction:column;gap:var(--sp-2);width:100%;padding:var(--sp-4) 0;text-align:left;border:0;border-bottom:1px solid var(--border-soft);background:none;color:var(--text);font:var(--fs-sm) var(--font);cursor:pointer;overflow-wrap:anywhere}.outcome small{color:var(--text-faint);font-size:var(--fs-xs)}.outcome:hover,.sessions button:hover{background:var(--bg-hover)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.text-button{color:var(--accent);font:inherit;background:none;border:0;cursor:pointer}.section-head{display:flex;justify-content:space-between;align-items:center;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)}h3{margin:0;font-size:var(--fs-lg);font-weight:550;color:var(--text-section)}.sessions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(260px * var(--ui-scale))),1fr));gap:var(--sp-3)}.sessions button{display:flex;align-items:center;gap:var(--sp-3);background:var(--surface-panel);border:1px solid var(--border-soft);border-radius:var(--r-md);padding:var(--sp-4);color:var(--text);font:var(--fs-sm) var(--font);text-align:left;cursor:pointer;min-width:0}.sessions button>span{min-width:0;overflow-wrap:anywhere}.sessions small{display:block;color:var(--text-faint);font-size:var(--fs-xs);margin-top:var(--sp-1)}time{margin-left:auto;color:var(--text-faint);font-size:var(--fs-xs);white-space:nowrap}[role=tabpanel]{min-width:0}@media(max-width:700px){.content{padding:var(--sp-6)}}
 </style>

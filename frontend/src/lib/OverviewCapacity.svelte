@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Agent, Window, State } from './api/overview';
+  import { inbox, type InboxItem } from './inbox.svelte';
   import AgentIcon from './ui/AgentIcon.svelte';
   import Button from './ui/Button.svelte';
   import { ago, human, resetText } from './format';
-  let { agents, now, scanned, tapEnabled, onhealth }: { agents:Agent[]; now:number; scanned:boolean; tapEnabled:boolean; onhealth:()=>void } = $props();
+  let { agents, running, now, scanned, tapEnabled, onhealth }: { agents:Agent[]; running:InboxItem[]; now:number; scanned:boolean; tapEnabled:boolean; onhealth:()=>void } = $props();
   // Advance freshness even if a later scan fails. A passed reset never means zero usage.
   function state(w:Window):State {
     if (w.state==='unknown' || !Number.isFinite(Date.parse(w.observedAt)) || (!w.unlimited && (!Number.isFinite(w.usedPct) || w.usedPct<0))) return 'unknown';
@@ -20,11 +21,21 @@
 </script>
 
 <section class="capacity" aria-label="Agent capacity">
- <div class="section-head"><h3>Agent capacity</h3><span>Account quota · all projects</span></div>
  <div class="cards">
   {#each agents as a (a.id)}
+    {@const sessions=running.filter(i=>i.agent===a.id)}
+    {@const uncertain=!inbox.loaded || !!inbox.error || sessions.some(i=>i.stale)
+      || (a.id==='codex' && (!inbox.discovery || !!inbox.discovery.error || inbox.discovery.stale))}
    <article aria-label={`${a.name} capacity`}>
-    <header><AgentIcon agent={a.id}/><strong>{a.name}</strong>{#if a.plan}<span>{a.plan}</span>{/if}</header>
+    <header>
+     <AgentIcon agent={a.id}/><strong>{a.name}</strong>
+     {#if a.found || sessions.length}
+      <span class:working={!uncertain && sessions.some(i=>i.state==='working')}>
+       {uncertain?'Not verified':sessions.length?`${sessions.length} active`:'No active session reported'}
+      </span>
+     {/if}
+    </header>
+    {#if a.plan}<p class="plan">{a.plan}</p>{/if}
     {#if !a.windows?.length}<p class="unavailable">{empty(a)}</p>{/if}
     {#each a.windows ?? [] as w (w.name)}
      {@const s=state(w)}
@@ -59,5 +70,10 @@
 </section>
 
 <style>
- .capacity{min-width:0}.section-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:var(--sp-3);margin-bottom:var(--sp-5)}h3{margin:0;font-size:var(--fs-lg);font-weight:550;color:var(--text-section)}.section-head>span{font-size:var(--fs-xs);color:var(--text-dim)}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(230px * var(--ui-scale))),1fr));gap:var(--sp-5)}article{border:1px solid var(--panel-border);background:var(--surface-panel);border-radius:var(--r-lg);padding:var(--sp-6);min-width:0;display:flex;flex-direction:column;gap:var(--sp-5)}header{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}header strong{font-size:var(--fs-md)}header>span{color:var(--text-faint);font-size:var(--fs-xs);margin-left:auto}.value{display:flex;justify-content:space-between;gap:var(--sp-3);font-size:var(--fs-sm);flex-wrap:wrap}.value>span{color:var(--text-dim)}.value strong{font-weight:500}.track{height:var(--sp-2);background:var(--track);border-radius:var(--r-pill);overflow:hidden;margin-top:var(--sp-3)}.track i{display:block;height:100%;background:var(--accent)}.stale .track i{opacity:.45}.freshness,footer{color:var(--text-faint);font-size:var(--fs-xs);line-height:1.6}p{margin:0;overflow-wrap:anywhere}.freshness{margin-top:var(--sp-2)}footer{margin-top:auto}.unavailable{font-size:var(--fs-sm);color:var(--text-dim)}.pace,.source-warning{color:var(--warn)}.pace{font-size:var(--fs-xs);margin-top:var(--sp-2)}.sources{margin-top:var(--sp-5);border-top:1px solid var(--border-soft);font-size:var(--fs-sm);color:var(--text-dim)}summary{cursor:pointer;min-height:var(--control-h);padding-block:var(--sp-3);overflow-wrap:anywhere}summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.source-details{display:grid;gap:var(--sp-5);line-height:1.6;padding:var(--sp-4);justify-items:start}.source-details [role=alert]{color:var(--error)}
+ .capacity{min-width:0;container-type:inline-size;margin-top:var(--sp-6)}
+ .cards{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--sp-5)}
+ @container(min-width:38em){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ header .working{color:var(--accent)}
+ .plan{font-size:var(--fs-xs);color:var(--text-dim)}
+ article{overflow-wrap:anywhere;border:1px solid var(--panel-border);background:var(--surface-panel);border-radius:var(--r-lg);padding:var(--sp-6);min-width:0;display:flex;flex-direction:column;gap:var(--sp-5)}header{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}header strong{font-size:var(--fs-md)}header>span{color:var(--text-faint);font-size:var(--fs-xs);margin-left:auto}.value{display:flex;justify-content:space-between;gap:var(--sp-3);font-size:var(--fs-sm);flex-wrap:wrap}.value>span{color:var(--text-dim)}.value strong{font-weight:500}.track{height:var(--sp-2);background:var(--track);border-radius:var(--r-pill);overflow:hidden;margin-top:var(--sp-3)}.track i{display:block;height:100%;background:var(--accent)}.stale .track i{opacity:.45}.freshness,footer{color:var(--text-faint);font-size:var(--fs-xs);line-height:1.6}p{margin:0;overflow-wrap:anywhere}.freshness{margin-top:var(--sp-2)}footer{margin-top:auto}.unavailable{font-size:var(--fs-sm);color:var(--text-dim)}.pace,.source-warning{color:var(--warn)}.pace{font-size:var(--fs-xs);margin-top:var(--sp-2)}.sources{margin-top:var(--sp-5);border-top:1px solid var(--border-soft);font-size:var(--fs-sm);color:var(--text-dim)}summary{cursor:pointer;min-height:var(--control-h);padding-block:var(--sp-3);overflow-wrap:anywhere}summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.source-details{display:grid;gap:var(--sp-5);line-height:1.6;padding:var(--sp-4);justify-items:start}.source-details [role=alert]{color:var(--error)}
 </style>
