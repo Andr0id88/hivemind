@@ -6,12 +6,13 @@ import {createServer} from 'vite';
 import {svelte} from '@sveltejs/vite-plugin-svelte';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const output=process.env.NEW_TERMINAL_REVIEW_DIR||'/tmp/hivemind-new-terminal';await fs.mkdir(output,{recursive:true});
-const vite=await createServer({configFile:false,plugins:[svelte()],root:fileURLToPath(new URL('../',import.meta.url)),cacheDir:'/tmp/vite-new-terminal',optimizeDeps:{include:['svelte']},server:{watch:null,host:'127.0.0.1',port:9268,strictPort:true},clearScreen:false});await vite.listen();
+const vite=await createServer({configFile:false,plugins:[svelte()],root:fileURLToPath(new URL('../',import.meta.url)),optimizeDeps:{include:['svelte']},server:{watch:null,host:'127.0.0.1',port:0},clearScreen:false});await vite.listen();
+const url = 'http://127.0.0.1:' + vite.httpServer.address().port + '/';
 const browser=await chromium.launch({executablePath:process.env.BROWSER_BIN,headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:1280,height:900},reducedMotion:'reduce'});page.setDefaultTimeout(8000);
 let health='offline';const errors=[],calls=[];page.on('pageerror',e=>errors.push(e.stack||e.message));
 const project='/fixture/home/atlas',favs=['/fixture/home/atlas','/fixture/home/beacon','/fixture/home/compass'];
-await page.route('http://127.0.0.1:9268/',r=>r.fulfill({contentType:'text/html',body:`<html><body><div id="app"></div><script type="module">import {mount} from '/@fs/tmp/vite-new-terminal/deps/svelte.js';import App from '/scripts/fixtures/new-terminal.svelte';import '/src/styles/tokens.css';import '/src/app.css';mount(App,{target:document.getElementById('app')});</script></body></html>`}));
+await page.route(url,r=>r.fulfill({contentType:'text/html',body:`<html><body><div id="app"></div><script type="module">import {mount} from '/node_modules/.vite/deps/svelte.js';import App from '/scripts/fixtures/new-terminal.svelte';import '/src/styles/tokens.css';import '/src/app.css';mount(App,{target:document.getElementById('app')});</script></body></html>`}));
 await page.route('**/src/lib/api/rpc.ts*',r=>r.fulfill({contentType:'text/javascript',body:`export const errText=e=>e.message;export const service=name=>async(method,...args)=>{const r=await fetch('/fixture-rpc',{method:'POST',body:JSON.stringify({name,method,args})});const v=await r.json();if(!r.ok)throw new Error(v.error);return v;};`}));
 await page.route('**/fixture-rpc',async route=>{
  const {name,method,args}=route.request().postDataJSON();calls.push({name,method,args});let value=null;
@@ -46,7 +47,7 @@ const checked=name=>dialog.getByRole('radiogroup',{name}).getByRole('radio',{che
 // Each agent choice's row (by its top) and whether its mark, name or key cap is cut off.
 const agentRow=()=>dialog.getByRole('radiogroup',{name:'Agent'}).evaluate(g=>[...g.querySelectorAll('[role=radio]')].map(b=>{const r=b.getBoundingClientRect(),parts=[...b.querySelectorAll('.agent-icon,.prompt,.name,kbd')];return {value:b.dataset.value,top:Math.round(r.top),w:Math.round(r.width),need:b.scrollWidth,name:[b.querySelector('.name').scrollWidth,b.querySelector('.name').clientWidth],clipped:b.scrollWidth>b.clientWidth+1||parts.some(p=>{const q=p.getBoundingClientRect();return q.left<r.left-1||q.right>r.right+1||p.scrollWidth>p.clientWidth+1;}),parts:parts.length};}));
 try{
- await page.goto('http://127.0.0.1:9268/');
+ await page.goto(url);
  await show();await page.waitForFunction(()=>document.querySelector('input[aria-label="Repository"]')?.value==='~/atlas');await page.screenshot({path:output+'/dialog-desktop.png'});
  // Leader n, Enter: the defaults launch at once. Nothing runs yet, so it is a window.
  assert.equal(await checked('Placement').getAttribute('data-value'),'window');

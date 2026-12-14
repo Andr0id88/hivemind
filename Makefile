@@ -3,6 +3,7 @@
 
 BIN     := bin
 GOFLAGS := CGO_ENABLED=0
+STATICCHECK ?= go run honnef.co/go/tools/cmd/staticcheck@v0.8.2
 BUILD_FLAGS ?=
 VERSION ?= dev
 SOURCE_DIR ?= $(CURDIR)
@@ -11,13 +12,18 @@ PREFIX  ?= $(HOME)/.local
 
 .DEFAULT_GOAL := all
 
-.PHONY: all test frontend hive server desktop run install clean cli-docs readme
+.PHONY: all check test test-race staticcheck test-browser profile-terminal frontend hive server desktop run install clean cli-docs readme
 
 frontend/node_modules: frontend/package-lock.json
 	cd frontend && npm ci --no-audit --no-fund
 	touch $@
 
 all: test hive server
+
+# Reuse the CI targets with a fresh local profile. Run in sequence so the
+# browser build cannot replace embedded assets during Go checks.
+check:
+	sh contrib/isolated.sh $(MAKE) -j1 test hive server staticcheck test-race test-browser
 
 # Server-tagged so the packages that import Wails compile without GTK.
 test: frontend/node_modules
@@ -26,6 +32,19 @@ test: frontend/node_modules
 	cd frontend && npx svelte-check --tsconfig ./tsconfig.json
 	cd frontend && node scripts/check-tokens.mjs && node scripts/contrast.mjs
 	cd frontend && node --experimental-strip-types --no-warnings --test scripts/*.test.ts
+
+# Keep race instrumentation and the optional linter out of the rebuild path.
+test-race:
+	CGO_ENABLED=1 go test -race -tags server ./...
+
+staticcheck:
+	$(GOFLAGS) $(STATICCHECK) -tags server ./...
+
+test-browser: frontend
+	cd frontend && node scripts/test-browser.mjs
+
+profile-terminal: frontend
+	sh contrib/isolated.sh sh -c 'cd frontend && node scripts/profile-terminal.mjs'
 
 frontend: frontend/node_modules
 	cd frontend && npm run build

@@ -24,8 +24,24 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Test
         run: make test
-      - name: Build what needs no GUI headers
-        run: make hive server
+      - name: Install Chromium for browser checks
+        working-directory: frontend
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Build CLI and server, then check the rendered app
+        run: make hive server test-browser
+
+  analysis:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Staticcheck
+        run: make staticcheck
+      - name: Race detector
+        run: make test-race
 
   # The desktop window links GTK 4 and WebKitGTK 6 through cgo, so the
   # test job (-tags server) never compiles it. Without this job a desktop-only
