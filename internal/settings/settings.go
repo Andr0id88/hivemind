@@ -149,7 +149,10 @@ func normalizeSaved(d Def, raw any) (any, error) {
 // falls back to the layers below.
 func (s *Store) State() State {
 	st := State{Values: map[string]Value{}, Problems: []string{}, Path: s.path}
-	all := s.p.All()
+	all, prefErr := s.p.Snapshot()
+	if prefErr != nil {
+		st.Problems = append(st.Problems, "Could not refresh saved preferences: "+prefErr.Error())
+	}
 	file, problem := readTOML(s.path)
 	if problem != "" {
 		st.ConfigError = problem
@@ -169,6 +172,11 @@ func (s *Store) State() State {
 			if n, err := normalize(d, l.value(all[l.key])); err == nil {
 				v = Value{Value: n, Source: "ui"}
 			}
+		}
+		// A stale display value must not authorize a model for Bug hunt.
+		// A valid explicit config pin still takes precedence.
+		if prefErr != nil {
+			v.Invalid = true
 		}
 		if tp := d.tomlPath(); tp != "-" {
 			if raw, ok, err := lookup(file, tp); err != nil {

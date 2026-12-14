@@ -11,6 +11,11 @@ in config.toml overrides both:
 | `~/.config/hivemind/config.toml` | Hand-written settings. Hivemind reads it and never writes it; a value set here locks the matching row in the app. |
 | `~/.local/share/hivemind/prefs.json` | Settings changed in the app, under keys starting with `set.`. Safe to delete: it resets them to their defaults. |
 
+Settings reloads saved preferences on refresh and when Bug hunt opens.
+If a read fails, Bug hunt requires a valid model preference or a valid
+configuration pin. If the app starts with damaged JSON, the first save
+preserves the original file alongside it as `prefs.json.invalid-*`.
+
 Every setting, with its default, label and help, is defined in
 [`internal/settings/defs.go`](../internal/settings/defs.go). A setting's
 config.toml key is its name split at the first dot (a few that only hold app

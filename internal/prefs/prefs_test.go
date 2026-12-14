@@ -109,8 +109,8 @@ func TestBrokenFileIsEmptyNotFatal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prefs.json")
 	os.WriteFile(path, []byte("{not json"), 0o600)
 	p := Open(path)
-	if len(p.All()) != 0 {
-		t.Errorf("broken file read as %v", p.All())
+	if got := p.All(); got == nil || len(got) != 0 {
+		t.Errorf("broken file should return an empty object, got %#v", got)
 	}
 	if err := p.Set("theme", "light"); err != nil {
 		t.Fatal(err)
@@ -153,5 +153,34 @@ func TestUnderscoreKeyAndDelete(t *testing.T) {
 	}
 	if all["theme"] != "light" {
 		t.Error("delete took another key with it")
+	}
+}
+
+func TestFirstSavePreservesInvalidPreferences(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "prefs.json")
+	const truncated = `{"set.bug_hunt.model":"\"local/coder\"","theme":`
+	if err := os.WriteFile(path, []byte(truncated), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := Open(path)
+	if err := p.Set("set.startup.last", `"sessions"`); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Set("set.startup.last", `"overview"`); err != nil {
+		t.Fatal(err)
+	}
+	copies, err := filepath.Glob(path + ".invalid-*")
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("expected one recovery copy, got %v, %v", copies, err)
+	}
+	if got, err := os.ReadFile(copies[0]); err != nil || string(got) != truncated {
+		t.Fatalf("original preferences lost: %q, %v", got, err)
+	}
+	if info, err := os.Stat(copies[0]); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("unsafe preference backup: %v, %v", info, err)
+	}
+	if got := Open(path).All()["set.startup.last"]; got != `"overview"` {
+		t.Fatalf("new setting lost: %q", got)
 	}
 }

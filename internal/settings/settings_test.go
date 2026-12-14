@@ -625,3 +625,31 @@ func TestBugHuntMalformedSectionReportsModelProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestBugHuntUsesLatestSharedPreference(t *testing.T) {
+	desktop, _, config := store(t, "")
+	const key = "bug_hunt.model"
+	path := filepath.Join(filepath.Dir(config), "prefs.json")
+	if err := desktop.Set(key, "local/first"); err != nil {
+		t.Fatal(err)
+	}
+	server := New(prefs.Open(path), config)
+	if err := desktop.Set(key, "local/second"); err != nil {
+		t.Fatal(err)
+	}
+	if got := server.State().Values[key]; got.Invalid || got.Value != "local/second" {
+		t.Errorf("other window still offers a previous model: %+v", got)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := server.State().Values[key]; !got.Invalid {
+		t.Errorf("unreadable preferences authorized a model: %+v", got)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := server.State().Values[key]; got.Invalid || got.Value != "" {
+		t.Errorf("did not pick up repaired and reset preferences: %+v", got)
+	}
+}
