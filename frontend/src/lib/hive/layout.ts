@@ -4,7 +4,6 @@ export type Pt = [number, number];
 export type Transform = [number, number, number, number, number, number];
 export interface Connector { right: boolean; matrix: Transform; tails: Pt[]; outward: Pt }
 export interface Fit { k: number; cx: number; cy: number }
-export const CORE: Pt = [0, -70];
 export const SCREEN: Pt = [0, -63];
 export const NODE_RISE = 60;
 export const NODE_BOX = { left: 82, right: 82, up: 111, down: 53 };

@@ -45,7 +45,6 @@ const S = service("SessionsService");
 export const getLiveDiscovery = (): Promise<LiveDiscoveryStatus> => S("LiveDiscovery");
 /** A favourite stays at the top of every session list. */
 export const favouriteSession = (agent: string, id: string, on: boolean): Promise<void> => S("Favourite", agent, id, on);
-export const searchPrompts = (q: string, agent = "", limit = 100, project = ""): Promise<Hit[] | null> => project ? S("SearchProject", q, agent, limit, project) : S("Search", q, agent, limit);
 export type SearchContent = "prompts" | "answers" | "both";
 export const searchContent = (q: string, agent = "", limit = 100, project = "", content: SearchContent = "both"): Promise<Hit[] | null> => S("SearchContent", q, agent, limit, project, content);
 export const listSessions = (agent = "", limit = 200, project = ""): Promise<SessionRow[] | null> => project ? S("ListProject", agent, limit, project) : S("List", agent, limit);

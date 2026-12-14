@@ -5,13 +5,13 @@
   import type { PermissionMode } from "./api/permissions";
   import { project } from "./project.svelte";
   import { tick, untrack } from "svelte";
-  import { AGENTS, agentName } from "./agents";
+  import { agentName } from "./agents";
   import { recentDirs } from "./api/overview";
   import { modelChoices } from "./api/models";
   import { errText, service } from "./api/rpc";
   import { agentChoices, initialPlacement, tildePath, fullPath } from "./new-terminal";
   import { nav } from "./nav.svelte";
-  import { settings, defaultAgent } from "./settings.svelte";
+  import { defaultAgent } from "./settings.svelte";
   import { terminals, type Where } from "./terminals.svelte";
   import { go } from "./keys/global";
   import { fieldJump } from "./keys/menu";

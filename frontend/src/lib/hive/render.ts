@@ -465,13 +465,6 @@ export class HiveRenderer {
     L.restore(); L.globalCompositeOperation = "lighter";
   }
 
-  private halo(x: number, y: number, r: number, colour: string, a: number) {
-    if (a <= 0.01 || r <= 0) return;
-    const L = this.L, g = L.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, colour); g.addColorStop(1, "transparent");
-    L.globalAlpha = Math.min(1, a); L.fillStyle = g; L.beginPath(); L.arc(x, y, r, 0, Math.PI * 2); L.fill();
-  }
-
   // A soft band of light across the logo's metal, cut to its shape.
   private shine(b: { x: number; y: number; w: number; h: number }, t: number, strength: number) {
     const lg = this.wordmark, sc = this.shineCanvas, X = sc.getContext("2d")!;

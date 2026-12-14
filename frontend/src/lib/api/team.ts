@@ -13,7 +13,6 @@ export interface TeamHistory extends Team { reports: TeamReport[] }
 export interface TeamHistoryList { teams: TeamHistory[]; warnings: string[] }
 export interface TeamPreset { id: string; name: string; members: TeamMember[] }
 export const listTeams = (): Promise<TeamHistoryList> => T("History");
-export const teamReport = (id:string,name:string): Promise<{text:string;hash:string}> => T("Report",id,name);
 export const markReportRead = (id:string,name:string,hash:string): Promise<void> => T("MarkReviewed",id,name,hash);
 export const openTeamPane = (id:string,role:string): Promise<string> => T("OpenPane",id,role);
 export const teamServer = (): Promise<string> => T("Server");

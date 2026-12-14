@@ -7,7 +7,7 @@
   // replaced after its diff is shown, and its edits can be pulled back.
   import { agentName } from "../lib/agents";
   import { instructions, type IFile } from "../lib/api/config";
-  import { importSource, previewImport, previewPull, previewRender, pullSource, sourceStatus, writeRender, type SourcePlan, type SourceStatus, type SourceTarget } from "../lib/api/onesource";
+  import { importSource, previewImport, previewPull, previewRender, pullSource, sourceStatus, writeRender, type SourcePlan, type SourceStatus } from "../lib/api/onesource";
   import { errText } from "../lib/api/rpc";
   import { plural, tail } from "../lib/format";
   import Badge from "../lib/ui/Badge.svelte";

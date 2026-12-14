@@ -1,6 +1,7 @@
 // The sidebar's mode (settings sidebar.*) and whether it is open right now:
 // shared by the sidebar, the title bar (which shows who needs you when the
 // sidebar does not) and the toggle command.
+import { innerWidth } from "svelte/reactivity/window";
 import { settings } from "./settings.svelte";
 
 export type SidebarMode = "pinned" | "rail" | "autohide";
@@ -13,7 +14,12 @@ class Sidebar {
 
   get mode(): SidebarMode {
     const m = settings.get<string>("sidebar.mode", "pinned");
-    return m === "rail" || m === "autohide" ? m : "pinned";
+    if (m === "rail" || m === "autohide") return m;
+    // Reserve room for controls in small tiles. A temporary rail must
+    // never change the saved width or reveal an explicitly hidden sidebar.
+    const width = innerWidth.current;
+    const pinnedWidth = settings.get("sidebar.width", 230) * settings.get("ui.scale", 1);
+    return !this.hidden && width !== undefined && width - pinnedWidth < 300 ? "rail" : "pinned";
   }
 
   get hidden(): boolean { return settings.get("sidebar.hidden", false); }

@@ -11,8 +11,6 @@ export const AGENTS = [
   { id: "opencode", name: "opencode", manual: true },
 ] as const;
 
-export type AgentID = (typeof AGENTS)[number]["id"];
-
 export function agentName(id: string): string {
   return AGENTS.find((a) => a.id === id)?.name ?? id;
 }

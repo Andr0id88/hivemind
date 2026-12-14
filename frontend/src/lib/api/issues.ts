@@ -6,7 +6,6 @@ export interface IssueProject { dir:string; name:string; branch:string; issues:I
 export interface IssueBoard { projects:IssueProject[]; warnings:string[]; updated:string }
 export const listIssues=(scope:string,state:string,query:string):Promise<IssueBoard>=>I('List',scope,state,query);
 export const createIssue=(p:IssueProject,title:string,body:string):Promise<Issue>=>I('Create',p.dir,p.name,title,body);
-export const assignIssue=(p:IssueProject,i:Issue,agent:string):Promise<Task>=>I('Assign',p.dir,p.name,i.number,agent,p.branch);
 export const issueDetail=(p:IssueProject,i:Issue):Promise<Issue & {html:string}>=>I('Detail',p.dir,p.name,i.number);
 export interface IssueDraft { id:string; repository:{dir:string;name:string;branch:string}; title:string; body:string; brief?:string; agent?:string; runId?:string; created:string; status:'ready'|'running'|'failed'|'cancelled'; error?:string; output?:string }
 export const listIssueDrafts=(scope:string):Promise<IssueDraft[]>=>I('Drafts',scope);

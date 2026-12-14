@@ -7,7 +7,7 @@
   import BuildSourceCard from './BuildSourceCard.svelte';
   import {go} from './keys/global';
   import Icon from './ui/Icon.svelte';
-  let { compact = false, onclick }: { compact?: boolean; onclick: () => void } = $props();
+  let { compact = false }: { compact?: boolean } = $props();
   let forceBusy=$state(false);
   let open=$state(false),frame:HTMLDivElement|undefined=$state(),restoreFocus=$state(true);
   onMount(() => updates.connect());

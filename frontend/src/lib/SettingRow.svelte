@@ -192,13 +192,12 @@
   .reset { background: none; border: 1px solid var(--control-border); border-radius: var(--r-sm); color: var(--accent); cursor: pointer; font: var(--fs-xs) var(--font); padding: var(--sp-1) var(--sp-3); }
   .reset:hover { border-color: var(--accent); }
   .reset:focus-visible, .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* The TOML key, a copy button and the default: shown on hover and focus, always while searching. */
-  /* It shares the label's line and only changes visibility, so revealing it never moves a control. */
-  .head { display: flex; align-items: baseline; gap: var(--sp-8); min-width: 0; }
-  .head label { flex: none; }
-  .meta { visibility: hidden; display: flex; flex-wrap: nowrap; align-items: baseline; gap: var(--sp-5); min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--fs-xs); color: var(--text-faint); }
+  /* Reserve space for the TOML details so hover and focus never move a control. */
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-8); min-width: 0; }
+  .head label { overflow-wrap: anywhere; }
+  .meta { visibility: hidden; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-5); min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-xs); color: var(--text-faint); }
   .row:hover .meta, .row:focus-within .meta, .row:focus .meta, .meta.show { visibility: visible; }
-  .meta.locked { visibility: visible; flex-wrap: wrap; white-space: normal; margin: var(--sp-3) 0 0; }
+  .meta.locked { visibility: visible; margin: var(--sp-3) 0 0; }
   .meta code { font: var(--fs-xs) var(--mono); color: var(--text-dim); background: var(--bg-panel); border: 1px solid var(--border-soft); border-radius: var(--r-sm); padding: 0 var(--sp-3); overflow-wrap: anywhere; }
   .link { background: none; border: 0; padding: 0; color: var(--accent); font: var(--fs-xs) var(--font); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   .lockchip { color: var(--warn); border: 1px solid var(--warn); border-radius: var(--r-sm); padding: 0 var(--sp-3); background: var(--warn-soft); }

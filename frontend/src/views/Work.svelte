@@ -25,7 +25,7 @@
   import TaskDetail from "../lib/TaskDetail.svelte";
   import TrackRecord from "../lib/TrackRecord.svelte";
   import { AGENTS, agentName } from "../lib/agents";
-  import { addToBoard, getBoard, removeFromBoard, setBoardConcurrency, setBoardStarted, type Board, type BoardItem } from "../lib/api/board";
+  import { addToBoard, getBoard, removeFromBoard, setBoardConcurrency, setBoardStarted, type Board } from "../lib/api/board";
   import { recentDirs } from "../lib/api/overview";
   import { errText } from "../lib/api/rpc";
   import { listTasks, startTask, type Task } from "../lib/api/tasks";
@@ -34,7 +34,7 @@
   import { inbox, type InboxItem } from "../lib/inbox.svelte";
   import { commands } from "../lib/keys/commands.svelte";
   import { note as statusNote } from "../lib/nav.svelte";
-  import { settings, defaultAgent } from "../lib/settings.svelte";
+  import { defaultAgent } from "../lib/settings.svelte";
   import { single } from "../lib/single";
   import { startTask as makeAndLaunch } from "../lib/taskstart";
   import { terminals } from "../lib/terminals.svelte";

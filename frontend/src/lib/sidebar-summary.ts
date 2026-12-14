@@ -65,10 +65,3 @@ export function sidebarActivity(items: { state: string; exact: boolean; stale?: 
   if (current.some(i => i.state === 'ready')) return label('Ready for input');
   return 'No live session';
 }
-
-export function sidebarGroup(id: string): string {
-  if (id === 'overview' || id === 'analytics') return '';
-  if (['hive', 'tasks', 'terminals', 'sessions', 'commands'].includes(id)) return 'Workspace';
-  if (['brain', 'config'].includes(id)) return 'Memory & setup';
-  return 'Inspect';
-}

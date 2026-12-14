@@ -12,7 +12,6 @@
   import { asOf, base, exact, human, label, plural } from "../lib/format";
   import Button from "../lib/ui/Button.svelte";
   import Dot from "../lib/ui/Dot.svelte";
-  import Notice from "../lib/ui/Notice.svelte";
   import Page from "../lib/ui/Page.svelte";
   import Panel from "../lib/ui/Panel.svelte";
   import Placeholder from "../lib/ui/Placeholder.svelte";

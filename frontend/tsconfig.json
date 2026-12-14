@@ -5,6 +5,8 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmit": true,
     // Modules the Node tests import name their siblings as ./x.ts, which Vite reads too.
     "allowImportingTsExtensions": true,

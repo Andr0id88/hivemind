@@ -13,7 +13,7 @@
   import { errText } from './api/rpc';
   import { project } from './project.svelte';
   import { nav } from './nav.svelte';
-  import { settings, defaultAgent } from './settings.svelte';
+  import { defaultAgent } from './settings.svelte';
   import { terminals } from './terminals.svelte';
   import { agentName, headlessOptions } from './agents';
   import { commands } from './keys/commands.svelte';
@@ -36,7 +36,7 @@
   async function refreshCounts(){const mine=++countGeneration;try{const result=await issueWorkCounts(project.dir);if(mine===countGeneration){workCounts=result;countsError='';}}catch(e){if(mine===countGeneration){workCounts=null;countsError=errText(e);}}}
   function toggleBatch(url:string){batchSelection=batchSelection.includes(url)?batchSelection.filter(u=>u!==url):batchSelection.length<20?[...batchSelection,url]:batchSelection;}
   let board = $state<IssueBoard|null>(null), loading=$state(false), error=$state(''), note=$state('');
-  let query=$state(''), issueState=$state('open'), reviewOnly=$state(false);
+  let query=$state(''), issueState=$state('open');
   let layout=$state<'list'|'board'>('list'), filter=$state<IssueFilter>('all'),width=$state(48),scroll=$state(0),viewError=$state('');
   let issueList:HTMLDivElement|undefined=$state(),inspector:HTMLElement|undefined=$state();
   let inspectTab=$state<'description'|'work'>('description'),attempt=$state(''),groupSnapshot=$state<Record<string,string>>({});
@@ -90,7 +90,7 @@
     const intent=nav.issueIntent;
     if(!intent||loading||!board)return;
     untrack(()=>{
-      nav.issueIntent='';close();reviewOnly=intent==='review';filter=intent==='review'?'inspect':'all';
+      nav.issueIntent='';close();filter=intent==='review'?'inspect':'all';
       if(intent==='create')newIssue();
       else if(intent==='find')setTimeout(()=>searchInput?.focus(),0);
       else if(intent==='start'){note='Choose an issue to start a dedicated task, or open its existing agent.';setTimeout(()=>searchInput?.focus(),0);}

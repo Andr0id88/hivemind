@@ -10,10 +10,9 @@
   let showAbout = $state(true);
   let showDictation = $state(true);
   Object.assign(window, { updateFixture: { nav, dictation, drafts, updates, compact: (value: boolean) => compact = value, showAbout: (value: boolean) => showAbout = value, showDictation: (value: boolean) => showDictation = value } });
-  function open() { document.querySelector<HTMLElement>('h2')?.focus(); }
 </script>
 <div class="fixture">
-  <aside style:width={compact ? '48px' : '180px'}><SidebarUpdate {compact} onclick={open}/></aside>
+  <aside style:width={compact ? '48px' : '180px'}><SidebarUpdate {compact}/></aside>
   <main tabindex="-1">{#if showAbout}<About/>{/if}</main>
 </div>
 {#if showDictation}<Dictation/>{/if}

@@ -22,7 +22,6 @@
   import NeedsYou from "./NeedsYou.svelte";
   import Icon from "./ui/Icon.svelte";
   import AgentIcon from "./ui/AgentIcon.svelte";
-  import { label } from "./keys/bindings";
   import SidebarLogo from "./SidebarLogo.svelte";
   import "../styles/sidebar-themes.css";
   import SidebarChassis from "./SidebarChassis.svelte";
@@ -83,7 +82,18 @@
   }
   $effect(()=>{if(keys.modal||agentDetail||railAttentionOpen)hidePeek();});
   $effect(()=>{
-    const escape=(e:KeyboardEvent)=>{if(e.target instanceof Element&&e.target.closest('[data-terminal-expanded]'))return;if(e.key==='Escape'&&(peekAnchor||peekTimer)){const back=peekAnchor,restore=focusPeek;dismissed=peekAnchor??focused??hovered;hidePeek();if(restore)back?.focus({preventScroll:true});e.preventDefault();e.stopImmediatePropagation();}};
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || (!peekAnchor && !peekTimer)) return;
+      if (e.target instanceof Element && e.target.closest("[data-terminal-expanded]")) return;
+      const back = peekAnchor, restore = focusPeek;
+      dismissed = back ?? focused ?? hovered;
+      hidePeek();
+      // A pending preview is invisible. Let Escape reach the open panel.
+      if (!back) return;
+      if (restore) back.focus({ preventScroll: true });
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
     const scroll=(e:Event)=>{if(!(e.target instanceof Element&&e.target.closest('.agent-peek,.nav-peek')))hidePeek();};
     window.addEventListener('keydown',escape,true);window.addEventListener('scroll',scroll,true);
     return()=>{window.removeEventListener('keydown',escape,true);window.removeEventListener('scroll',scroll,true);};
@@ -94,7 +104,6 @@
   let usageRestoring = $state(false);
   let previewRestoring = $state(false);
   let previewReturn: HTMLElement | null = null;
-  function openUpdates() { nav.settingsGroup = "About"; pick("settings"); }
   function browsePreviews(source: HTMLElement) {
     previewReturn = source; previewRestoring = true; previews.show();
   }
@@ -260,7 +269,7 @@
   </button>
   <div class="sidebar-utilities">
     <button class="item" use:peekTrigger={'view:settings'} aria-haspopup="dialog" aria-expanded={peekAgent==='view:settings'} aria-controls={peekAgent==='view:settings'?peekID:undefined} class:active={nav.view === "settings"} aria-current={nav.view === "settings" ? "page" : undefined} onclick={() => pick("settings")}><Icon name="settings" framed /><span class="nm">Settings</span></button>
-    <SidebarUpdate onclick={openUpdates} />
+    <SidebarUpdate />
   </div>
 {/snippet}
 
@@ -295,7 +304,7 @@
         {/if}
       {/each}
     </nav>
-    <SidebarUpdate compact onclick={openUpdates} />
+    <SidebarUpdate compact />
     <button class="ri more" title="Toggle the full sidebar (Ctrl Shift B)" aria-label={sidebar.open ? "Collapse sidebar" : "Expand sidebar"} aria-expanded={sidebar.open} onkeydown={overlayKey} onclick={() => { sidebar.byKey = false; sidebar.open = !sidebar.open; }}>{sidebar.open ? "«" : "»"}</button>
   </aside>
 {:else if sidebar.mode === "autohide"}

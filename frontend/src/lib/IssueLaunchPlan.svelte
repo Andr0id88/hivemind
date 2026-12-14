@@ -1,7 +1,7 @@
 <script lang="ts">
  import {tick,untrack,onDestroy} from 'svelte';
  import {AGENTS,agentName} from './agents';
- import { settings, defaultAgent } from './settings.svelte';
+ import { defaultAgent } from './settings.svelte';
  import {nav} from './nav.svelte';
  import {errText} from './api/rpc';
  import {getBoard,type BoardItem} from './api/board';

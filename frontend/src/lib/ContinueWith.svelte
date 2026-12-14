@@ -2,7 +2,7 @@
   // "Continue with…": hand a session to another agent. The handoff is
   // written to a file first, shown here to read or edit, and sent only on
   // Send: the other agent opens in a terminal with it as its first prompt.
-  import { settings, defaultAgent } from "./settings.svelte";
+  import { defaultAgent } from "./settings.svelte";
   import { AGENTS, agentName } from "./agents";
   import { loadDraft, prepare, prepareDir, saveDraft, type Draft } from "./api/takeover";
   import { errText } from "./api/rpc";

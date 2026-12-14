@@ -24,7 +24,6 @@
   import Badge from "../lib/ui/Badge.svelte";
   import Button from "../lib/ui/Button.svelte";
   import AgentIcon from "../lib/ui/AgentIcon.svelte";
-  import Notice from "../lib/ui/Notice.svelte";
   import Page from "../lib/ui/Page.svelte";
   import Placeholder from "../lib/ui/Placeholder.svelte";
   import Segmented from "../lib/ui/Segmented.svelte";

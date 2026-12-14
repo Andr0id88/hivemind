@@ -6,7 +6,6 @@
   import { Events } from "@wailsio/runtime";
   import { getStatus, type Status } from "./lib/api/overview";
   import { errText } from "./lib/api/rpc";
-  import Notice from "./lib/ui/Notice.svelte";
   import { clock } from "./lib/format";
   import { nav } from "./lib/nav.svelte";
   import URLPicker from "./lib/URLPicker.svelte";
@@ -37,13 +36,17 @@
   import WorkspacePicker from "./lib/WorkspacePicker.svelte";
   import WorkingAgents from "./lib/WorkingAgents.svelte";
   import { settings, setInstalledAgents } from "./lib/settings.svelte";
-  import Overview from "./views/Overview.svelte";
-  import Sessions from "./views/Sessions.svelte";
-  import Knowledge from "./views/Knowledge.svelte";
+  import DeferredView from "./lib/DeferredView.svelte";
   import Terminals from "./views/Terminals.svelte";
   import { observeStatus } from "./lib/pulses";
-  import Workspace from "./views/Workspace.svelte";
-  import SettingsView from "./views/Settings.svelte";
+
+  import { viewLoader } from "./lib/view-loader";
+
+  const loadSessions = viewLoader("Sessions", () => import("./views/Sessions.svelte"));
+  const loadWorkspace = viewLoader("Workspace", () => import("./views/Workspace.svelte"));
+  const loadKnowledge = viewLoader("Knowledge", () => import("./views/Knowledge.svelte"));
+  const loadSettings = viewLoader("Settings", () => import("./views/Settings.svelte"));
+  const loadOverview = viewLoader("Overview", () => import("./views/Overview.svelte"));
 
   let status = $state<Status | null>(null);
   let error = $state("");
@@ -114,7 +117,7 @@
 
   // The last view used, for startup.view = "last": written when the view
   // changes, and only then -- not again when a failed write is rolled back.
-  let started = false;
+  let started = $state(false);
   let written = "";
   $effect(() => {
     const v = nav.view;
@@ -184,19 +187,29 @@
       <div class="view-stage">
         <div class="view-content">
       {#if nav.view === "sessions" || nav.view === "commands"}
-        <Sessions {now} />
+        <DeferredView name="Sessions" load={loadSessions}>
+          {#snippet children(Sessions)}<Sessions {now} />{/snippet}
+        </DeferredView>
       {:else if nav.view === "terminals"}
         <Terminals />
-      {:else if nav.view === "tasks"}
-        <Workspace {now} />
+      {:else if nav.view === "hive" || nav.view === "tasks"}
+        <DeferredView name="Work" load={loadWorkspace}>
+          {#snippet children(Workspace)}<Workspace {now} />{/snippet}
+        </DeferredView>
       {:else if nav.view === "brain" || nav.view === "config"}
-        <Knowledge {now} />
-      {:else if nav.view === "hive"}
-        <Workspace {now} />
+        <DeferredView name="Knowledge" load={loadKnowledge}>
+          {#snippet children(Knowledge)}<Knowledge {now} />{/snippet}
+        </DeferredView>
       {:else if nav.view === "settings"}
-        <SettingsView />
+        <DeferredView name="Settings" load={loadSettings}>
+          {#snippet children(SettingsView)}<SettingsView />{/snippet}
+        </DeferredView>
+      {:else if nav.view === "overview" && !started}
+        <p role="status">Opening workspace…</p>
       {:else}
-        <Overview {status} {now} statusError={error} retryStatus={refresh} />
+        <DeferredView name="Overview" load={loadOverview}>
+          {#snippet children(Overview)}<Overview {status} {now} statusError={error} retryStatus={refresh} />{/snippet}
+        </DeferredView>
       {/if}
 
         </div>
@@ -219,7 +232,7 @@
             reading files {sc.done.toLocaleString()}/{sc.total.toLocaleString()}
             <span class="bar"><i style:width="{sc.total ? (100 * sc.done) / sc.total : 0}%"></i></span>
           </span>
-        {:else if status?.lastScan}<span>last scan {clock(status.lastScan)}</span>{/if}
+        {:else if status?.lastScan}<span class="last-scan">last scan {clock(status.lastScan)}</span>{/if}
         {#if keys.pending}<span class="seq" aria-live="polite"><kbd>{keys.pending}</kbd> …</span>{/if}
         {#if nav.note}<span role="status">{nav.note}</span>{/if}
         {#if status?.notice}<span class="warn" role="status">⚠ {status.notice}</span>{/if}
@@ -261,8 +274,9 @@
      above pinned navigation and overlays, below the global palette. */
   .view-stage:has(:global([role="dialog"][aria-modal="true"])) { z-index: 40; }
   .view-content { position: relative; z-index: 1; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .status { height: calc(26px * var(--ui-scale)); flex: none; display: flex; align-items: center; gap: var(--sp-9); padding: 0 var(--sp-6); background: var(--bg-sidebar);
-    border-top: 1px solid var(--border-soft); color: var(--text-faint); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; }
+  .status { min-height: calc(26px * var(--ui-scale)); flex: none; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-9); padding: 0 var(--sp-6); background: var(--bg-sidebar);
+    border-top: 1px solid var(--border-soft); color: var(--text-faint); font-size: var(--fs-xs); container-type: inline-size; }
+  .status [role="status"] { overflow-wrap: anywhere; }
   .termnote { position: absolute; right: var(--sp-8); bottom: var(--sp-6); z-index: 5; padding: var(--sp-2) var(--sp-5); border-radius: var(--r-md);
     background: var(--bg-raised); color: var(--text-dim); border: 1px solid var(--border); font-size: var(--fs-xs); pointer-events: none; }
   .okc { color: var(--text-dim); display: inline-flex; align-items: center; gap: var(--sp-3); }
@@ -270,9 +284,9 @@
   .scan { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--text-dim); font-variant-numeric: tabular-nums; }
   .scan .bar { width: var(--sp-20); height: var(--sp-2); border-radius: var(--r-sm); background: var(--bg-raised); overflow: hidden; }
   .scan .bar i { display: block; height: 100%; background: var(--accent); }
-  /* In a narrow tile the status line keeps what matters and drops the rest
-     whole, never cut mid-word. */
-  .status { container-type: inline-size; }
+  @container (max-width: 620px) {
+    .last-scan, .okc:has(~ [role="status"], ~ .warnlink) { display: none; }
+  }
   .end { margin-left: auto; display: flex; gap: var(--sp-9); align-items: center; }
   .seq { color: var(--text-dim); }
   .warnlink, .keyhint { all: unset; cursor: pointer; color: var(--text-faint); }
