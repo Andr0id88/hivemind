@@ -8,15 +8,10 @@ package tasks
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Andr0id88/hivemind/internal/diffscan"
-	"github.com/Andr0id88/hivemind/internal/userconfig"
-	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +21,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Andr0id88/hivemind/internal/diffscan"
+	"github.com/Andr0id88/hivemind/internal/userconfig"
 )
 
 type State string
@@ -441,6 +439,14 @@ func onBranch(t Task) error {
 	return nil
 }
 
+// A user's status.showUntrackedFiles preference must never hide work from
+// the diff, merge guard or discard review. Porcelain v2 includes staged blob
+// IDs. NUL separators preserve literal paths, including tabs and newlines.
+func taskStatus(dir string, options ...string) (string, error) {
+	args := []string{"status", "--porcelain=v2", "-z", "--untracked-files=normal"}
+	return git(dir, append(args, options...)...)
+}
+
 // Diff is the task's work against where it started.
 type Diff struct {
 	Tip       string   `json:"tip"`       // the branch's commit: what a merge of this diff merges
@@ -489,7 +495,7 @@ func (s *Store) Diff(id string) (Diff, error) {
 		return Diff{}, err
 	}
 	d.Untracked = lines(out)
-	st, err := git(t.Worktree, "status", "--porcelain")
+	st, err := taskStatus(t.Worktree)
 	if err != nil {
 		return Diff{}, err
 	}
@@ -576,7 +582,7 @@ func (s *Store) Merge(id, seen string) (Result, error) {
 	if err := onBranch(t); err != nil {
 		return Result{}, err
 	}
-	st, err := git(t.Worktree, "status", "--porcelain")
+	st, err := taskStatus(t.Worktree)
 	if err != nil {
 		return Result{}, err
 	}
@@ -701,217 +707,4 @@ func (s *Store) Merge(id, seen string) (Result, error) {
 		x.FinalTaskSHA, x.IntegrationSHA = integration.TaskSHA, integration.ResultSHA
 		x.State, x.Note, x.Leftover, x.Ended, x.Langs = Merged, note, leftover, time.Now(), langs
 	})
-}
-
-// Loss is what discarding a task throws away, and a fingerprint of it: a
-// discard of anything else (an agent committed since) is refused.
-type Loss struct {
-	Commits     []string `json:"commits"`     // on the task's branch only
-	Uncommitted []string `json:"uncommitted"` // changed or new files in its worktree
-	Ignored     []string `json:"ignored"`     // files git ignores (.env, build output), removed with the worktree
-	Fingerprint string   `json:"fingerprint"`
-}
-
-// Losses fails rather than say "nothing" when git cannot tell.
-func (s *Store) Losses(id string) (Loss, error) {
-	t, err := s.Get(id)
-	if err != nil {
-		return Loss{}, err
-	}
-	var l Loss
-	tip, err := git(t.Repo, "rev-parse", "refs/heads/"+t.Branch)
-	if err != nil {
-		return Loss{}, err
-	}
-	out, err := git(t.Repo, "log", "--format=%h %s", "refs/heads/"+t.Branch, "--not", "refs/heads/"+t.Base)
-	if err != nil {
-		return Loss{}, fmt.Errorf("cannot tell what is on %s and nowhere else: %v", t.Branch, err)
-	}
-	l.Commits = lines(out)
-	status := ""
-	if _, err := os.Stat(t.Worktree); err == nil {
-		if status, err = git(t.Worktree, "status", "--porcelain", "--ignored"); err != nil {
-			return Loss{}, err
-		}
-		for _, line := range lines(status) {
-			switch {
-			case len(line) <= 3:
-			case strings.HasPrefix(line, "!! "):
-				l.Ignored = append(l.Ignored, line[3:])
-			default:
-				l.Uncommitted = append(l.Uncommitted, line[3:])
-			}
-		}
-	}
-	h := sha256.New()
-	// Review authority belongs to this retained task, not just identical Git
-	// contents in another branch. JSON keeps path/branch boundaries unambiguous.
-	identity, _ := json.Marshal([]string{t.ID, t.Repo, t.Worktree, t.Branch, t.Base, t.BaseCommit})
-	h.Write(identity)
-	io.WriteString(h, "\n"+tip+"\n"+status+"\n")
-	if len(l.Uncommitted) > 0 {
-		if err := hashDirty(h, t.Worktree); err != nil {
-			return Loss{}, err
-		}
-	}
-	for _, p := range l.Ignored {
-		if err := hashIgnored(h, t.Worktree, p); err != nil {
-			return Loss{}, err
-		}
-	}
-	l.Fingerprint = hex.EncodeToString(h.Sum(nil)[:8])
-	return l, nil
-}
-
-// ignoredWalk bounds how many entries of ignored directories are looked at:
-// a dependency tree can hold hundreds of thousands. Past it, only a change
-// in the first ones is noticed.
-const ignoredWalk = 100_000
-
-// hashIgnored adds the name, size and modification time of everything
-// under an ignored path, not its content: ignored trees are often large,
-// and a write changes the time.
-func hashIgnored(h io.Writer, worktree, path string) error {
-	root := filepath.Join(worktree, strings.TrimSuffix(path, "/"))
-	n := 0
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			fmt.Fprintf(h, "%s unreadable\x00", p)
-			return nil
-		}
-		if n++; n > ignoredWalk {
-			return filepath.SkipAll
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(worktree, p)
-		fmt.Fprintf(h, "%s %o %d %d\x00", rel, info.Mode(), info.Size(), info.ModTime().UnixNano())
-		return nil
-	})
-	return err
-}
-
-// hashDirty adds what each changed or new file in a worktree holds, file by
-// file (an untracked directory listed as one), so a further edit to a file
-// already dirty changes the fingerprint though its status line does not.
-func hashDirty(h io.Writer, worktree string) error {
-	out, err := git(worktree, "status", "--porcelain", "-z", "--untracked-files=all")
-	if err != nil {
-		return err
-	}
-	entries := strings.Split(out, "\x00")
-	for i := 0; i < len(entries); i++ {
-		e := entries[i]
-		if len(e) < 4 {
-			continue
-		}
-		if e[0] == 'R' || e[0] == 'C' {
-			i++ // -z puts a rename's source in the next entry
-		}
-		path := e[3:]
-		fmt.Fprintf(h, "%s\x00", path)
-		full := filepath.Join(worktree, path)
-		st, err := os.Lstat(full)
-		switch {
-		case err != nil:
-			io.WriteString(h, "gone\x00")
-		case st.Mode()&os.ModeSymlink != 0:
-			target, _ := os.Readlink(full)
-			fmt.Fprintf(h, "link %s\x00", target)
-		case st.Mode().IsRegular():
-			f, err := os.Open(full)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(h, "file %o %d\x00", st.Mode().Perm(), st.Size())
-			_, err = io.Copy(h, f)
-			f.Close()
-			if err != nil {
-				return err
-			}
-		default:
-			fmt.Fprintf(h, "other %s\x00", st.Mode().Type())
-		}
-	}
-	return nil
-}
-
-// Discard removes the worktree, uncommitted work included, and deletes the
-// branch. fingerprint is what the user saw in Losses; it must still hold.
-// Only a hive/ branch and a worktree Hivemind made, registered to that
-// branch, are ever removed.
-func (s *Store) Discard(id, fingerprint string) error {
-	t, err := s.Get(id)
-	if err != nil {
-		return err
-	}
-	checkLock, err := s.checkLock(t)
-	if err != nil {
-		return err
-	}
-	defer unlockCheck(checkLock)
-	t, err = s.refreshOperationTask(t)
-	if err != nil {
-		return err
-	}
-	if t.State != Active && !t.Leftover {
-		return fmt.Errorf("task is %s", t.State)
-	}
-	if !s.owns(t.Worktree) {
-		return fmt.Errorf("%s is not one of Hivemind's worktrees; refusing to remove it", t.Worktree)
-	}
-	if !strings.HasPrefix(t.Branch, "hive/") {
-		return fmt.Errorf("%s is not a task branch; refusing to delete it", t.Branch)
-	}
-	l, err := s.Losses(id)
-	if err != nil {
-		return err
-	}
-	if l.Fingerprint != fingerprint {
-		return errors.New("the task has changed since you looked at what discarding loses; look again")
-	}
-	var langs []string
-	if t.State == Active {
-		langs = Langs(changedFiles(t)) // before the worktree goes
-	}
-	if _, err := os.Stat(t.Worktree); err == nil {
-		ws, err := worktrees(t.Repo)
-		if err != nil {
-			return err
-		}
-		registered := false
-		for _, w := range ws {
-			registered = registered || (w.path == t.Worktree && w.branch == t.Branch)
-		}
-		if !registered {
-			return fmt.Errorf("%s is not the worktree of %s; refusing to remove it", t.Worktree, t.Branch)
-		}
-		if _, err := git(t.Repo, "worktree", "remove", "--force", t.Worktree); err != nil {
-			return err
-		}
-	} else {
-		git(t.Repo, "worktree", "prune")
-	}
-	if _, err := git(t.Repo, "branch", "-D", t.Branch); err != nil && !strings.Contains(err.Error(), "not found") {
-		return err
-	}
-	return s.update(id, func(x *Task) {
-		if x.State == Active {
-			x.State, x.Ended, x.Langs = Discarded, time.Now(), langs
-		}
-		x.Leftover = false
-	})
-}
-
-// owns reports whether path is a worktree Hivemind made: directly in its
-// worktrees directory. A record pointing anywhere else is not acted on.
-func (s *Store) owns(path string) bool {
-	root, err := filepath.Abs(filepath.Join(s.dir, "worktrees"))
-	if err != nil {
-		return false
-	}
-	p, err := filepath.Abs(path)
-	return err == nil && filepath.Dir(p) == root && filepath.Base(p) != "." && filepath.Base(p) != ".."
 }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func checkpointFixture(t *testing.T) (*Store, Task) {
@@ -172,7 +173,6 @@ func TestCheckpointCorruptionFailsClosed(t *testing.T) {
 	}
 	path := filepath.Join(s.checkpointDir(task), cp.ID+".json")
 	b, _ := os.ReadFile(path)
-	b = bytes.Replace(b, []byte(`"Kind":"manual"`), []byte(`"Kind":"manual"`), 1)
 	b = bytes.Replace(b, []byte(`b25lCg==`), []byte(`dHdvCg==`), 1)
 	os.WriteFile(path, b, 0600)
 	if _, e = s.ReviewCheckpoint(task.ID, cp.ID); e == nil {
@@ -474,5 +474,86 @@ func TestCheckpointRetainsIndexedBlobAfterGarbageCollection(t *testing.T) {
 	}
 	if got := run(t, task.Worktree, "git", "show", ":a.txt"); got != "staged and never committed" {
 		t.Fatalf("indexed bytes lost after GC: %q", got)
+	}
+}
+
+func TestCheckpointRestoreRequiresReviewOfSelectedSnapshot(t *testing.T) {
+	s, task := checkpointFixture(t)
+	first, err := s.SaveCheckpoint(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCP(t, task, "a.txt", "other checkpoint")
+	other, err := s.SaveCheckpoint(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCP(t, task, "a.txt", "current")
+	review, err := s.ReviewCheckpoint(task.ID, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.RestoreCheckpoint(task.ID, other.ID, review.Revision, func(string) error { return nil })
+	if err == nil || result.Backup != "" {
+		t.Errorf("accepted revision for a different checkpoint: %+v, %v", result, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(task.Worktree, "a.txt")); err != nil || string(got) != "current" {
+		t.Errorf("file changed to %q, %v", got, err)
+	}
+}
+
+func TestCheckpointReviewReportsIndexDiffFailure(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	saved := checkpointRecord{State: checkpointState{Index: []byte("saved"), IndexEntries: "saved"}}
+	current := checkpointState{Index: []byte("current"), IndexEntries: "current"}
+	if _, err := checkpointReview(saved, current); err == nil {
+		t.Fatal("review silently omitted the changed index")
+	}
+}
+
+func TestCheckpointKeepsOriginalIndexBlobsWithReplacementRefs(t *testing.T) {
+	_, task := checkpointFixture(t)
+	original := run(t, task.Worktree, "git", "rev-parse", ":a.txt")
+	writeCP(t, task, "empty", "")
+	writeCP(t, task, "copy", "one\n")
+	writeCP(t, task, "binary", "\x00\xff\n")
+	run(t, task.Worktree, "git", "add", "empty", "copy", "binary")
+	other := run(t, task.Worktree, "git", "rev-parse", ":binary")
+	empty := run(t, task.Worktree, "git", "rev-parse", ":empty")
+	run(t, task.Worktree, "git", "replace", original, other)
+	state, err := captureCheckpoint(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := state.Blobs[empty]; !ok || len(got) != 0 || len(state.Blobs) != 3 || string(state.Blobs[original]) != "one\n" || string(state.Blobs[other]) != "\x00\xff\n" {
+		t.Fatalf("bytes cannot recreate the original index after GC: %q", state.Blobs)
+	}
+}
+
+func TestCheckpointCaptureManyFiles(t *testing.T) {
+	_, task := checkpointFixture(t)
+	for i := range 250 {
+		writeCP(t, task, fmt.Sprintf("file%d", i), fmt.Sprintf("content%d\n", i))
+	}
+	run(t, task.Worktree, "git", "add", ".")
+	started := time.Now()
+	state, err := captureCheckpoint(task)
+	t.Logf("251 files: %v", time.Since(started))
+	if err != nil || len(state.Blobs) != 251 || len(state.Files) != 251 {
+		t.Fatalf("captured %d blobs and %d files: %v", len(state.Blobs), len(state.Files), err)
+	}
+}
+
+func TestCheckpointMissingIndexBlobCannotBePublished(t *testing.T) {
+	s, task := checkpointFixture(t)
+	id := run(t, task.Worktree, "git", "rev-parse", ":a.txt")
+	// A staged object that does not exist makes cat-file --batch print a
+	// missing entry and exit successfully.
+	run(t, task.Worktree, "git", "update-index", "--add", "--cacheinfo", "100644,"+strings.Repeat("1", len(id))+",missing")
+	if _, err := s.SaveCheckpoint(task.ID); err == nil {
+		t.Fatal("checkpoint accepted a missing index blob")
+	}
+	if list, err := s.Checkpoints(task.ID); err != nil || len(list) != 0 {
+		t.Fatalf("published a partial checkpoint: %v, %v", list, err)
 	}
 }

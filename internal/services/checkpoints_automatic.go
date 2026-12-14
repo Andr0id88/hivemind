@@ -216,14 +216,14 @@ func (s *CheckpointService) StartAutomatic(id, token string) (tasks.Task, error)
 		return t, e
 	}
 	if configuration != saved.ConfigurationRevision {
-		return t, errors.New("Claude hook configuration changed; review again")
+		return t, errors.New("the Claude hook configuration changed. Review it again")
 	}
 	claudeRevision, e := automaticExecutableRevision(saved.ClaudeExecutable)
 	if e != nil {
 		return t, e
 	}
 	if claudeRevision != saved.ClaudeRevision {
-		return t, errors.New("Claude executable changed; review again")
+		return t, errors.New("the Claude executable changed. Review it again")
 	}
 	if e = checkpointhook.Probe(saved.Executable); e != nil {
 		return t, e
