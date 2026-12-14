@@ -192,7 +192,13 @@ func TestDiffTooLongSaysSo(t *testing.T) {
 func TestAppendRule(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "CLAUDE.md")
-	os.WriteFile(p, []byte("# Rules\n\n- Be brief."), 0o640)
+	if err := os.WriteFile(p, []byte("# Rules\n\n- Be brief."), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	// A restrictive umask can strip the group bit during creation.
+	if err := os.Chmod(p, 0o640); err != nil {
+		t.Fatal(err)
+	}
 	preview, err := AppendPreview(p, "- Never kubectl apply on mgmt clusters.")
 	if err != nil {
 		t.Fatal(err)

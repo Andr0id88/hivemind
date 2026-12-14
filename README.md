@@ -132,14 +132,21 @@ The local proxy forwards model requests to the upstream service.
 
 ### From a release
 
-Download `hivemind-VERSION-linux-ARCH.tar.gz` and `checksums.txt` from the
-[Releases](https://github.com/Andr0id88/hivemind/releases) page, verify, and
-unpack into a directory on your `PATH`:
+Download the Linux archive for your processor and `checksums.txt` from the
+same [release](https://github.com/Andr0id88/hivemind/releases). Use `amd64`
+for x86-64 or `arm64` for AArch64. In the download directory, replace
+`VERSION` and `ARCH` with the values from your archive name.
 
 ```sh
-sha256sum --check --ignore-missing checksums.txt
-tar -xzf hivemind-*-linux-*.tar.gz -C ~/.local/bin hive hivemind hivemind-server
+archive=hivemind-VERSION-linux-ARCH.tar.gz
+awk -v name="$archive" '$2 == name' checksums.txt | sha256sum --check - &&
+  mkdir -p "$HOME/.local/bin" &&
+  tar -xzf "$archive" -C "$HOME/.local/bin" hive hivemind hivemind-server
 ```
+
+If your shell does not find `hive`, add `$HOME/.local/bin` to your `PATH`.
+For the current shell, run `export PATH="$HOME/.local/bin:$PATH"`.
+Run `hive version` to confirm the installed version.
 
 The archive holds `hivemind` (the desktop app), `hivemind-server` (the
 browser version) and `hive` (the CLI). Keep the ones you want.

@@ -11,7 +11,13 @@ import (
 func TestConcurrentEditorsOnlyOneWins(t *testing.T) {
 	d := t.TempDir()
 	p := filepath.Join(d, "note.md")
-	os.WriteFile(p, []byte("start"), 0o640)
+	if err := os.WriteFile(p, []byte("start"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	// A restrictive umask can strip the group bit during creation.
+	if err := os.Chmod(p, 0o640); err != nil {
+		t.Fatal(err)
+	}
 	doc, err := ReadDocument(p)
 	if err != nil {
 		t.Fatal(err)
