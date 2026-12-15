@@ -55,11 +55,7 @@ jobs:
       # Wails links the desktop window against GTK 4 and WebKitGTK 6.
       - name: GUI build dependencies
         run: |
-          # Avoid the Azure mirror's intermittent slow downloads on hosted runners.
-          for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list /etc/apt/apt-mirrors*.txt; do
-            [ -f "$source" ] || continue
-            sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$source"
-          done
+          bash .github/scripts/prepare-apt.sh
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
       - uses: actions/setup-go@v7
