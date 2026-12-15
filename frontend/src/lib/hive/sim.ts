@@ -21,9 +21,9 @@ export const LEVELS: Record<Level, LevelParams> = {
 
 export interface Session { session: string; agent: string; project: string; state: string }
 /** spawn: 0 under the floor to 1 standing; flash: 1 just flashed, fading. */
-export interface HiveNode extends Session { slot: number; spawn: number; leaving: boolean; flash: number; flashAgent: string }
+export interface HiveNode extends Session { slot: number; spawn: number; leaving: boolean; flash: number; }
 /** Light on its way along a tube, d of len picture pixels; agent "" is the hive's own blue. */
-export interface Light { slot: number; tube: number; d: number; len: number; speed: number; agent: string; strength: number }
+export interface Light { slot: number; tube: number; d: number; len: number; speed: number; agent: string; strength: number; reverse: boolean }
 
 /** Lights at once, at most: a burst of activity stays light. */
 export const MAX_LIGHTS = 48;
@@ -40,7 +40,9 @@ export class Hive {
   /** The logo's shine: 0..1 while one sweeps, -1 between. */
   shine = -1;
   private rng: () => number;
-  private beatIn: number;
+  /** Seconds since an agent-wide token change that cannot be assigned to one session. */
+  sharedAge = Infinity;
+  private sharedAgents = new Set<string>();
   private shineIn = 2;
   private due = new Map<string, number>();
   /** Slots of sessions that left, kept for them a minute: one that drops out
@@ -49,7 +51,6 @@ export class Hive {
 
   constructor(rng: () => number = Math.random) {
     this.rng = rng;
-    this.beatIn = 1 + rng() * 2;
   }
 
   /** Off, or Reduce motion: nodes come and go at once, nothing moves. */
@@ -60,13 +61,27 @@ export class Hive {
    *  connected worker displays, or the core's enabled heartbeat. */
   get animating(): boolean {
     if (this.still) return false;
-    return this.heartbeat || this.lights.length > 0 || this.shine >= 0 || this.nodes.length > 0;
+    return this.heartbeat || this.sharedAge < 2 || this.lights.length > 0 || this.shine >= 0 || this.nodes.length > 0;
+  }
+
+  get fps(): number {
+    const active = this.sharedAge < 2 || this.lights.length > 0 ||
+      this.nodes.some(n => busy(n.state) || n.flash > 0 || n.leaving || n.spawn < 1);
+    const fps = LEVELS[this.level].fps;
+    return active ? fps : Math.min(fps, 7);
   }
 
   /** Takes the running sessions. True when something drawn changed. */
   sync(sessions: Session[]): boolean {
     let changed = false;
     const live = new Map(sessions.map((s) => [s.session, s]));
+    // Totals include sessions outside the twelve visible sockets.
+    this.sharedAgents.clear();
+    const agents = new Set<string>();
+    for (const {agent} of live.values()) {
+      if (agents.has(agent)) this.sharedAgents.add(agent);
+      agents.add(agent);
+    }
     for (const n of this.nodes) {
       const s = live.get(n.session);
       if (!s) { if (!n.leaving) { n.leaving = true; changed = true; } continue; }
@@ -90,7 +105,7 @@ export class Hive {
       if (slot >= SLOTS.length) slot = free(new Set());
       if (slot >= SLOTS.length) { this.overflow++; continue; }
       used.add(slot);
-      this.nodes.push({ ...s, slot, spawn: this.still ? 1 : 0, leaving: false, flash: 0, flashAgent: "" });
+      this.nodes.push({ ...s, slot, spawn: this.still ? 1 : 0, leaving: false, flash: 0 });
       changed = true;
     }
     return changed || previousOverflow !== this.overflow;
@@ -103,29 +118,29 @@ export class Hive {
     this.nodes = this.nodes.filter((n) => !n.leaving);
     for (const n of this.nodes) { n.spawn = 1; n.flash = 0; }
     this.lights = [];
+    this.sharedAge = Infinity;
     this.shine = -1;
     return before !== this.nodes.length || rising;
   }
 
-  /** Activity: a token jump bursts along one of that agent's cables; a
-   *  finished turn flashes its node. Waits come with the session's state. */
+  /** Agent totals can identify a cable only when there is one matching session. */
   apply(p: Pulse) {
     if (this.still) return;
     if (p.kind === "spark") {
-      const mine = this.nodes.filter((n) => n.agent === p.agent && !n.leaving && n.spawn >= 1);
-      if (!mine.length) return;
-      const n = mine[Math.floor(this.rng() * mine.length)];
+      if (this.sharedAgents.has(p.agent)) { this.sharedAge = 0; return; }
+      const n = this.nodes.find(n => n.agent === p.agent && !n.leaving && n.spawn >= 1);
+      if (!n) return;
       this.send(n.slot, p.agent, p.strength, 320 * LEVELS[this.level].speed * (1.4 + p.strength * 0.6));
     } else if (p.kind === "ring") {
       const n = this.nodes.find((x) => x.session === p.session);
-      if (n) { n.flash = 1; n.flashAgent = p.agent; }
+      if (n) n.flash = 1;
     }
   }
 
   private send(slot: number, agent: string, strength: number, speed: number) {
     if (this.lights.length >= MAX_LIGHTS) return;
-    const tube = Math.floor(this.rng() * 4);
-    this.lights.push({ slot, tube, d: 0, len: lengthOf(tubes(slot)[tube]), speed, agent, strength });
+    const tube = 1;
+    this.lights.push({ slot, tube, d: 0, len: lengthOf(tubes(slot)[tube]), speed, agent, strength, reverse: false });
     this.sent++;
   }
 
@@ -148,13 +163,7 @@ export class Hive {
     const standing = new Set(this.nodes.filter((n) => !n.leaving).map((n) => n.slot));
     this.lights = this.lights.filter((l) => standing.has(l.slot));
     const ready = this.nodes.filter((n) => !n.leaving && n.spawn >= 1);
-    if (this.heartbeat && ready.length) {
-      this.beatIn -= dt;
-      if (this.beatIn <= 0) {
-        this.beatIn = L.beat * (0.6 + r() * 0.8);
-        this.send(ready[Math.floor(r() * ready.length)].slot, "", 0.5, 260 * L.speed);
-      }
-    }
+    this.sharedAge += dt;
     for (const n of ready) {
       if (!busy(n.state)) continue;
       const left = (this.due.get(n.session) ?? r() * L.flow) - dt;
@@ -162,10 +171,16 @@ export class Hive {
       this.due.set(n.session, left <= 0 ? L.flow * (0.7 + r() * 0.6) : left);
     }
     for (const l of this.lights) {
-      l.d += l.speed * dt;
-      if (l.d >= l.len) {
+      // Short cables need enough frames for the tapered tail to be visible.
+      l.d += Math.min(l.speed, l.len * 1.45 * L.speed) * dt;
+      if (l.d >= l.len && !l.reverse) {
         const n = this.nodes.find((x) => x.slot === l.slot && !x.leaving);
-        if (n && n.flash < 0.7) { n.flash = 0.7; n.flashAgent = l.agent; }
+        if (n && n.flash < 0.7) n.flash = 0.7;
+        // Reuse this light for a short reply on a neighbouring fibre.
+        l.reverse = true;
+        l.tube = 2;
+        l.d = 0;
+        l.len = lengthOf(tubes(l.slot)[l.tube]);
       }
     }
     this.lights = this.lights.filter((l) => l.d < l.len);

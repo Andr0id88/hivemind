@@ -10,6 +10,7 @@ import { AGENTS } from "./agents";
 import { osc52Clipboard, osc52Text } from "./osc52";
 import { Events } from "@wailsio/runtime";
 import { errText, service } from "./api/rpc";
+import { watchReading } from "./hive/reading";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -312,12 +313,17 @@ class Terminals {
     return true;
   }
 
-  /** Puts the keyboard in the terminal on show; false when none is open. */
+  watchBackdrop(id: string, layer: HTMLCanvasElement) {
+    const t = this.terms.get(id);
+    if (t) return watchReading(t.term, layer);
+  }
+
   urlText(scrollback = false): string {
     const term = this.terms.get(this.active)?.term;
     return term ? terminalURLText(term.buffer.active, term.rows, scrollback) : "";
   }
 
+  /** Puts the keyboard in the terminal on show; false when none is open. */
   focusActive(): boolean {
     const t = this.terms.get(this.active);
     if (!t?.term.element?.isConnected) return false;

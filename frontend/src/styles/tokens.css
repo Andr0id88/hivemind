@@ -19,7 +19,30 @@
   --hive-led: #7fb2ff; --hive-bg-centre: #080c12; --hive-bg-edge: #040506; --hive-vignette: rgba(0, 0, 0, 0.6);
   --hive-tube-shadow: #030507; --hive-tube: #2a313b; --hive-tube-light: #435165; --hive-tube-shine: #7c8da2;
   --hive-backdrop: #000000; --hive-sheen: #0b1116;
-  --hive-metal-depth: 2.25;
+  /* Light sources and materials in the live terminal artwork. */
+  --hive-ice: #77cfff;
+  --hive-blue: #289bff;
+  --hive-amber: #ffb55b;
+  --hive-codex: #4df5c5;
+  --hive-opencode: #ffdb6e;
+  --hive-gemini: #62bfff;
+  --hive-claude: #ff955a;
+  --hive-copilot: #b1a1ff;
+  --hive-casing: #010306;
+  --hive-rubber: #1c2b39;
+  --hive-cord: #293c4d;
+  --hive-ridge: #688194;
+  --hive-trough: #111a25;
+  --hive-seam: #4d7c9c;
+  --hive-horizon: #0b1d30;
+  --hive-surface: #122032;
+  --hive-reflection: #1a4462;
+  --hive-bounce: #2060a8;
+  --hive-steel: #addef9;
+  --hive-frost: #ddfaff;
+  --hive-standby: #b5c4d0;
+  --hive-light: #e4f6ff;
+  --hive-metal-depth: 1.81;
   --hive-rain: #559e8c; --hive-rain-head: #b0d8ce;
   /* RGB channels shared by the rubber shading and its transparent plug joins. */
   --hive-rubber-1: 16, 21, 25; --hive-rubber-2: 22, 28, 33; --hive-rubber-3: 28, 36, 42;
@@ -84,9 +107,7 @@
   --shadow-menu-selected:inset 2px 0 #93c5dc;
   --menu-row-h:calc(44px * var(--ui-scale) * var(--density));
   --fs-dialog-title:calc(19px * var(--ui-scale));
-  --hive-reading-mask:linear-gradient(90deg,transparent 5%,rgba(0,0,0,.13) 32%,rgba(0,0,0,.73) 57%,#000000 77%);
-  --hive-focus-x:68%; --hive-focus-y:48%;
-  --hive-scene-stops:#000000 35%,rgba(0,0,0,.8) 80%,rgba(0,0,0,.67) 130%;
+  --hive-reading-mask:linear-gradient(90deg,transparent 29%,rgba(0,0,0,.22) 35%,rgba(0,0,0,.85) 43%,#000000 52%);
   --surface-panel:linear-gradient(150deg,rgba(206,219,231,.045),transparent 45%),var(--bg-panel);
   --text-section:#c1cdd5;
   --surface-stat:linear-gradient(120deg,rgba(196,215,229,.055),transparent 65%),var(--bg-panel);

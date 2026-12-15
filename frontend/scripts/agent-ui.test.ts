@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { AGENTS, HEADLESS_UNAVAILABLE, headlessMode } from "../src/lib/agents.ts";
+import { readLighting } from "../src/lib/hive/materials.ts";
 import { partnerOrder } from "../src/lib/partners.ts";
 import { agentChoices } from "../src/lib/new-terminal.ts";
 
@@ -29,7 +30,13 @@ test("every agent has a colour token, checked for contrast", () => {
     assert.ok(contrast.includes(`"agent-${id}"`), `contrast.mjs checks agent-${id}`);
   }
   assert.match(tokens, /--agent-gemini: #4285f4;/);
-  assert.match(read("../src/lib/hive/render.ts"), /AGENTS\.map\(\(a\) => \[a\.id, v\(`--agent-\$\{a\.id\}`\)\]\)/, "the hive scene colours every agent");
+  const colours = new Map(Array.from(tokens.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/g), m => [m[1], m[2]]));
+  const ink = readLighting({ getPropertyValue: key => colours.get(key) ?? "" });
+  for (const id of ids) {
+    assert.equal(ink.agent(id), colours.get("--hive-" + id) ?? colours.get("--agent-" + id), id);
+    assert.notEqual(ink.agent(id), ink.ice, "recognised agents have individual colours");
+  }
+  assert.equal(ink.agent("unknown"), ink.ice);
 });
 
 test("the Agent menu offers every other agent, another vendor first, a manual one last", () => {

@@ -112,3 +112,9 @@ test("tiny and zero-sized viewports give finite positive fits", () => {
     const f = fit([0, 1, 2], w, h); assert.ok(Number.isFinite(f.k) && f.k > 0 && Number.isFinite(f.cx) && Number.isFinite(f.cy));
   }
 });
+
+test("the bottom worker's cables clear the wordmark", () => {
+  for (const route of tubes(9)) for (const [x,y] of samples(route)) {
+    if (y > 151 && y < 211) assert.ok(x < -133, "cable runs over the lettering");
+  }
+});

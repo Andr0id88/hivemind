@@ -18,8 +18,8 @@ export const HUB_OUTLINE: Pt[] = [[0, -170], [164, -100], [176, -12], [190, 11],
 // Stable slots prevent existing agents changing sockets as others come and go.
 // The outer ring is tighter horizontally to leave the terminal's left side clear.
 export const SLOTS: { node: Pt }[] = ([
-  [-58, -265], [282, -185], [358, 75], [200, 290], [-325, 180], [-330, -120],
-  [224, -453], [540, -110], [450, 311], [-110, 467], [-520, 46], [-320, -390],
+  [-100, -252], [255, -176], [337, 65], [239, 301], [-302, 186], [-314, -89],
+  [169, -380], [513, -92], [442, 267], [-158, 378], [-512, 50], [-330, -330],
 ] as Pt[]).map(node => ({ node }));
 const TUBES = [-10.5, -3.5, 3.5, 10.5];
 const tubeCache = new Map<number, Pt[][]>();
@@ -68,7 +68,12 @@ function buildTubes(slot: number): Pt[][] {
     const b: Pt = [end[0] + ndir[0] * Math.min(52, distance * .32), end[1] + ndir[1] * Math.min(52, distance * .32)];
     const result: Pt[] = [];
     const cubic = (s: Pt, c1: Pt, c2: Pt, e: Pt) => { for (let j = result.length ? 1 : 0; j <= 32; j++) { const t = j / 32, u = 1 - t; result.push([u * u * u * s[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * e[0], u * u * u * s[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * e[1]]); } };
-    if (slot === 7) {
+    if (slot === 9) {
+      // Leave a clear lane beside the classic wordmark.
+      const via: Pt = [-163 + o, 194];
+      cubic(start, [start[0] - 63, start[1] + 47], [via[0], 135], via);
+      cubic(via, [via[0], 236], b, end);
+    } else if (slot === 7) {
       const via: Pt = [330, -79 + o];
       cubic(start, [start[0] + 78, start[1] + 50], [via[0] - 80, via[1]], via);
       cubic(via, [via[0] + 80, via[1]], b, end);
@@ -127,8 +132,10 @@ export function extent(slots: number[]): [number, number, number, number] {
 
 /** Reserve a quiet text column; keep the entire scene inside the viewport. */
 export function fit(slots: number[], w: number, h: number): Fit {
-  const [x0, y0, x1, y1] = extent(slots), m = 24, left = w * .40;
-  const k = Math.max(.02, Math.min((w - left - m) / (x1 - x0), (h - 2 * m) / (y1 - y0), Math.min(w / 1500, h / 940) * 1.1));
-  return { k, cx: left - x0 * k + Math.max(0, w - left - m - (x1 - x0) * k), cy: h * .5 - (y0 + y1) * k * .5 };
+  const [x0, y0, x1, y1] = extent(slots);
+  const left = w < 600 ? 0 : w * .40;
+  const margin = Math.max(24, Math.min(h, w - left) * .04);
+  const k = Math.max(.02, Math.min((w - left - 2 * margin) / (x1 - x0), (h - 2 * margin) / (y1 - y0), Math.min(w / 1500, h / 940) * 1.1));
+  return { k, cx: (left + w - (x0 + x1) * k) / 2, cy: (h - (y0 + y1) * k) / 2 };
 }
 export const toScreen = (f: Fit, [x, y]: Pt): Pt => [f.cx + x * f.k, f.cy + y * f.k];

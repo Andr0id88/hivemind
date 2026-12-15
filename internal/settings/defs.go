@@ -165,7 +165,7 @@ var defs = []Def{
 		Help:    "Pulse and Matrix reveal light the name beneath the hub's threads; Classic places it below the hub. Hivemind logo shows or hides it; animation Off and Reduce motion keep it still."},
 	{Key: "terminal.hive_heartbeat", Group: "Terminals", Label: "Idle heartbeat", Kind: Bool, Default: true,
 		When: "terminal.background=live",
-		Help: "Now and then the hive's own blue light runs out to a node, also while no agent works."},
+		Help: "Keep a slow blue pulse in the hub when agents are idle. The cables stay dark until a session is active."},
 	{Key: "terminal.confirm_close", Group: "Terminals", Label: "Ask before closing", Kind: Enum, Default: "running",
 		Choices: []Choice{{"never", "Never"}, {"running", "When something runs"}, {"always", "Always"}},
 		Help:    "A workspace tab only detaches, so it is never asked about."},

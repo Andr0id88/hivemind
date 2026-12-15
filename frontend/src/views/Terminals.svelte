@@ -21,6 +21,7 @@
   import { wordmarkStyle } from "../lib/hive/wordmark";
 
   let host: HTMLDivElement | undefined = $state();
+  let reading: HTMLCanvasElement | undefined = $state();
   let dropping = $state(false);
   const paste = $derived(terminals.paste);
   const background = $derived(settings.get<string>("terminal.background", "live"));
@@ -85,6 +86,10 @@
     }
   });
 
+  $effect(() => {
+    if (reading && terminals.active) return terminals.watchBackdrop(terminals.active, reading);
+  });
+
   // The close question takes the keyboard: Enter closes, Esc goes back to
   // the terminal. A tick later, after the terminal's own focus on show.
   let confirmBox: HTMLDivElement | undefined = $state();
@@ -145,6 +150,7 @@
       <div class="backdrop live" aria-hidden="true" style="opacity: {artOpacity}">
         <LiveHive level={motion} names={hiveNames} logo={hiveLogo} wordmark={hiveWordmark} heartbeat={hiveHeartbeat} paused={popups.count > 0 || !!terminals.closing} />
       </div>
+      <canvas class="reading" aria-hidden="true" bind:this={reading}></canvas>
     {:else if backdrop === "picture" || backdrop === "image"}
       <div class="backdrop" aria-hidden="true" style="--wallpaper-opacity: {artOpacity}">
         <img src={backdrop === "image" ? terminalWallpaper.src : PICTURE} alt="" draggable="false"
@@ -168,10 +174,12 @@
   .zoomnote { position: absolute; right: var(--sp-8); bottom: var(--sp-6); padding: var(--sp-2) var(--sp-5); border-radius: var(--r-md);
     background: var(--bg-raised); color: var(--text-dim); border: 1px solid var(--border); font: var(--fs-xs) var(--mono); pointer-events: none; }
   .start { margin-top: var(--sp-6); }
-  .terminal-surface { flex: 1; min-height: 0; position: relative; display: flex; background: var(--term-bg); overflow: hidden; isolation: isolate; }
+  .terminal-surface { container-type: inline-size; flex: 1; min-height: 0; position: relative; display: flex; background: var(--term-bg); overflow: hidden; isolation: isolate; }
   .terminal-surface.hidden { display: none; }
   .backdrop { position: absolute; inset: 0; z-index: 0; pointer-events: none; user-select: none; }
+  .reading { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .backdrop.live { mask-image: var(--hive-reading-mask); }
+  @container (width < 600px) { .backdrop.live { mask-image: none; } }
   .backdrop img { width: 100%; height: 100%; object-fit: cover; object-position: right top; opacity: var(--wallpaper-opacity); filter: var(--term-art-filter); }
   /* The inset is on .xterm, not the host: the fit addon sizes the terminal
      to the host's height, which with border-box includes the host's own

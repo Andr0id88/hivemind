@@ -13,7 +13,7 @@
   import wordUrl from "../assets/hive/wordmark.svg";
   import type { WordmarkStyle } from "./hive/wordmark";
   import { fit, type Fit } from "./hive/layout";
-  import { Hive, LEVELS, type Level, type Session } from "./hive/sim";
+  import { Hive, type Level, type Session } from "./hive/sim";
   import { HiveRenderer, type Sprites } from "./hive/render";
   import { onPulse, onSessions, sessions } from "./pulses";
   import { settings } from "./settings.svelte";
@@ -35,6 +35,8 @@
     const hive = new Hive();
     let f: Fit = { k: 1, cx: 0, cy: 0 };
     const reduced = () => document.documentElement.dataset.motion === "reduce";
+    let incoming = current();
+    hive.sync(incoming);
     const target = () => fit(hive.nodes.map((n) => n.slot), w, h);
     const look = () => ({ names, logo, wordmark });
 
@@ -46,25 +48,21 @@
     }
     function still() {
       if (!r || document.hidden || paused) { dirty = true; return; }
-      hive.sync(current()); hive.step(0); f = target();
+      hive.sync(incoming); hive.step(0); f = target();
       drawScene(); r.drawLight(hive, f, look(), performance.now());
     }
-    function drawScene() {
-      // Keep the soft falloff centred on the hub as sessions and viewport
-      // size change. Only the casing layer fades; activity stays distinct.
-      scene!.style.setProperty("--hive-focus-x", `${100 * f.cx / w}%`);
-      scene!.style.setProperty("--hive-focus-y", `${100 * f.cy / h}%`);
-      r!.drawScene(hive, f, look());
-    }
+    function drawScene() { r!.drawScene(hive, f, look()); }
     function tick(now: number) {
       frame = 0;
       if (!r || document.hidden || paused || hive.still) return;
-      const lv = LEVELS[hive.level];
+
       if (!last) nextAt = now;
-      const dt = Math.min(0.1, (now - (last || now)) / 1000);
+      const dt = Math.min(0.18, (now - (last || now)) / 1000);
       last = now;
-      let moved = hive.sync(current());
-      moved = hive.step(dt) || moved;
+      const before = hive.nodes.length;
+      let moved = hive.step(dt);
+      // A departing node holds its socket until it finishes sinking.
+      if (hive.overflow && hive.nodes.length < before) hive.sync(incoming);
       const to = target(), e = Math.min(1, dt * 4);
       if (Math.abs(to.k - f.k) > 1e-4 || Math.abs(to.cx - f.cx) > 0.3 || Math.abs(to.cy - f.cy) > 0.3) {
         f = { k: f.k + (to.k - f.k) * e, cx: f.cx + (to.cx - f.cx) * e, cy: f.cy + (to.cy - f.cy) * e };
@@ -82,7 +80,7 @@
       // with display refresh; leave a small allowance for that alignment.
       // Advance an absolute deadline so drawing time and timer jitter do not
       // accumulate into a slower animation. Never catch up with a burst.
-      nextAt = Math.max(nextAt + 1000 / lv.fps, now);
+      nextAt = Math.max(nextAt + 1000 / hive.fps, now);
       const delay = Math.max(0, nextAt - performance.now() - 2);
       timer = setTimeout(() => {
         timer = undefined;
@@ -104,8 +102,16 @@
 
     const ro = new ResizeObserver(() => { resize(); if (hive.still) still(); });
     ro.observe(scene!);
-    const offPulse = onPulse((p) => { hive.apply(p); wake(); });
-    const offSessions = onSessions(() => { if (hive.still) still(); else wake(); });
+    const offPulse = onPulse((p) => { if (!paused && !document.hidden) hive.apply(p); });
+    const offSessions = onSessions(() => {
+      incoming = current();
+      // A token update can follow the inbox before the next animation frame.
+      // Route it using the new membership, including sessions beyond the hub.
+      if (hive.sync(incoming)) {
+        dirty = true;
+        if (hive.still) still();
+      }
+    });
     const offSettings = settings.onChange(() => { r?.readColours(); wake(); });
     const visible = () => { cancelFrame(); if (!document.hidden) wake(); };
     document.addEventListener("visibilitychange", visible);
@@ -116,7 +122,7 @@
       if (!alive) return;
       const sprites: Sprites = { hub, node, logo: logoImg, connectorLeft, connectorRight, word };
       r = new HiveRenderer(scene!, light!, sprites);
-      r.readColours(); resize(); wake();
+      resize(); wake();
     }).catch(() => { /* the backdrop stays the terminal's own colour */ });
 
     return () => {
@@ -133,5 +139,4 @@
 
 <style>
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: var(--term-art-filter); }
-  .scene { mask-image: radial-gradient(ellipse 27% 32% at var(--hive-focus-x) var(--hive-focus-y), var(--hive-scene-stops)); }
 </style>

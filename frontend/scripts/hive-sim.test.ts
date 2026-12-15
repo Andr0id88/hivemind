@@ -74,15 +74,13 @@ test("only working sessions send light in their agent's colour, along their own 
   assert.deepEqual([...slots], [1]);
 });
 
-test("the heartbeat runs in the hive's own light, more often at a higher level, and can be turned off", () => {
-  const beats = (l: Level) => { const h = make(l, true); run(h, 90, [s("a", "idle")]); return h.sent; };
-  const calm = beats("calm"), normal = beats("normal"), lively = beats("lively");
-  assert.ok(calm > 0 && calm < normal && normal < lively, `${calm} < ${normal} < ${lively}`);
-  const h = make("lively", true);
-  run(h, 20, [s("a", "idle")], () => assert.ok(h.lights.every((l) => l.agent === "")));
-  const off = make("lively", false);
-  run(off, 60, [s("a", "idle")]);
-  assert.equal(off.sent, 0);
+test("the heartbeat belongs to the core and never implies work on an idle cable", () => {
+  for (const level of ["calm", "normal", "lively"] as Level[]) {
+    const h = make(level, true);
+    run(h, 30, [s("one", "idle"), s("two", "permission")]);
+    assert.equal(h.sent, 0);
+    assert.ok(h.animating);
+  }
 });
 
 test("a light runs to the end of its cable and flashes the node", () => {
@@ -113,7 +111,7 @@ test("a finished turn flashes its node", () => {
   run(h, 2, [s("a", "idle")]);
   h.apply({ kind: "ring", agent: "claude", session: "a" });
   assert.equal(h.nodes[0].flash, 1);
-  assert.equal(h.nodes[0].flashAgent, "claude");
+  assert.equal(h.nodes[0].agent, "claude");
 });
 
 test("a session that ends takes its light with it", () => {
@@ -235,4 +233,46 @@ test("the living core keeps breathing while idle, but respects heartbeat and mot
     h.step(0);
     assert.equal(h.animating, false, "reduced motion wins over both working nodes and heartbeat");
   }
+});
+
+test("ambiguous token changes illuminate the shared hub, never a guessed session", () => {
+  for (const extra of [0, 11]) {
+    const h = make();
+    run(h, 3, [s("one", "idle"), ...Array.from({length:extra}, (_, i) => s(String(i), "idle", "codex")), s("two","idle")]);
+    h.apply({kind:"spark", agent:"claude", strength:1});
+    assert.equal(h.lights.length, 0);
+    assert.equal(h.sharedAge, 0);
+    h.step(.05);
+    assert.ok(h.sharedAge > 0);
+    h.level = "off"; h.step(0);
+    assert.equal(h.animating, false);
+    h.level = "normal";
+    assert.ok(h.sharedAge > 2, "no replay when motion resumes");
+  }
+});
+
+test("an identified burst returns on the same worker and clears both cables", () => {
+  const h = make();
+  run(h, 2, [s("only", "idle")]);
+  h.apply({kind:"spark", agent:"claude", strength:1});
+  const out = h.lights[0].tube;
+  let reply = false;
+  run(h, 3, undefined, () => {
+    for (const light of h.lights) {
+      assert.equal(light.slot, 0);
+      if (light.reverse) { reply = true; assert.notEqual(light.tube, out); }
+    }
+  });
+  assert.ok(reply);
+  assert.equal(h.lights.length, 0);
+});
+
+test("standby screens slow down without slowing live activity", () => {
+  const h = make("normal", true);
+  run(h, 3, [s("one","idle")]);
+  assert.ok(h.fps > 0 && h.fps < LEVELS.normal.fps);
+  h.sync([s("one")]);
+  assert.equal(h.fps, LEVELS.normal.fps);
+  h.level = "off";
+  assert.equal(h.fps, 0);
 });

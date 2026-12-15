@@ -31,6 +31,9 @@ try {
   }
   const fixtures = {
     startup: null,
+    'hive-cables': null,
+    'hive-wordmark': 'HIVE_REVIEW_DIR',
+    'hive-wordmark-depth': 'HIVE_REVIEW_DIR',
     previews: 'PREVIEW_REVIEW_DIR',
     'previews-filter': 'PREVIEW_REVIEW_DIR',
     'preview-source': 'DOCUMENT_REVIEW_DIR',

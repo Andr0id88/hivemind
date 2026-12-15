@@ -11,9 +11,10 @@ workspace across restarts and lets you share project knowledge between agents.
   <img src="docs/screenshots/live-hive.gif" alt="A terminal running a pagination test beside the live hive, with six sessions connected to the central hub.">
 </picture>
 
-<sub>In Terminals, each node represents a running session. Light travels along
-its cables while the agent works. This example uses Normal animation and 65%
-background opacity. All screenshots use sample data.</sub>
+<sub>In Terminals, each node represents a session. Short pulses travel out and
+back while an agent works. Amber bars mark permission requests. Activity shared
+by several sessions lights the hub. This example uses Normal animation, the
+Classic wordmark and 80% background opacity. All screenshots use sample data.</sub>
 
 > [!NOTE]
 > Hivemind is built for its author's own daily workflow and shared as-is.
