@@ -105,17 +105,20 @@ func CloseSet(dir string, s Set) error {
 func WaitPicks(ctx context.Context, dir string, s Set, every time.Duration) ([]string, bool, error) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	// When the deadline falls between polls, check once more for a finish
+	// already recorded before returning a timeout.
+	done := false
 	for {
 		_, err := os.Stat(filepath.Join(dir, s.ID, "closed"))
-		if err == nil {
-			return sources(dir, s, true)
-		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, false, err
+		}
+		if err == nil || done {
+			return sources(dir, s, err == nil)
 		}
 		select {
 		case <-ctx.Done():
-			return sources(dir, s, false)
+			done = true
 		case <-t.C:
 		}
 	}

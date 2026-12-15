@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -113,4 +114,25 @@ func TestCompletedReviewKeepsTheResultSentToTheCLI(t *testing.T) {
 	if _, err := SetPick(dir, s, 2, true); err == nil {
 		t.Error("a second viewer changed a finished review")
 	}
+}
+
+func TestWaitPicksChecksCompletionBetweenLastTickAndDeadline(t *testing.T) {
+	dir, set := pickSet(t)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		defer cancel()
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			if _, err := SetPick(dir, set, 1, true); err != nil {
+				t.Error(err)
+			}
+			if err := CloseSet(dir, set); err != nil {
+				t.Error(err)
+			}
+		}()
+		got, closed, err := WaitPicks(ctx, dir, set, 500*time.Millisecond)
+		if err != nil || !closed || len(got) != 1 || got[0] != set.Items[1].Source {
+			t.Fatalf("finished before the deadline, got picks %v closed=%v err=%v", got, closed, err)
+		}
+	})
 }

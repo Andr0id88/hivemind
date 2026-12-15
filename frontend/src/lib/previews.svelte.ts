@@ -55,8 +55,8 @@ class Previews {
       if (!set) return;
       if (visit !== this.selection || nav.preview) {
         this.seen = set.id;
-        if (set.id !== this.set?.id) this.incoming = set;
-        void this.refreshHistory();
+        this.incoming = set.id === this.set?.id ? null : set;
+        void this.refreshHistory(true);
         return;
       }
       const fresh = Date.parse(set.created) >= this.openedAt;
@@ -65,14 +65,19 @@ class Previews {
       // read must retry the same set on the next poll.
       if (visit === this.selection) {
         this.seen = set.id;
+        this.incoming = null;
         this.pending = fresh;
       }
     } catch (e) { this.pollError = errText(e); }
     finally { this.reading = false; }
   }
 
-  refreshHistory(): Promise<void> {
-    if (this.historyReading) return this.historyReading;
+  refreshHistory(afterPublication = false): Promise<void> {
+    if (this.historyReading) {
+      // A request started before Latest returned may lack this publication.
+      // Queue a fresh read behind it. Concurrent callers share that read.
+      return afterPublication ? this.historyReading.then(() => this.refreshHistory()) : this.historyReading;
+    }
     this.historyLoading = true;
     const existingReviews = new Set(this.reviews.map(s => s.id));
     this.historyReading = (async () => { try {
@@ -99,6 +104,7 @@ class Previews {
       P<Position | null>("Position", set.id).catch(e => { positionError = `Could not restore preview position: ${errText(e)}`; return null; }),
     ]);
     if (visit !== this.selection) return;
+    if (this.incoming?.id === set.id) this.incoming = null;
     this.set = set; this.reviewing = reviewing; this.cache.clear();
     if (reviewing && set.pick && !this.reviews.some(s => s.id === set.id)) this.reviews = [...this.reviews, set];
     this.index = position && position.index >= 0 && position.index < set.items.length ? position.index : 0;
@@ -163,7 +169,6 @@ class Previews {
     try {
       await this.adopt(set, true, visit);
       if (visit !== this.selection) return;
-      if (this.incoming?.id === set.id) this.incoming = null;
       this.show("viewer");
     } catch (e) { if (visit === this.selection) this.error = errText(e); }
   }
@@ -249,7 +254,7 @@ class Previews {
   /** Adopt an explicitly requested snapshot without reopening it on the next poll. */
   present(set: PreviewSet) {
     void this.remember(); ++this.selection;
-    this.set = set; this.seen = set.id; this.cache.clear();
+    this.set = set; this.seen = set.id; this.incoming = null; this.cache.clear();
     this.reviewing = true;
     if (set.pick && !this.reviews.some(s => s.id === set.id)) this.reviews = [...this.reviews, set];
     this.failedPicks = new Set();

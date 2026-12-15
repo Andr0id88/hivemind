@@ -74,12 +74,13 @@ func item(source string) (Item, []byte, error) {
 			return Item{}, nil, err
 		}
 		it.Kind, it.MIME = KindDoc, mime
-		if mime == "text/plain" {
-			if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
-				return Item{}, nil, fmt.Errorf("%s is not UTF-8 text", source)
+		if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+			return Item{}, nil, fmt.Errorf("%s is not UTF-8 text", source)
+		}
+		if mime == "text/markdown" {
+			if t := docTitle(b); t != "" {
+				it.Title = t
 			}
-		} else if t := docTitle(b); t != "" {
-			it.Title = t
 		}
 		return it, b, nil
 	}
@@ -120,12 +121,17 @@ func PublishSet(dir string, sources []string, title string, pick bool, now time.
 		b  []byte
 	}
 	var all []loaded
+	hasImage := false
 	for _, s := range sources {
 		it, b, err := item(s)
 		if err != nil {
 			return Set{}, err
 		}
+		hasImage = hasImage || it.Kind == KindImage
 		all = append(all, loaded{it, b})
+	}
+	if pick && !hasImage {
+		return Set{}, errors.New("picking requires at least one image")
 	}
 	var rb [4]byte
 	rand.Read(rb[:])
@@ -188,6 +194,19 @@ func LoadSet(dir, id string) (Set, error) {
 	}
 	if s.ID != id {
 		return Set{}, errors.New("preview set does not match its directory")
+	}
+	if len(s.Items) == 0 || len(s.Items) > MaxItems {
+		return Set{}, errors.New("invalid preview item count")
+	}
+	names := make(map[string]bool, len(s.Items))
+	for _, it := range s.Items {
+		if it.Kind != KindImage && it.Kind != KindDoc {
+			return Set{}, errors.New("invalid preview item type")
+		}
+		if !filepath.IsLocal(it.Name) || it.Name != filepath.Base(it.Name) || it.Name == "." || names[it.Name] {
+			return Set{}, errors.New("invalid or duplicate preview item")
+		}
+		names[it.Name] = true
 	}
 	return s, nil
 }

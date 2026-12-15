@@ -40,10 +40,6 @@ func ListSets(dir string) (History, error) {
 			out.Problems = append(out.Problems, entry.Name()+": "+err.Error())
 			continue
 		}
-		if len(set.Items) == 0 || len(set.Items) > MaxItems {
-			out.Problems = append(out.Problems, entry.Name()+": invalid item count")
-			continue
-		}
 		out.Sets = append(out.Sets, set)
 		if set.Pick {
 			if _, err := os.Stat(filepath.Join(dir, set.ID, "closed")); errors.Is(err, os.ErrNotExist) {

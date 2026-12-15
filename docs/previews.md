@@ -98,8 +98,8 @@ Publish a report with related files using
 Documents are limited to 1 MiB each. The reader supports Markdown, plain text,
 logs, JSON, YAML, TOML, diffs and common source files. The
 [extension list](../internal/preview/source.go) includes supported filenames
-such as Dockerfile and Makefile. Source and text files must be UTF-8 without
-NUL bytes. They are displayed literally. Source highlighting covers up to
+such as Dockerfile and Makefile. All documents, including Markdown, must use
+UTF-8 without NUL bytes. Source and plain text display literally. Source highlighting covers up to
 256 KiB or 12,000 tokens. The rest remains visible and searchable.
 
 **Contents** shows a collapsible heading outline, capped at 200 headings.
@@ -130,7 +130,8 @@ in a scrollable area instead of squeezing both horizontally.
 
 ## Image reviews
 
-A set published with `hive preview --pick --wait` is an active image review.
+Include at least one image when using `--pick`. You can include documents
+for context. Use `hive preview --pick --wait` to wait for the result.
 **Pick image** or **P** toggles the current image. **Finish review** or **Q**
 finishes that review after queued picks are saved, allowing its waiting CLI to
 return the selected paths. Back and Escape return to the library without

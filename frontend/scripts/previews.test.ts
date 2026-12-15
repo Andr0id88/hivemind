@@ -338,3 +338,50 @@ test("a failed queued pick cannot complete an older review or affect its replace
   await previews.close();
   assert.deepEqual(fixture.calls.filter(c=>c[0]==="Close").map(c=>c[1]),["another"]);
 });
+
+test("a publication during a history read refreshes the library and pending reviews", async () => {
+  const { fixture, previews, nav } = await viewer();
+  nav.preview = true;
+  let release;
+  fixture.historyGate = new Promise(resolve => release = resolve);
+  fixture.pendingReviews = [];
+  const reading = previews.refreshHistory();
+  fixture.set = preview("waiting");
+  fixture.sets = [fixture.set];
+  fixture.pendingReviews = ["waiting"];
+  await previews.refresh();
+  release();
+  await reading;
+  await settle();
+  assert.equal(previews.incoming.id, "waiting");
+  assert.deepEqual(previews.history.map(s => s.id), ["waiting"]);
+  assert.deepEqual(previews.reviews.map(s => s.id), ["waiting"]);
+  assert.equal(previews.historyLoading, false);
+});
+
+test("opening a newly arrived set from the library clears its banner and stays read-only", async () => {
+  const { fixture, previews, nav } = await viewer();
+  nav.preview = true;
+  fixture.set = preview("arrived");
+  fixture.sets = [fixture.set];
+  fixture.pendingReviews = ["arrived"];
+  await previews.refresh();
+  await previews.select("arrived");
+  assert.equal(previews.incoming, null);
+  assert.equal(previews.reviewing, false);
+  assert.deepEqual(previews.reviews.map(s => s.id), ["arrived"]);
+  await previews.close();
+  assert(!fixture.calls.some(c => c[0] === "Close"));
+});
+
+test("a later automatic opening supersedes an older unread banner", async () => {
+  const { fixture, previews, nav } = await viewer();
+  nav.preview = true;
+  fixture.set = preview("earlier");
+  await previews.refresh();
+  previews.dismiss();
+  fixture.set = preview("now");
+  await previews.refresh();
+  assert.equal(previews.set.id, "now");
+  assert.equal(previews.incoming, null);
+});

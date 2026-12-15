@@ -165,3 +165,54 @@ func TestSourceReaderRejectsBinaryAndOversizedDocuments(t *testing.T) {
 		}
 	}
 }
+
+func TestUnusablePublicationPreservesCurrentSet(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	saved, err := PublishSet(dir, []string{pngFile(t, src, "saved.png", 3, 3)}, "", false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, data string
+		pick       bool
+	}{
+		{"notes.md", "# Notes", true},
+		{"plain.txt", "notes", true},
+		{"binary.md", "bad\x00text", false},
+		{"encoding.markdown", "bad\xff", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(src, tc.name)
+			if err := os.WriteFile(path, []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := PublishSet(dir, []string{path}, "", tc.pick, time.Now()); err == nil {
+				t.Error("accepted unusable preview")
+			}
+			got, err := LatestSet(dir)
+			if err != nil || got == nil || got.ID != saved.ID {
+				t.Errorf("last usable preview replaced: %v", err)
+			}
+		})
+	}
+}
+
+func TestInvalidManifestIsRejectedConsistently(t *testing.T) {
+	dir, set := pickSet(t)
+	for _, items := range []string{"null", "[]", "[null]"} {
+		data := []byte(`{"id":"` + set.ID + `","items":` + items + `}`)
+		if err := os.WriteFile(filepath.Join(dir, set.ID, "set.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LatestSet(dir); err == nil {
+			t.Errorf("latest accepted %s", items)
+		}
+		if _, err := LoadSet(dir, set.ID); err == nil {
+			t.Errorf("open accepted %s", items)
+		}
+		h, err := ListSets(dir)
+		if err != nil || len(h.Sets) != 0 || len(h.Problems) != 1 {
+			t.Errorf("history with %s: %+v, %v", items, h, err)
+		}
+	}
+}
