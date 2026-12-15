@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/cryptotest"
 	"time"
 )
 
@@ -214,5 +215,30 @@ func TestInvalidManifestIsRejectedConsistently(t *testing.T) {
 		if err != nil || len(h.Sets) != 0 || len(h.Problems) != 1 {
 			t.Errorf("history with %s: %+v, %v", items, h, err)
 		}
+	}
+}
+
+func TestPublishingWithDuplicateIDPreservesOriginal(t *testing.T) {
+	dir, src := t.TempDir(), t.TempDir()
+	first := pngFile(t, src, "a.png", 1, 1)
+	second := pngFile(t, src, "b.png", 2, 2)
+	now := time.Now()
+	cryptotest.SetGlobalRandom(t, 42)
+	original, err := PublishSet(dir, []string{first}, "First", true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cryptotest.SetGlobalRandom(t, 42)
+	if _, err := PublishSet(dir, []string{second}, "Second", false, now); err == nil {
+		t.Error("published over an existing set")
+	}
+	got, err := LatestSet(dir)
+	if err != nil || got == nil || got.ID != original.ID || got.Title != original.Title || !got.Pick {
+		t.Fatalf("lost the published review: %+v, %v", got, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, got.ID, got.Items[0].Name))
+	want, srcErr := os.ReadFile(first)
+	if err != nil || srcErr != nil || !bytes.Equal(data, want) {
+		t.Fatal("original image changed")
 	}
 }

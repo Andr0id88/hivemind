@@ -116,44 +116,41 @@ func PublishSet(dir string, sources []string, title string, pick bool, now time.
 	if len(sources) == 0 || len(sources) > MaxItems {
 		return Set{}, fmt.Errorf("a preview is 1 to %d files", MaxItems)
 	}
-	type loaded struct {
-		it Item
-		b  []byte
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Set{}, err
 	}
-	var all []loaded
+	// Stage one item at a time outside the history namespace. Publish the
+	// complete directory together without reusing an existing review ID.
+	staging, err := os.MkdirTemp(dir, ".preview-*")
+	if err != nil {
+		return Set{}, err
+	}
+	defer os.RemoveAll(staging)
+	var rb [4]byte
+	rand.Read(rb[:])
+	s := Set{ID: "set-" + now.Format("20060102-150405") + "-" + hex.EncodeToString(rb[:]), Created: now, Pick: pick}
 	hasImage := false
-	for _, s := range sources {
-		it, b, err := item(s)
+	for i, source := range sources {
+		it, data, err := item(source)
 		if err != nil {
 			return Set{}, err
 		}
 		hasImage = hasImage || it.Kind == KindImage
-		all = append(all, loaded{it, b})
+		ext := ".md"
+		if it.MIME == "text/plain" {
+			ext = ".txt"
+		}
+		if it.Kind == KindImage {
+			ext = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[it.MIME]
+		}
+		it.Name = strconv.Itoa(i) + ext
+		if err := os.WriteFile(filepath.Join(staging, it.Name), data, 0o600); err != nil {
+			return Set{}, err
+		}
+		s.Items = append(s.Items, it)
 	}
 	if pick && !hasImage {
 		return Set{}, errors.New("picking requires at least one image")
-	}
-	var rb [4]byte
-	rand.Read(rb[:])
-	s := Set{ID: "set-" + now.Format("20060102-150405") + "-" + hex.EncodeToString(rb[:]), Created: now, Pick: pick}
-	sd := filepath.Join(dir, s.ID)
-	if err := os.MkdirAll(sd, 0o700); err != nil {
-		return Set{}, err
-	}
-	for i, l := range all {
-		ext := ".md"
-		if l.it.MIME == "text/plain" {
-			ext = ".txt"
-		}
-		if l.it.Kind == KindImage {
-			ext = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[l.it.MIME]
-		}
-		l.it.Name = strconv.Itoa(i) + ext
-		if err := os.WriteFile(filepath.Join(sd, l.it.Name), l.b, 0o600); err != nil {
-			os.RemoveAll(sd)
-			return Set{}, err
-		}
-		s.Items = append(s.Items, l.it)
 	}
 	s.Title = strings.TrimSpace(title)
 	if s.Title == "" {
@@ -164,11 +161,13 @@ func PublishSet(dir string, sources []string, title string, pick bool, now time.
 	}
 	m, err := json.Marshal(s)
 	if err != nil || len(m) > maxManifestBytes {
-		os.RemoveAll(sd)
 		return Set{}, errors.New("preview metadata too large: shorten the title or source paths")
 	}
-	if err := os.WriteFile(filepath.Join(sd, "set.json"), m, 0o600); err != nil {
-		os.RemoveAll(sd)
+	if err := os.WriteFile(filepath.Join(staging, "set.json"), m, 0o600); err != nil {
+		return Set{}, err
+	}
+	sd := filepath.Join(dir, s.ID)
+	if err := os.Rename(staging, sd); err != nil {
 		return Set{}, err
 	}
 	if err := announceFile(dir, "latest-set.json", []byte(s.ID)); err != nil {
