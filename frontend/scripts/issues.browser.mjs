@@ -98,6 +98,8 @@ try{
  tasks=[{...tasks[0],state:'open',live:'permission',why:'Waiting for a response',activity:''}];
  await page.setViewportSize({width:1440,height:1000});await menu();
  const menuBox=page.getByRole('dialog',{name:'Issues',exact:true});
+
+ assert.equal(await menuBox.locator('[aria-current=true]').getAttribute('aria-label'),'Start or resume work','stationary pointer changed menu');
  await menuBox.getByText('Needs input',{exact:true}).waitFor();
  await page.screenshot({path:'/tmp/hivemind-issues-menu-live.png'});
  const writesBefore=calls.filter(x=>/Assign|StartPlan|QueuePlan|StartQueued|ResumeTask|Merge|Create|Place/.test(x)).length;

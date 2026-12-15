@@ -107,7 +107,8 @@ try {
  await page.getByRole('button',{name:'Resume last workspace',exact:true}).click();
  await page.getByRole('dialog',{name:'Resume last workspace',exact:true}).waitFor({state:'hidden'});
  assert.equal(calls.filter(x=>x==='TerminalService.OpenWorkspace').length,0,'recovery adopts the already-opened workspace');
- await page.getByRole('button',{name:'Library',exact:true}).click();
+ await page.getByRole('button',{name:'Knowledge',exact:true}).click();
+ await page.getByRole('tab',{name:'Instructions',exact:true}).click();
  const editor=page.getByRole('textbox',{name:'File contents',exact:true});await editor.waitFor();
  const original=await editor.inputValue();
  await editor.focus();await editor.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));
@@ -129,6 +130,7 @@ try {
  await dialog.getByRole('button',{name:'Stop & transcribe'}).click();
  await page.waitForFunction(()=>document.querySelector('textarea[placeholder="Your words will appear here…"]')?.value.includes('Please open'));
  await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:/Build and updates$/}).click();
  await page.getByRole('button',{name:'Rebuild & reload',exact:true}).click();
  await page.getByRole('dialog',{name:'Rebuild & reload',exact:true}).getByText('/work/hivemind',{exact:true}).waitFor();
  assert.equal(await page.getByRole('textbox',{name:'Hivemind source folder',exact:true}).count(),0);
@@ -214,6 +216,7 @@ try {
  await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1'));
  // Reset the fake compiler sequence for the separate restart-guard scenario.
  builds=0;
+ await page.getByRole('button',{name:/Build and updates$/}).click();
  await page.getByRole('button',{name:'Rebuild & reload',exact:true}).click();
  await page.getByRole('heading',{name:'Build failed',exact:true}).waitFor();
  assert.equal(restarts,0);

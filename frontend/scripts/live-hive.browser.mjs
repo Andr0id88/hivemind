@@ -45,10 +45,10 @@ try{
  await page.setViewportSize({width:390,height:844});await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));await page.clock.runFor(500);await page.screenshot({path:output+'/hivemind-narrow-reduced.png'});
  for(const [name,width,s]of[['settings-desktop',1280,1],['settings-narrow-large',390,1.6]]){
   scale=s;await page.setViewportSize({width,height:900});await page.goto(base+'/');
-  await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'Terminal',exact:true}).click();
+  await page.getByRole('navigation',{name:'Setting groups'}).getByRole('button',{name:'Terminals',exact:true}).click();
   await page.getByText('Hivemind logo',{exact:true}).waitFor();assert.equal(await page.getByText(/VIBEMIND/).count(),0);
   for(const label of['Background animation','Project names on nodes','Idle heartbeat'])await page.getByText(label,{exact:true}).waitFor();
-  const rows=page.getByRole('region',{name:'Terminal'}); // section has an accessible name
+  const rows=page.getByRole('region',{name:'Terminals'}); // section has an accessible name
   assert.equal(await rows.evaluate(el=>el.scrollWidth>el.clientWidth+1),false,'Settings rows fit');
   await rows.scrollIntoViewIfNeeded();await page.screenshot({path:output+'/'+name+'.png'});
  }

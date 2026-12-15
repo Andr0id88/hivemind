@@ -22,10 +22,12 @@ const rows=[
  {project:'/fixture/quiet',unit:'tokens',limit:500000,used:0,usedPct:0,elapsedPct:35,unpricedCalls:0,reached:false,warning:false,forecast:{Enough:false}},
 ];
 await page.route('**/wails/custom.js',route=>route.fulfill({status:200,contentType:'text/javascript',body:''}));
+let hidden=false;
 await page.route('**/wails/runtime',async route=>{
  const body=route.request().postDataJSON(),method=(body.args?.methodName||'').replace('github.com/Andr0id88/hivemind/internal/services.',''),args=body.args?.args||[];calls.push({method,args});let result=null;
  switch(method){
- case 'SettingsService.All':result={values:Object.fromEntries(Object.entries({'startup.view':'overview','sidebar.mode':'pinned','sidebar.width':230,'ui.scale':1,'ui.motion':'reduce','terminal.background':'none'}).map(([k,value])=>[k,{value,source:'ui'}])),problems:[],path:'/fixture/config'};break;
+ case 'SettingsService.Set':if(args[0]==='sidebar.hidden')hidden=args[1];break;
+ case 'SettingsService.All':result={values:Object.fromEntries(Object.entries({'startup.view':'overview','sidebar.mode':'pinned','sidebar.width':230,'sidebar.hidden':hidden,'ui.scale':1,'ui.motion':'reduce','terminal.background':'none'}).map(([k,value])=>[k,{value,source:'ui'}])),problems:[],path:'/fixture/config'};break;
  case 'AnalyticsService.Budgets':if(fail){await route.fulfill({status:500,body:'Fixture invalid budget configuration'});return;}result={from,to,repositories:empty?[]:rows,priceAsOf:'2026-09-25'};break;
  case 'AnalyticsService.Report':case 'AnalyticsService.ReportProject':result={byAgent:[],byProject:[],byModel:[],topCalls:[],total:{calls:0},priceAsOf:'2026-09-25'};break;
  case 'AnalyticsService.Waste':case 'AnalyticsService.WasteProject':result=[];break;
@@ -53,7 +55,7 @@ try {
  await page.getByRole('button',{name:'30 days',exact:true}).click();assert.equal(await budgets.locator('li').count(),3);
  await page.setViewportSize({width:600,height:1000});
  await page.keyboard.press('Control+Shift+B');
- await page.waitForTimeout(50);
+ await page.getByRole('complementary',{name:'Sidebar',exact:true}).waitFor({state:'hidden'});
  await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));
  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')),'1.6');
  await budgets.evaluate(el=>el.scrollIntoView({block:'start'}));

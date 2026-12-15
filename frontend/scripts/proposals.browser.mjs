@@ -37,7 +37,7 @@ await page.route('**/wails/runtime', async route => {
     case 'RecoveryService.State': result = { revision:'fixture', saved:'', ui:{project:'',active:'',tabs:[]}, items:[], problem:'', decided:true, invalid:false }; break;
     case 'RecoveryService.Current': result = { tabs:[], ui:{project:'',active:'',tabs:[]} }; break;
     case 'DeveloperService.Status': result = {directory:'/fixture/hivemind',phase:'ready',canRestart:true,binary:'/fixture/build/hivemind'}; break;
-    case 'DeveloperService.Source': result = {resolved:'/fixture/hivemind',executable:'/fixture/bin/hivemind',problem:''}; break;
+    case 'DeveloperService.Source': result = {saved:'',detected:'/fixture/hivemind',resolved:'/fixture/hivemind',executable:'/fixture/bin/hivemind',problem:''}; break;
     case 'SettingsService.All': result = { values: { 'startup.view': { value: 'config', source: 'ui' }, 'sidebar.mode': { value: 'pinned', source: 'ui' }, 'workspace.background': { value: 'none', source: 'ui' } }, problems: [], path: '' }; break;
     case 'SettingsService.Schema': result = []; break;
     case 'UserConfigService.Get': result = { path: '', keys: {} }; break;
@@ -149,8 +149,8 @@ try {
   await btn('AI proposal · Draft').click();
   assert.equal(await draft.inputValue(), 'typed while generating');
   // Navigate away and back; proposal drafts stay in this window.
-  await selectOption(page.getByRole('combobox', { name: 'Advanced configuration tools' }), 'instructions');
-  await page.getByRole('tab', { name: 'Library', exact: true }).click();
+  await selectOption(page.getByRole('combobox', { name: 'Knowledge tools' }), 'instructions');
+  await page.getByRole('tab', { name: 'Instructions', exact: true }).click();
   assert.equal(await draft.inputValue(), 'typed while generating');
   await btn('Generate again').click(); await btn('Cancel generation').click();
   await page.getByText(/Generation cancelled. Your draft is preserved./).waitFor();
@@ -166,6 +166,7 @@ try {
   assert.equal(await draft.inputValue(), 'typed while generating', 'draft survives scope changes');
   // Integration: the rebuild dialog must protect a hidden AI draft too.
   await btn('Hide proposal').click();
+  await page.getByRole('button',{name:/Build and updates$/}).click();
   await btn('Rebuild & reload').click();
   await page.getByText(/Apply or discard your Library proposals\./).waitFor();
   assert.equal(await btn('Reload now').isDisabled(), true);
