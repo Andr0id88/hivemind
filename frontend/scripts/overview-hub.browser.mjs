@@ -70,6 +70,13 @@ try{
  await copilot.getByText('1 active',{exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'New terminal',exact:true}).count(),1);
  await page.screenshot({path:out+'/live-control-center.png',fullPage:true});
+ const expand=running.getByRole('button',{name:/^Expand terminal preview/}).first();
+ await expand.focus();await page.keyboard.press('Enter');
+ const enlarged=page.getByRole('dialog',{name:/^Terminal preview:/});
+ await enlarged.waitFor();
+ assert(await enlarged.evaluate(el=>el.contains(document.activeElement)),'expanded terminal has keyboard focus after the popover opens');
+ await page.keyboard.press('Escape');await enlarged.waitFor({state:'hidden'});
+ await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')?.startsWith('Expand terminal preview'));
  await page.getByRole('button',{name:'Focus',exact:true}).click();
  await running.getByRole('button',{name:/Codex Working Implementing/}).click();
  await page.getByText('1 task has passing recorded checks.').waitFor();assert.equal(await page.getByText(/Reported plan: 3 of 5/).count(),1);

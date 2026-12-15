@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Snippet } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import { changeSelect, menuStep } from "../keys/menu";
   import { popup } from "../popups.svelte";
   import Button from "./Button.svelte";
@@ -59,7 +59,10 @@
     window.addEventListener("keydown", orphanedKey, true);
     // Hand off focus after mount, before another keystroke can reach the
     // opener. Keep any more specific focus chosen by the dialog itself.
-    queueMicrotask(() => {
+    queueMicrotask(async () => {
+      // The parent calls showPopover after mounting its children. Controls
+      // in the top layer cannot receive focus until that call completes.
+      if (box?.closest("[popover]")) await tick();
       if (minimized || !box?.isConnected) return;
       const active = document.activeElement;
       if (!box.contains(active) || active === box)
