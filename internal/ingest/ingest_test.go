@@ -498,3 +498,51 @@ func TestSameSizeTranscriptRewriteWithRestoredTimestamp(t *testing.T) {
 		}
 	}
 }
+
+func TestAppendAfterMiddleRewrite(t *testing.T) {
+	st, sc, path := setup(t, false)
+	log := func(value int) string {
+		padding := strings.Repeat("x", 8500)
+		return fmt.Sprintf("{\"k\":\"a\",\"n\":1,\"pad\":%q}\n{\"k\":\"b\",\"n\":%d}\n{\"k\":\"c\",\"n\":2,\"pad\":%q}\n", padding, value, padding)
+	}
+	write(t, path, log(3), false)
+	scan(t, sc)
+	if got := total(t, st); got != 6 {
+		t.Fatalf("initial total = %d", got)
+	}
+	// An editor changes one digit between two large records, then the agent appends.
+	write(t, path, log(9)+"{\"k\":\"d\",\"n\":4}\n", false)
+	sc = New(st, fake{path: path})
+	scan(t, sc)
+	if got := total(t, st); got != 16 {
+		t.Fatalf("total after rewrite and append = %d, want 16", got)
+	}
+	if scan(t, sc).Agents[0].Read != 0 {
+		t.Fatal("unchanged transcript reread")
+	}
+}
+
+func TestTruncateDuringScanKeepsLastGoodData(t *testing.T) {
+	st, sc, path := setup(t, false)
+	write(t, path, "{\"k\":\"old\",\"n\":7}\n", false)
+	scan(t, sc)
+	write(t, path, "{\"k\":\"b\",\"n\":1}\n", false)
+	src := agent.Source{Path: path, NewParser: func() agent.Parser {
+		// The scanner has sized the file but has not started reading it.
+		if err := os.Truncate(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		return &lineParser{}
+	}}
+	if read, _, err := sc.fileAgent(src, "fake"); err == nil || read {
+		t.Errorf("short read reported read=%t, err=%v", read, err)
+	}
+	if got := total(t, st); got != 7 {
+		t.Errorf("total after interrupted read = %d, want 7", got)
+	}
+	write(t, path, "{\"k\":\"new\",\"n\":5}\n", false)
+	scan(t, sc)
+	if got := total(t, st); got != 5 {
+		t.Fatalf("total after retry = %d, want 5", got)
+	}
+}

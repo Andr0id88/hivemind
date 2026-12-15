@@ -1,9 +1,10 @@
 // Package ingest reads the adapters' files into the store, incrementally.
 //
-// Each file is remembered by inode, size and the offset read up to. A file
-// that grew is read from that offset; one that shrank or was replaced has its
-// rows dropped and is read again from the start. Reading stops at the last
-// newline, so a line the agent is still writing waits for the next scan.
+// Each file is remembered by inode, size and the offset read up to. A growing
+// file resumes parsing after its indexed prefix has been verified.
+// A file that shrank or was replaced has its rows dropped and is read again
+// from the start. Reading stops at the last newline, so a line the agent is
+// still writing waits for the next scan.
 package ingest
 
 import (
@@ -13,6 +14,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"hash"
 	"hash/fnv"
 	"io"
 	"os"
@@ -207,60 +209,25 @@ func (s *Scanner) Scan(ctx context.Context) Report {
 	return r
 }
 
-// Sample the first and last 4 KiB of complete lines without hashing a whole
-// large transcript every time the agent appends a line.
-const sampleBytes = 4096
-
-type resumeSample struct {
-	head, tail []byte
-	complete   []byte // snapshot at the last newline, before any partial record
+// Hash exactly what the parser sees. Snapshot at the last newline in each
+// buffer so the next scan can resume before any unfinished record.
+type resumeHash struct {
+	sum      hash.Hash
+	complete []byte
 }
 
-func (r *resumeSample) digest() string {
-	return fmt.Sprintf("%x", sha256.Sum256(r.complete))
+func (r *resumeHash) digest() string {
+	return fmt.Sprintf("%x", r.complete)
 }
 
-// Read only the previously indexed bytes needed to verify a resume.
-func readResumeSample(f *os.File, offset int64) (resumeSample, error) {
-	head := min(offset, sampleBytes)
-	tail := min(offset-head, sampleBytes)
-	buf := make([]byte, head+tail)
-	if _, err := f.ReadAt(buf[:head], 0); err != nil {
-		return resumeSample{}, err
-	}
-	if tail > 0 {
-		if _, err := f.ReadAt(buf[head:], offset-tail); err != nil {
-			return resumeSample{}, err
-		}
-	}
-	return resumeSample{head: buf[:head:head], tail: buf[head:], complete: bytes.Clone(buf)}, nil
-}
-
-// Tee the exact bytes passed to the parser. Reading the file again afterwards
-// could pair the old events with a new prefix after a truncate and regrow.
-func (r *resumeSample) Write(p []byte) (int, error) {
+func (r *resumeHash) Write(p []byte) (int, error) {
 	end := bytes.LastIndexByte(p, '\n') + 1
 	if end > 0 {
-		r.add(p[:end])
-		r.complete = append(r.complete[:0], r.head...)
-		r.complete = append(r.complete, r.tail...)
+		r.sum.Write(p[:end])
+		r.complete = r.sum.Sum(r.complete[:0])
 	}
-	r.add(p[end:])
+	r.sum.Write(p[end:])
 	return len(p), nil
-}
-
-func (r *resumeSample) add(p []byte) {
-	n := min(sampleBytes-len(r.head), len(p))
-	r.head = append(r.head, p[:n]...)
-	p = p[n:]
-	if len(p) >= sampleBytes {
-		r.tail = append(r.tail[:0], p[len(p)-sampleBytes:]...)
-		return
-	}
-	if drop := len(r.tail) + len(p) - sampleBytes; drop > 0 {
-		r.tail = append(r.tail[:0], r.tail[drop:]...)
-	}
-	r.tail = append(r.tail, p...)
 }
 
 // changeToken distinguishes an in-place rewrite even when a sync tool
@@ -315,36 +282,46 @@ func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skippe
 	if known && !reindex && prev.Inode == inode && prev.Size == size && prev.Modified == modified {
 		return false, 0, nil
 	}
-	var sample resumeSample
+	var prefix resumeHash
+	if !src.Stateful {
+		prefix.sum = sha256.New()
+	}
 	offset := int64(0)
 	replace := known && (reindex || prev.Inode != inode || size <= prev.Size || size < prev.Offset || src.Stateful)
 	if known && !replace && prev.Offset > 0 {
-		previous, err := readResumeSample(f, prev.Offset)
-		if err != nil {
+		// An edit anywhere in the old prefix invalidates its events, even
+		// if both ends are unchanged. Continue the digest on a normal append.
+		if _, err := io.CopyN(prefix.sum, f, prev.Offset); err != nil {
 			return false, 0, err
 		}
-		matches, err := s.store.CanResume(src.Path, prev.Offset, previous.digest())
+		prefix.complete = prefix.sum.Sum(nil)
+		matches, err := s.store.CanResume(src.Path, prev.Offset, prefix.digest())
 		if err != nil {
 			return false, 0, err
 		}
 		if matches {
-			sample = previous
 			offset = prev.Offset
 		} else {
 			replace = true
+			prefix.sum.Reset()
+			prefix.complete = nil
 		}
 	}
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
 		return false, 0, err
 	}
 
-	reader := io.LimitReader(f, size-offset)
+	bounded := &io.LimitedReader{R: f, N: size - offset}
+	var reader io.Reader = bounded
 	if !src.Stateful {
-		reader = io.TeeReader(reader, &sample)
+		reader = io.TeeReader(reader, &prefix)
 	}
 	events, pos, skipped, diagnostics, parseErr := s.parseFormat(reader, offset, src.Stateful, src.NewParser)
 	if parseErr != nil {
 		return false, skipped, parseErr
+	}
+	if bounded.N != 0 {
+		return false, skipped, io.ErrUnexpectedEOF
 	}
 	diagnostics.Agent = agentID
 	if known && !replace {
@@ -356,7 +333,7 @@ func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skippe
 
 	var digest string
 	if !src.Stateful && pos > 0 {
-		digest = sample.digest()
+		digest = prefix.digest()
 	}
 	if err := s.store.Apply(src.Path, store.FileState{Inode: inode, Size: size, Offset: pos, ResumeHash: digest, Modified: modified, ParserRevision: agent.ParserRevision, Diagnostics: diagnostics, Replace: replace}, events); err != nil {
 		return false, skipped, err
