@@ -57,7 +57,8 @@ export function go(view: View) {
   nav.picker = null;
   if (nav.preview) previews.close();
   setTimeout(() => {
-    if (visit !== navigation || nav.view !== view) return;
+    // A dialog opened since navigation now owns the keyboard.
+    if (visit !== navigation || nav.view !== view || keys.modal) return;
     if (view === "terminals" && terminals.focusActive()) return;
     const main = document.querySelector<HTMLElement>("main");
     if (main && !main.contains(document.activeElement)) main.focus({ preventScroll: true });
