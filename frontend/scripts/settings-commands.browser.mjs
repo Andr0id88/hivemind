@@ -149,11 +149,25 @@ try {
     await search.focus();
     await press('Control+k');
     await input.fill('Voice typing');
+    // Check where the very next keystroke will land, before the next browser task.
+    await page.evaluate(()=>{
+      window.voiceFocus = new Promise(resolve=>{
+        const observer=new MutationObserver(()=>{
+          const dialog=document.querySelector('[role="dialog"][aria-label="Voice typing"]');
+          if(!dialog)return;
+          observer.disconnect();
+          queueMicrotask(()=>resolve(dialog.contains(document.activeElement)));
+        });
+        observer.observe(document.body,{subtree:true,childList:true});
+      });
+    });
     await press('Enter');
     const voice=page.getByRole('dialog',{name:'Voice typing',exact:true});
     await voice.waitFor();
     assert.match(await voice.innerText(),/Insert into: Find a setting/);
+    assert(await page.evaluate(()=>window.voiceFocus),'Voice typing must take focus before the next keystroke');
     await press('Escape');
+    await voice.waitFor({state:'hidden'});
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Find a setting');
     assert(!calls.includes('VoiceService.Start'));
     await search.fill('updates');

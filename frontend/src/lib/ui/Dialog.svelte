@@ -57,15 +57,15 @@
       if (!minimized && e.target === document.body && !e.defaultPrevented) key(e);
     };
     window.addEventListener("keydown", orphanedKey, true);
-    const timer = setTimeout(() => {
-      // Do not overwrite focus already chosen inside the new dialog while
-      // its initial timer was pending (for example a quick menu selection).
+    // Hand off focus after mount, before another keystroke can reach the
+    // opener. Keep any more specific focus chosen by the dialog itself.
+    queueMicrotask(() => {
+      if (minimized || !box?.isConnected) return;
       const active = document.activeElement;
-      if (!minimized && (!box?.contains(active) || active === box))
-        (box?.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)") ?? controls()[0] ?? box)?.focus();
-    }, 0);
+      if (!box.contains(active) || active === box)
+        (box.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)") ?? controls()[0] ?? box).focus();
+    });
     return () => {
-      clearTimeout(timer);
       observer.disconnect();
       window.removeEventListener("keydown", orphanedKey, true);
       if (!restoreFocus) return;
