@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -453,5 +454,47 @@ func TestResumeAcrossOversizedAndUnfinishedLines(t *testing.T) {
 	}
 	if got := total(t, st); got != 13 {
 		t.Fatalf("total after appends = %d, want 13", got)
+	}
+}
+
+// Some filesystems update ctime only once per clock tick. Give the two
+// writes distinct change times while keeping the original mtime fixed.
+func writeWithRestoredTime(t *testing.T, path, data string, stamp time.Time) {
+	t.Helper()
+	before, err := os.Stat(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	write(t, path, data, false)
+	for deadline := time.Now().Add(2 * time.Second); ; {
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		after, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == nil || before.Sys().(*syscall.Stat_t).Ctim != after.Sys().(*syscall.Stat_t).Ctim {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("filesystem change time did not advance")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestSameSizeTranscriptRewriteWithRestoredTimestamp(t *testing.T) {
+	st, sc, path := setup(t, false)
+	stamp := time.Now().Add(-time.Hour)
+	for _, n := range []int64{1, 7} {
+		writeWithRestoredTime(t, path, fmt.Sprintf("{\"k\":\"a\",\"n\":%d}\n", n), stamp)
+		scan(t, sc)
+		if got := total(t, st); got != n {
+			t.Errorf("cached %d tokens after rewrite, want %d", got, n)
+		}
+		if scan(t, sc).Agents[0].Read != 0 {
+			t.Error("unchanged transcript read again")
+		}
 	}
 }

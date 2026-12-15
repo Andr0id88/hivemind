@@ -263,6 +263,22 @@ func (r *resumeSample) add(p []byte) {
 	r.tail = append(r.tail, p...)
 }
 
+// changeToken distinguishes an in-place rewrite even when a sync tool
+// restores the original modification time. Keep the previous stamp for
+// normal writes where both timestamps agree, avoiding a full cache rebuild.
+func changeToken(info os.FileInfo) int64 {
+	modified := info.ModTime().UnixNano()
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		changed := st.Ctim.Nano()
+		if changed != modified {
+			h := fnv.New64a()
+			fmt.Fprintf(h, "%d/%d", modified, changed)
+			return int64(h.Sum64())
+		}
+	}
+	return modified
+}
+
 func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skipped int, err error) {
 	if src.Read != nil {
 		return s.whole(src, agentID)
@@ -294,8 +310,9 @@ func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skippe
 		return false, 0, err
 	}
 	size := info.Size()
+	modified := changeToken(info)
 	reindex := known && prev.ParserRevision != agent.ParserRevision
-	if known && !reindex && prev.Inode == inode && prev.Size == size && prev.Modified == info.ModTime().UnixNano() {
+	if known && !reindex && prev.Inode == inode && prev.Size == size && prev.Modified == modified {
 		return false, 0, nil
 	}
 	var sample resumeSample
@@ -341,14 +358,14 @@ func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skippe
 	if !src.Stateful && pos > 0 {
 		digest = sample.digest()
 	}
-	if err := s.store.Apply(src.Path, store.FileState{Inode: inode, Size: size, Offset: pos, ResumeHash: digest, Modified: info.ModTime().UnixNano(), ParserRevision: agent.ParserRevision, Diagnostics: diagnostics, Replace: replace}, events); err != nil {
+	if err := s.store.Apply(src.Path, store.FileState{Inode: inode, Size: size, Offset: pos, ResumeHash: digest, Modified: modified, ParserRevision: agent.ParserRevision, Diagnostics: diagnostics, Replace: replace}, events); err != nil {
 		return false, skipped, err
 	}
 	return true, skipped, nil
 }
 
 // whole reads a source and its companions. Modified holds a change token
-// for each file's identity, size and mtime. An aggregate size and the newest
+// for each file's identity, size and timestamps. An aggregate size and the newest
 // mtime alone can miss a replaced log, including for single-session databases.
 func (s *Scanner) whole(src agent.Source, agentID string) (read bool, skipped int, err error) {
 	var inode uint64
@@ -380,7 +397,7 @@ func (s *Scanner) whole(src agent.Source, agentID string) (read bool, skipped in
 		if i == 0 {
 			inode = ino
 		}
-		fmt.Fprintf(revision, "%d/%d/%d/%d/%d;", i, dev, ino, info.Size(), info.ModTime().UnixNano())
+		fmt.Fprintf(revision, "%d/%d/%d/%d/%d;", i, dev, ino, info.Size(), changeToken(info))
 		size += info.Size()
 	}
 	modified := int64(revision.Sum64())
