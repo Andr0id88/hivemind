@@ -130,9 +130,11 @@ its launch arguments, directory or most recent transcript: those can remain
 unchanged while the TUI switches threads. A failed daemon read retains labelled stale
 records and a retry action without hiding independently discovered agents.
 
-Unlinked screens currently cover the app's own tmux workspace. A failed workspace
-read retains labelled prior screens and pauses new captures until discovery
-recovers. Reused process IDs, changed panes and stale targets are refused.
+Unlinked screens cover the app's own tmux workspace. Background discovery
+updates the list when a terminal opens, closes or changes, even when the
+conversation list stays the same. A failed workspace read retains labelled
+prior screens and pauses new captures until discovery recovers. Reused process
+IDs, changed panes and stale targets are refused.
 
 ## Sidebar wire and navigation
 

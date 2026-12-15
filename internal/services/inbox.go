@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"maps"
 	"os/exec"
 	"reflect"
 	"sync"
@@ -34,10 +35,13 @@ type InboxService struct {
 	emit     func()
 	collect  func(now time.Time) []attention.Item
 
-	refreshing sync.Mutex // one refresh at a time: an older look never lands after a newer one
-	mu         sync.Mutex
-	looked     bool // the first look is done: what waits from then on is new
-	items      []attention.Item
+	refreshing    sync.Mutex                  // one refresh at a time: an older look never lands after a newer one
+	terminals     map[string]UnlinkedTerminal // previous scan, guarded by refreshing
+	terminalError string
+
+	mu     sync.Mutex
+	looked bool // the first look is done: what waits from then on is new
+	items  []attention.Item
 }
 
 func NewInboxService(hub *overview.Hub, sessions *SessionsService, p *prefs.Prefs) *InboxService {
@@ -104,6 +108,25 @@ func (s *InboxService) ServiceStartup(ctx context.Context, _ application.Service
 	return nil
 }
 
+// Unlinked panes have no attention item. Compare the scan already performed
+// by collect so opening or closing one also refreshes the window.
+func (s *InboxService) terminalsChanged() bool {
+	if s.sessions == nil {
+		return false
+	}
+	terminals, err := s.sessions.cachedUnlinked()
+	var problem string
+	if err != nil {
+		problem = err.Error()
+	}
+	// The map key includes pane identity, process ID and process start time.
+	changed := problem != s.terminalError || !maps.EqualFunc(terminals, s.terminals, func(a, b UnlinkedTerminal) bool {
+		return a.Agent == b.Agent && a.Project == b.Project
+	})
+	s.terminals, s.terminalError = terminals, problem
+	return changed
+}
+
 // refresh reads every running session again, tells the window when what
 // needs the user changed, and notifies about each one that newly does.
 func (s *InboxService) refresh(now time.Time) {
@@ -111,11 +134,18 @@ func (s *InboxService) refresh(now time.Time) {
 	defer s.refreshing.Unlock()
 	items := append([]attention.Item{}, s.collect(now)...)
 	s.contextReadings(items, now)
+	changed := s.terminalsChanged()
 	s.mu.Lock()
-	changed := len(items) != len(s.items)
-	for i, it := range items {
-		if !changed && (s.items[i].Agent != it.Agent || s.items[i].Session != it.Session || s.items[i].State != it.State || s.items[i].Activity != it.Activity || !reflect.DeepEqual(s.items[i].Context, it.Context)) {
-			changed = true
+	if len(items) != len(s.items) {
+		changed = true
+	} else if !changed {
+		for i, it := range items {
+			prev := s.items[i]
+			if prev.Agent != it.Agent || prev.Session != it.Session || prev.State != it.State || prev.Activity != it.Activity ||
+				prev.PID != it.PID || !reflect.DeepEqual(prev.Pane, it.Pane) || !reflect.DeepEqual(prev.Context, it.Context) {
+				changed = true
+				break
+			}
 		}
 	}
 	s.looked, s.items = true, items

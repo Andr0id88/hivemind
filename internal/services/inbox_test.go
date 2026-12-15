@@ -1,12 +1,14 @@
 package services
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Andr0id88/hivemind/internal/attention"
+	"github.com/Andr0id88/hivemind/internal/live"
 	"github.com/Andr0id88/hivemind/internal/notify"
 	"github.com/Andr0id88/hivemind/internal/prefs"
 )
@@ -112,4 +114,46 @@ func TestSettingsViewTurnsNotificationsOn(t *testing.T) {
 	if k := s.kinds(); !k.Quota || k.QuotaMinPct != 50 {
 		t.Errorf("%+v", k)
 	}
+}
+
+// The UI also reads physical terminals on inbox:changed. They can start or
+// stop without any change in the list of conversations.
+func TestInboxEmitsWhenTerminalTargetsChange(t *testing.T) {
+	var items []attention.Item
+	s, _, notes, emits := inbox(t, &items)
+	s.sessions = &SessionsService{}
+	now := time.Now()
+	check := func(step string, want int) {
+		t.Helper()
+		s.refresh(now)
+		now = now.Add(3 * time.Second)
+		if *emits != want || len(*notes) != 0 {
+			t.Fatalf("%s: got %d refresh events, want %d, notifications %v", step, *emits, want, *notes)
+		}
+	}
+	check("empty", 0)
+	target := UnlinkedTerminal{ID: "first", Agent: "codex", Project: "/sample", Pane: live.Pane{ID: "%1"}}
+	s.sessions.unlinked = map[string]UnlinkedTerminal{target.ID: target}
+	check("opened", 1)
+	s.sessions.unlinked = map[string]UnlinkedTerminal{target.ID: target}
+	check("unchanged", 1)
+	target.ID = "replacement"
+	s.sessions.unlinked = map[string]UnlinkedTerminal{target.ID: target}
+	check("replaced", 2)
+	s.sessions.unlinked = nil
+	check("closed", 3)
+	s.sessions.terminalError = errors.New("unreachable")
+	check("failed", 4)
+	s.sessions.terminalError = errors.New("unreachable")
+	check("still failed", 4)
+	s.sessions.terminalError = nil
+	check("recovered", 5)
+	items = []attention.Item{{Agent: "claude", Session: "one", PID: 10, Pane: &live.Pane{ID: "%4"}, Status: attention.Status{State: attention.Working}}}
+	check("linked", 6)
+	items[0].Pane = &live.Pane{ID: "%4"}
+	check("same pane", 6)
+	items[0].Pane = &live.Pane{ID: "%5"}
+	check("moved", 7)
+	items[0].PID = 11
+	check("resumed", 8)
 }

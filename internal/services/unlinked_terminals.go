@@ -65,13 +65,18 @@ func unlinkedTerminals(procs []live.Proc, panes map[string]live.Pane, mapped map
 	return out
 }
 
+// cachedUnlinked returns the immutable map published by the last scan.
+func (s *SessionsService) cachedUnlinked() (map[string]UnlinkedTerminal, error) {
+	s.liveMu.RLock()
+	defer s.liveMu.RUnlock()
+	return s.unlinked, s.terminalError
+}
+
 // UnlinkedTerminals shares the background discovery cache. A failed workspace
 // read is an error, never an empty list implying that all terminals have ended.
 func (s *SessionsService) UnlinkedTerminals() ([]UnlinkedTerminal, error) {
 	s.lives()
-	s.liveMu.RLock()
-	terminals, err := s.unlinked, s.terminalError
-	s.liveMu.RUnlock()
+	terminals, err := s.cachedUnlinked()
 	if err != nil {
 		return nil, fmt.Errorf("could not read workspace terminals: %w", err)
 	}
