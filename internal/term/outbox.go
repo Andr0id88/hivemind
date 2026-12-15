@@ -21,12 +21,14 @@ type outlog struct {
 }
 
 // Entry is one chunk of a terminal's output, or its end. Data is base64 in
-// JSON, as encoding/json writes []byte.
+// JSON, as encoding/json writes []byte. Replay marks output already sent to
+// another reader, so restoring a window does not send duplicate replies.
 type Entry struct {
-	Seq   uint64 `json:"seq"`
-	Data  []byte `json:"data"`
-	Done  bool   `json:"done"`
-	Error string `json:"error"`
+	Seq    uint64 `json:"seq"`
+	Replay bool   `json:"replay,omitempty"`
+	Data   []byte `json:"data"`
+	Done   bool   `json:"done"`
+	Error  string `json:"error"`
 }
 
 // Batch is what a reader has not seen yet. Missed says output between where
@@ -75,7 +77,10 @@ func (o *Outbox) Read(id string, after uint64) Batch {
 		i++
 	}
 	out := make([]Entry, len(l.entries)-i)
-	copy(out, l.entries[i:])
+	for j := range out {
+		out[j] = l.entries[i+j]
+		l.entries[i+j].Replay = true
+	}
 	// Numbers are shared by every terminal, so a gap in one terminal's
 	// numbers is not a loss; only a dropped entry of its own is.
 	return Batch{Entries: out, Missed: after < l.dropped}

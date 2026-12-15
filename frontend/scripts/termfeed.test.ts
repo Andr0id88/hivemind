@@ -151,3 +151,18 @@ test('a late retry cannot poll a new tab with a reused id', async (t) => {
   await f.idle('tab');
   assert.equal(calls, 2);
 });
+
+test('distinguishes restored history from duplicate live output throughout the first batch', async () => {
+  const seen: string[] = [];
+  const replay = (seq: number) => ({ ...e(seq), replay: true });
+  const f = new Feed(
+    async (_id, after) => ({ entries: after ? [replay(5)] : [replay(1), replay(2), e(3)], missed: false }),
+    (_id, _entry, delivery) => seen.push(delivery),
+    () => {},
+  );
+  f.ready('t');
+  await f.idle('t');
+  f.want('t');
+  await f.idle('t');
+  assert.deepEqual(seen, ['history', 'history', 'live', 'duplicate']);
+});

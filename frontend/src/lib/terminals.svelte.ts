@@ -24,8 +24,9 @@ import { chord } from "./keys/bindings";
 import { termSize } from "./termzoom";
 import { keys } from "./keys/keys.svelte";
 import { TerminalPaste } from "./terminal-paste.svelte";
+import { terminalOutput } from "./terminal-output";
 import { TerminalIO } from "./terminal-io";
-import { Feed, type Entry } from "./termfeed";
+import { Feed, type Delivery, type Entry } from "./termfeed";
 
 const T = service("TerminalService");
 const P = service("PasteService");
@@ -73,7 +74,7 @@ class Terminals {
     if (id) this.rememberTarget(`tab/${id}`);
   }
   private rememberTarget(key: string) { this.recentTargets = recentFirst(this.recentTargets, key); }
-  private terms = new Map<string, { term: XTerm; fit: FitAddon; gl: boolean; io: TerminalIO; paste: TerminalPaste }>();
+  private terms = new Map<string, { term: XTerm; fit: FitAddon; gl: boolean; io: TerminalIO; paste: TerminalPaste; output: ReturnType<typeof terminalOutput> }>();
   private blink = terminalAppearance().cursorBlink;
   // The line alpha and fit last handed to the renderer.
   private lines = "";
@@ -108,7 +109,7 @@ class Terminals {
       if (owner && owner === this.terms.get(id)) this.outputErrors[id] = errText(e);
       throw e;
     }
-  }, (id, e) => this.take(id, e),
+  }, (id, e, delivery) => this.take(id, e, delivery),
     (id) => this.terms.get(id)?.term.write("\r\n\x1b[2m[earlier output dropped]\x1b[0m\r\n"));
 
   constructor() {
@@ -119,10 +120,10 @@ class Terminals {
     Events.On("terminal:ready", (ev: { data: { sessionId: string } }) => this.feed.want(ev.data.sessionId));
   }
 
-  private take(id: string, c: Entry) {
+  private take(id: string, c: Entry, delivery: Delivery) {
     const t = this.terms.get(id);
     if (!t) return;
-    if (c.data) t.term.write(decode(c.data));
+    if (c.data) t.output(decode(c.data), delivery);
     if (!c.done) return;
     const tab = this.tabs.find((x) => x.id === id);
     if (tab) {
@@ -300,7 +301,7 @@ class Terminals {
     term.onSelectionChange(() => { if (terminalAppearance().copyOnSelect && term.hasSelection()) copy(term.getSelection()); });
     term.onData(d => paste.input(d));
     term.onResize(({ cols, rows }) => void io.resize(cols, rows));
-    this.terms.set(id, { term, fit, gl: false, io, paste });
+    this.terms.set(id, { term, fit, gl: false, io, paste, output: terminalOutput(term) });
   }
 
   /** Shows the next (1) or previous (-1) terminal tab; false with none open. */

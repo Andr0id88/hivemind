@@ -5,10 +5,14 @@
 
 export interface Entry {
   seq: number;
+  replay?: boolean;
   data: string;
   done: boolean;
   error: string;
 }
+// A second reader can be restoring saved output, or following the same
+// live session in another window that already answered a terminal query.
+export type Delivery = "live" | "history" | "duplicate";
 export interface Batch {
   entries: Entry[] | null;
   missed: boolean;
@@ -26,13 +30,13 @@ export class Feed {
   private s = new Map<string, State>();
 
   private fetch: (id: string, after: number) => Promise<Batch>;
-  private deliver: (id: string, e: Entry) => void;
+  private deliver: (id: string, e: Entry, delivery: Delivery) => void;
   private gap: (id: string) => void;
   private retryMs: number;
 
   constructor(
     fetch: (id: string, after: number) => Promise<Batch>,
-    deliver: (id: string, e: Entry) => void,
+    deliver: (id: string, e: Entry, delivery: Delivery) => void,
     gap: (id: string) => void,
     retryMs = 1000,
   ) {
@@ -81,10 +85,11 @@ export class Feed {
         const b = await this.fetch(id, st.after);
         if (st.dropped) return;
         if (b.missed) this.gap(id);
+        const initial = st.after === 0;
         for (const e of b.entries ?? []) {
           if (e.seq <= st.after) continue;
           st.after = e.seq;
-          this.deliver(id, e);
+          this.deliver(id, e, !e.replay ? "live" : initial ? "history" : "duplicate");
         }
       } while (st.again && !st.dropped);
     } catch {

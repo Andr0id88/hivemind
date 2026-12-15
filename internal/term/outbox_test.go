@@ -68,3 +68,25 @@ func TestOutboxForgets(t *testing.T) {
 		t.Errorf("forgotten session read %q", texts(b))
 	}
 }
+
+func TestSecondWindowReplaysHistoryWithoutClaimingLiveQueriesTwice(t *testing.T) {
+	o := NewOutbox(4096)
+	first := o.Add(Chunk{SessionID: "a", Data: []byte("\x1b[c")})
+	o.Add(Chunk{SessionID: "other", Data: []byte("other")})
+	old := o.Read("a", 0)
+	if len(old.Entries) != 1 || old.Entries[0].Replay {
+		t.Fatalf("initial output marked as replay: %+v", old)
+	}
+	o.Add(Chunk{SessionID: "a", Data: []byte("\x1b[6n")})
+	second := o.Read("a", 0)
+	if len(second.Entries) != 2 || !second.Entries[0].Replay || second.Entries[1].Replay {
+		t.Fatalf("new window should answer only the new query: %+v", second)
+	}
+	later := o.Read("a", first)
+	if len(later.Entries) != 1 || !later.Entries[0].Replay || old.Entries[0].Replay {
+		t.Fatalf("late read changed ownership: %+v, %+v", later, old)
+	}
+	if other := o.Read("other", 0); other.Entries[0].Replay {
+		t.Fatal("reading one session affected another")
+	}
+}
