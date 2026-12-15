@@ -36,7 +36,13 @@ await page.route('**/wails/runtime',async route=>{
 });
 async function state(){return page.evaluate(async()=>{const {nav}=await import('/src/lib/nav.svelte.ts');const {keys}=await import('/src/lib/keys/keys.svelte.ts');return {view:nav.view,context:nav.terminalContext,modal:keys.modal}})}
 try{
- await page.goto(base+'/');await page.getByRole('heading',{name:'Overview',exact:true}).waitFor();await page.waitForFunction(async()=>(await import('/src/lib/keys/keys.svelte.ts')).keys.keysFor('terminal.context').includes('alt+c'));
+ await page.goto(base+'/');await page.getByRole('heading',{name:'Overview',exact:true}).waitFor();
+ const shortcuts = await page.evaluateHandle(async () => (await import('/src/lib/keys/keys.svelte.ts')).keys);
+ try {
+  await page.waitForFunction(keys => keys.keysFor('terminal.context').includes('alt+c'), shortcuts);
+ } finally {
+  await shortcuts.dispose();
+ }
  await page.getByRole('main').focus();await page.keyboard.press('Alt+c');assert.deepEqual(await state(),{view:'overview',context:false,modal:false},'custom terminal-only shortcut cannot activate an invisible modal');
  await page.evaluate(async()=>{const {terminals}=await import('/src/lib/terminals.svelte.ts');await terminals.recover([{id:'fixture-terminal',title:'Fixture terminal',dir:'/fixture',kind:'workspace',savedTab:'workspace'}],{active:'workspace',tabs:['workspace']})});
  await page.getByRole('main').focus();await page.keyboard.press('Control+Space');await page.keyboard.press('a');await page.getByRole('dialog',{name:'Agent',exact:true}).waitFor();await page.keyboard.press('x');

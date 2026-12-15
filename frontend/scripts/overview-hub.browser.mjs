@@ -54,6 +54,26 @@ await page.route('**/fixture-rpc',async route=>{const {name,method,args}=route.r
  }
  await route.fulfill({contentType:'application/json',body:JSON.stringify(value)});
 });
+// Input can finish before the browser sends the RPC. Watch the request
+// before acting, then poll the actual view with a synchronous predicate.
+async function checkJump(method, expected, act) {
+ const navigation = await page.evaluateHandle(async () => (await import('/src/lib/nav.svelte.ts')).nav);
+ try {
+  const [response] = await Promise.all([
+   page.waitForResponse(r => {
+    if (!r.url().endsWith('/fixture-rpc')) return false;
+    const call = r.request().postDataJSON();
+    return call.name === 'SessionsService' && call.method === method;
+   }),
+   act(),
+  ]);
+  assert(response.ok(), method + ' succeeded');
+  assert.deepEqual(response.request().postDataJSON().args, expected, method + ' targets the requested terminal');
+  await page.waitForFunction(nav => nav.view === 'terminals', navigation);
+ } finally {
+  await navigation.dispose();
+ }
+}
 const refresh=()=>page.getByRole('button',{name:'Refresh live fixture'}).click();
 const running=page.getByRole('list',{name:'Running agents, those that need you first'});
 try{
@@ -138,8 +158,8 @@ try{
  await forceRead('ready');
  await pane.getByText('Independent Codex screen terminal-one',{exact:false}).waitFor();
  assert.equal(await page.getByRole('region',{name:'Selected session'}).locator('[data-terminal-thumbnail]').count(),0,'physical panes are not falsely linked to a daemon conversation');
- await terminalScreens.getByRole('button',{name:'Open terminal preview for Codex terminal %9',exact:true}).focus();await page.keyboard.press('Enter');
- assert(calls.some(c=>c.method==='JumpUnlinkedTerminal'&&c.args[0]==='terminal-one'),'keyboard action opens the exact physical terminal');
+ await terminalScreens.getByRole('button',{name:'Open terminal preview for Codex terminal %9',exact:true}).focus();
+ await checkJump('JumpUnlinkedTerminal', ['terminal-one'], () => page.keyboard.press('Enter'));
  await page.evaluate(async()=>{(await import('/src/lib/keys/global.ts')).go('overview')});
  await page.screenshot({path:out+'/codex-independent-terminals.png',fullPage:true});
  failures.add('SessionsService.UnlinkedTerminals');await refresh();await page.getByRole('alert',{name:'Could not load terminal screens'}).waitFor();
@@ -158,9 +178,8 @@ try{
  items=knownItems;discovery={error:'',observedAt:at,stale:false,limited:false};await refresh();await discoveryFailure.waitFor({state:'hidden'});
  for(const invalid of [-1,null]){status.agents[0].windows[0].usedPct=invalid;await page.getByRole('button',{name:'Refresh status fixture'}).click();await page.getByRole('article',{name:'Claude Code capacity'}).getByText('No valid observation',{exact:true}).waitFor();assert.equal(await page.getByText('NaN% used',{exact:true}).count(),0);}status.agents[0].windows[0].usedPct=42;
  status.agents[0].windows[0].resetsAt=at;status.agents[1].windows[0].state='unknown';await page.getByRole('button',{name:'Refresh status fixture'}).click();await page.getByText('Window reset; awaiting a new reading',{exact:true}).waitFor();await page.getByText('No valid observation',{exact:true}).waitFor();assert.equal(await page.getByText('0% used',{exact:true}).count(),0,'reset and unknown are never zero');status.agents[0].windows[0].resetsAt='2026-11-04T15:00:00Z';status.agents[1].windows[0].state='stale';await page.getByRole('button',{name:'Refresh status fixture'}).click();
- await page.locator('.attention-strip').getByRole('button',{name:'Open terminal',exact:true}).click();assert(calls.some(c=>c.name==='SessionsService'&&c.method==='Jump'&&c.args[1]==='claude-main'),'next action opens the actual requesting session');
-
- await page.waitForFunction(async()=>(await import('/src/lib/nav.svelte.ts')).nav.view==='terminals');
+ await checkJump('Jump', ['claude', 'claude-main'], () =>
+  page.locator('.attention-strip').getByRole('button',{name:'Open terminal',exact:true}).click());
  await page.evaluate(async()=>{const {go}=await import('/src/lib/keys/global.ts');go('overview');await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))});
  const live=page.getByRole('tab',{name:'Live',exact:true});await live.focus();await page.keyboard.press('ArrowRight');await page.getByRole('heading',{name:'Most expensive calls'}).waitFor();assert.equal(await page.getByRole('heading',{name:'Overview',exact:true}).count(),1);
  await page.getByRole('button',{name:'30 days',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[aria-pressed="true"]')?.textContent==='30 days');
