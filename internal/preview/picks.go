@@ -29,6 +29,26 @@ func lockReview(dir string, s Set) (*os.File, error) {
 	return f, nil
 }
 
+// Completion is an empty file published by CloseSet. A missing review or
+// damaged marker must never look like a deliberate selection or timeout.
+func reviewClosed(dir string, s Set) (bool, error) {
+	if !SetID.MatchString(s.ID) {
+		return false, errors.New("invalid preview set")
+	}
+	info, err := os.Lstat(filepath.Join(dir, s.ID, "closed"))
+	if errors.Is(err, os.ErrNotExist) {
+		_, err = os.Stat(filepath.Join(dir, s.ID, "set.json"))
+		return false, err
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() || info.Size() != 0 {
+		return false, errors.New("damaged preview completion marker")
+	}
+	return true, nil
+}
+
 func SetPick(dir string, s Set, i int, on bool) ([]int, error) {
 	if !s.Pick {
 		return nil, errors.New("this preview does not ask for a pick")
@@ -41,10 +61,10 @@ func SetPick(dir string, s Set, i int, on bool) ([]int, error) {
 		return nil, err
 	}
 	defer lock.Close()
-	if _, err := os.Stat(filepath.Join(dir, s.ID, "closed")); err == nil {
-		return nil, errors.New("this review has already finished")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if closed, err := reviewClosed(dir, s); err != nil {
 		return nil, err
+	} else if closed {
+		return nil, errors.New("this review has already finished")
 	}
 	picks, err := Picks(dir, s)
 	if err != nil {
@@ -99,6 +119,9 @@ func CloseSet(dir string, s Set) error {
 			return err
 		}
 	}
+	if closed, err := reviewClosed(dir, s); err != nil || closed {
+		return err
+	}
 	return announceFile(filepath.Join(dir, s.ID), "closed", nil)
 }
 
@@ -109,12 +132,12 @@ func WaitPicks(ctx context.Context, dir string, s Set, every time.Duration) ([]s
 	// already recorded before returning a timeout.
 	done := false
 	for {
-		_, err := os.Stat(filepath.Join(dir, s.ID, "closed"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		closed, err := reviewClosed(dir, s)
+		if err != nil {
 			return nil, false, err
 		}
-		if err == nil || done {
-			return sources(dir, s, err == nil)
+		if closed || done {
+			return sources(dir, s, closed)
 		}
 		select {
 		case <-ctx.Done():

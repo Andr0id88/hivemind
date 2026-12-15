@@ -136,3 +136,44 @@ func TestWaitPicksChecksCompletionBetweenLastTickAndDeadline(t *testing.T) {
 		}
 	})
 }
+
+func TestDamagedCompletionCannotReleaseAReview(t *testing.T) {
+	for _, kind := range []string{"directory", "unexpected data"} {
+		t.Run(kind, func(t *testing.T) {
+			dir, s := pickSet(t)
+			path := filepath.Join(dir, s.ID, "closed")
+			var err error
+			if kind == "directory" {
+				err = os.Mkdir(path, 0700)
+			} else {
+				err = os.WriteFile(path, []byte("invalid"), 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if paths, closed, err := WaitPicks(ctx, dir, s, time.Millisecond); closed || paths != nil || err == nil {
+				t.Errorf("wait returned paths=%v closed=%v err=%v", paths, closed, err)
+			}
+			if h, err := ListSets(dir); err != nil || len(h.Problems) != 1 || len(h.PendingReviews) != 0 {
+				t.Errorf("history did not flag damaged review: %+v, %v", h, err)
+			}
+			if err := CloseSet(dir, s); err == nil {
+				t.Error("overwrote damaged completion marker")
+			}
+		})
+	}
+}
+
+func TestMissingReviewDoesNotLookLikeAnEmptyTimeout(t *testing.T) {
+	dir, s := pickSet(t)
+	if err := os.Rename(filepath.Join(dir, s.ID), filepath.Join(dir, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if paths, closed, err := WaitPicks(ctx, dir, s, time.Millisecond); closed || paths != nil || !os.IsNotExist(err) {
+		t.Fatalf("wait returned paths=%v closed=%v err=%v", paths, closed, err)
+	}
+}

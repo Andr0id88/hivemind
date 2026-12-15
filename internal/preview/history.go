@@ -42,10 +42,10 @@ func ListSets(dir string) (History, error) {
 		}
 		out.Sets = append(out.Sets, set)
 		if set.Pick {
-			if _, err := os.Stat(filepath.Join(dir, set.ID, "closed")); errors.Is(err, os.ErrNotExist) {
-				out.PendingReviews = append(out.PendingReviews, set.ID)
-			} else if err != nil {
+			if closed, err := reviewClosed(dir, set); err != nil {
 				out.Problems = append(out.Problems, set.ID+": could not read review completion: "+err.Error())
+			} else if !closed {
+				out.PendingReviews = append(out.PendingReviews, set.ID)
 			}
 		}
 	}
