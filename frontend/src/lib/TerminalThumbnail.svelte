@@ -10,6 +10,8 @@
  let {agent,session='',target='',identity='',paused=false,enabled=true,onopen,title='this session',readOnly=false,large=false,presentation='standard'}:{agent:string;session?:string;target?:string;identity?:string;paused?:boolean;enabled?:boolean;onopen?:()=>void;title?:string;readOnly?:boolean;large?:boolean;presentation?:'standard'|'overview'}=$props();
  let host:HTMLDivElement|undefined=$state(),snapshot:TerminalSnapshot|null=$state(null),error=$state(''),loading=$state(false),retry=$state(0),lastKey='';
  let screenBox:HTMLDivElement|undefined=$state(),sheet:HTMLPreElement|undefined=$state(),fit=$state(1),follow=$state(true);
+ const pollMs=5000, busyRetryMs=1000, maxBusyAgeMs=15000;
+ let lastGoodAt=-Infinity,waiting=$state(false);
  const whole=$derived(settings.get<string>('terminal.preview_mode','whole')!=='readable');
  let expanded=$state(false),expandedFrame:HTMLDivElement|undefined=$state(),expandedBox:HTMLDivElement|undefined=$state(),expandedSheet:HTMLPreElement|undefined=$state(),expandedFit=$state(1),expandedFollow=$state(true);
  const columns=$derived.by(()=>Math.max(1,Math.min(2000,snapshot?.columns||80)));
@@ -20,7 +22,7 @@
  const outputEnd=$derived(terminalOutputEnd(excerpt,agent));
  const available=$derived.by(()=>!!snapshot&&!snapshot.unavailable);
  const time=$derived.by(()=>snapshot?.capturedAt&&!snapshot.capturedAt.startsWith('0001-')?new Date(snapshot.capturedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}):'');
- const caption=$derived.by(()=>(paused||(!enabled&&available)?'Updates paused · ':'')+(snapshot?.unavailable?'Preview unavailable':error?(snapshot?'Last snapshot':'Preview unavailable'):snapshot?'Snapshot':loading?'Reading…':paused?'Preview paused':'Preview unavailable')+(time&&!snapshot?.unavailable?` · ${time}`:''));
+ const caption=$derived.by(()=>(paused||(!enabled&&available)?'Updates paused · ':'')+(snapshot?.unavailable?'Preview unavailable':error||waiting?(snapshot?'Last snapshot':'Preview unavailable'):snapshot?'Snapshot':loading?'Reading…':paused?'Preview paused':'Preview unavailable')+(time&&!snapshot?.unavailable?` · ${time}`:''));
  function fitting(box:HTMLDivElement|undefined,text:HTMLPreElement|undefined,save:(value:number)=>void){
   if(!box||!text||!whole)return;
   const measure=()=>{const style=getComputedStyle(box),width=box.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight),height=box.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);save(Math.max(0.01,Math.min(1.5,width/Math.max(1,text.offsetWidth),height/Math.max(1,text.offsetHeight))));};
@@ -63,16 +65,31 @@
  $effect(()=>{
   const node=host,key=JSON.stringify([agent,session,target,identity]),a=agent,s=session,t=target,refresh=retry,allowed=enabled&&!paused;
   void refresh;
-  if(key!==lastKey){lastKey=key;snapshot=null;error='';follow=true;expandedFollow=true;expanded=false;}
+  if(key!==lastKey){lastKey=key;snapshot=null;lastGoodAt=-Infinity;waiting=false;error='';follow=true;expandedFollow=true;expanded=false;}
   if(!node)return;
-  let alive=true,visible=false,busy=false,timer:ReturnType<typeof setTimeout>|undefined;
+  let alive=true,visible=false,busy=false,retried=false,timer:ReturnType<typeof setTimeout>|undefined;
   const active=()=>alive&&visible&&allowed&&!document.hidden;
   const clear=()=>{if(timer!==undefined){clearTimeout(timer);timer=undefined;}};
   async function read(){
    clear();if(!active()||busy)return;busy=true;loading=true;
-   try{const value=await requestSnapshot(()=>t?unlinkedTerminalSnapshot(t):terminalSnapshot(a,s),active);if(active()&&value){snapshot=value;error='';}}
-   catch(e){if(active())error=errText(e);}
-   finally{busy=false;if(alive){loading=false;if(active())timer=setTimeout(read,5000);}}
+   let delay=pollMs;
+   try{
+    const value=await requestSnapshot(()=>t?unlinkedTerminalSnapshot(t):terminalSnapshot(a,s),active);
+    if(!active()||!value)return;
+    // A writer briefly owns the map. Retry once, then use the normal cadence.
+    // Only a verified capture for this identity can bridge that gap.
+    if(value.busy){
+     const first=!retried;
+     retried=true;
+     if(first)delay=busyRetryMs;
+     const remaining=maxBusyAgeMs-(performance.now()-lastGoodAt);
+     if(remaining>0){waiting=true;delay=Math.min(delay,remaining);return;}
+     if(first&&!snapshot)return;
+    }else retried=false;
+    snapshot=value;waiting=false;error='';
+    lastGoodAt=value.unavailable||value.busy?-Infinity:performance.now();
+   }catch(e){if(active())error=errText(e);}
+   finally{busy=false;if(alive){loading=false;if(active())timer=setTimeout(read,delay);}}
   }
   function wake(){clear();if(active())void read();}
   const observer=new IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);wake();});observer.observe(node);

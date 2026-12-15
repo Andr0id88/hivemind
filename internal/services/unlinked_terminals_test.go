@@ -116,11 +116,12 @@ func TestUnlinkedTerminalCaptureAndOpenInIsolatedTmux(t *testing.T) {
 	t.Setenv("HIVEMIND_TERMINAL_CHILD", "1")
 	run("new-session", "-d", "-s", ws.Session, "-x", "120", "-y", "40", cli, "-test.run=^TestUnlinkedTerminalProcessFixture$")
 	t.Cleanup(func() { exec.Command("tmux", "-L", ws.Socket, "kill-server").Run() })
+	panes := workspacePanes(ws)
 	var procs []live.Proc
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		for _, p := range live.Scan() {
-			if p.Agent == "codex" && p.Cwd != "" {
+			if _, inFixture := panes[p.TTY]; inFixture && p.Agent == "codex" && p.Cwd != "" {
 				procs = append(procs, p)
 			}
 		}
@@ -132,7 +133,6 @@ func TestUnlinkedTerminalCaptureAndOpenInIsolatedTmux(t *testing.T) {
 	if len(procs) != 1 {
 		t.Fatalf("expected one isolated Codex process, got %d", len(procs))
 	}
-	panes := workspacePanes(ws)
 	s := &SessionsService{ws: ws, liveAt: time.Now(), liveMap: map[string]live.Live{}, unlinked: unlinkedTerminals(procs, panes, nil)}
 	var id string
 	for key := range s.unlinked {
@@ -159,6 +159,13 @@ func TestUnlinkedTerminalCaptureAndOpenInIsolatedTmux(t *testing.T) {
 	}
 	if !strings.Contains(shot.Text, "independent Codex terminal fixture") || shot.Unavailable != "" {
 		t.Fatalf("missing terminal output: %+v", shot)
+	}
+	// Searching transcripts can hold the index lock for longer than a refresh.
+	s.mu.Lock()
+	duringSearch, err := s.UnlinkedTerminalSnapshot(id)
+	s.mu.Unlock()
+	if err != nil || !strings.Contains(duringSearch.Text, "independent Codex terminal fixture") {
+		t.Fatalf("search interrupted a verified preview: %+v %v", duringSearch, err)
 	}
 	if state() != before {
 		t.Fatal("snapshot selected, resized or replaced a terminal")
@@ -201,11 +208,11 @@ func TestUnlinkedSnapshotRejectsUnverifiedTargets(t *testing.T) {
 				s.terminalError = errors.New("unreachable")
 			}
 			if mode == "busy" {
-				s.mu.Lock()
-				defer s.mu.Unlock()
+				s.liveMu.Lock()
+				defer s.liveMu.Unlock()
 			}
 			got, err := s.UnlinkedTerminalSnapshot(id)
-			if err != nil || got.Unavailable == "" || got.Text != "" {
+			if err != nil || got.Unavailable == "" || got.Text != "" || got.Busy != (mode == "busy") {
 				t.Fatalf("unsafe preview: %+v %v", got, err)
 			}
 		})

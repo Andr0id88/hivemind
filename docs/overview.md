@@ -78,10 +78,17 @@ Capture time is available on hover.
 Reported plans, background activities and context remain alongside the snapshot.
 
 Visible previews refresh about every five seconds, with at most two captures in
-flight. Pause previews freezes them and Hide previews removes them. Hidden pages,
-offscreen cards and closed hover previews stop requesting captures. A failed read
-keeps a labelled last snapshot with Retry preview; a changed or ended terminal
-clears it and says unavailable. No screenshot is stored in Previews or on disk.
+flight. **Pause previews** freezes them and **Hide previews** removes them. Hidden
+pages, offscreen cards and closed hover previews stop requesting captures.
+
+Previews use the inbox’s background scan. Opening a preview never starts a scan.
+If the terminal list is busy updating, the preview keeps the last screen for
+that terminal for up to 15 seconds from capture. It retries after one second,
+then returns to the usual interval. Hover over the preview for its timestamp.
+
+A stale or missing mapping, changed identity or ended terminal clears the
+screen. Other read errors show a message alongside the last snapshot, with a
+retry action in Overview. No screenshot is stored in Previews or on disk.
 
 Capture resolves the running agent/session before reading its pane. The read is
 bounded by time and size, and verifies process start, terminal and tmux server
@@ -98,8 +105,6 @@ project scope, Usage & history without account status, keyboard navigation and
 390-pixel windows at 160% UI scale. These checks do not establish that every
 installed CLI version produces every field. Missing or unfamiliar records remain
 visible as unknown data or source diagnostics.
-
-Terminal previews use the existing inbox background scan’s trusted mapping, which must be less than 15 seconds old. A cold, stale or busy mapping shows an unavailable state until that scan catches up; hovering or opening Overview never initiates extra discovery scans.
 
 ## Shared Codex daemon discovery
 

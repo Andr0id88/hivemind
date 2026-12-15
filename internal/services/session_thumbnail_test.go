@@ -25,7 +25,7 @@ func TestTerminalSnapshotOnlyAcceptsTrustedMappedTargets(t *testing.T) {
 				s.liveMap["claude/session"] = live.Live{PID: 1, Start: time.Now(), Pane: p}
 			}
 			got, err := s.TerminalSnapshot("claude", "session")
-			if err != nil || got.Unavailable == "" || got.Text != "" {
+			if err != nil || got.Unavailable == "" || got.Text != "" || got.Busy {
 				t.Fatalf("unexpected %+v %v", got, err)
 			}
 		})
@@ -33,10 +33,10 @@ func TestTerminalSnapshotOnlyAcceptsTrustedMappedTargets(t *testing.T) {
 }
 
 // Snapshot requests must never initiate live discovery: inbox's background
-// refresh owns it. A cold/stale map and a busy shared DB/index mutex cannot
+// refresh owns it. A cold/stale map and a busy mapping writer cannot
 // delay previews or fan out unbounded tmux/process scans.
 func TestTerminalSnapshotUsesOnlyFreshCachedMapping(t *testing.T) {
-	for _, mode := range []string{"cold", "stale", "busy"} {
+	for _, mode := range []string{"cold", "stale", "busy", "indexing"} {
 		t.Run(mode, func(t *testing.T) {
 			s := &SessionsService{liveAt: time.Now(), liveMap: map[string]live.Live{}}
 			if mode == "cold" {
@@ -46,26 +46,25 @@ func TestTerminalSnapshotUsesOnlyFreshCachedMapping(t *testing.T) {
 				s.liveAt = time.Now().Add(-time.Minute)
 			}
 			if mode == "busy" {
+				s.liveMu.Lock()
+				defer s.liveMu.Unlock()
+			}
+			if mode == "indexing" {
 				s.mu.Lock()
+				defer s.mu.Unlock()
 			}
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				got, err := s.TerminalSnapshot("claude", "session")
-				if err != nil || got.Unavailable == "" || got.Text != "" {
+				if err != nil || got.Unavailable == "" || got.Text != "" || got.Busy != (mode == "busy") {
 					t.Errorf("expected explicit unavailable snapshot: %+v %v", got, err)
 				}
 			}()
 			select {
 			case <-done:
-				if mode == "busy" {
-					s.mu.Unlock()
-				}
 			case <-time.After(250 * time.Millisecond):
-				if mode == "busy" {
-					s.mu.Unlock()
-				}
-				t.Fatal("snapshot waited for discovery or the shared index mutex")
+				t.Fatal("snapshot waited for discovery or a mapping writer")
 			}
 		})
 	}

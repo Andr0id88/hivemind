@@ -20,7 +20,7 @@ let items=[
  {agent:'copilot',session:'copilot-main',project:'/fixture/other',title:'Reviewing the release notes',pid:103,state:'idle',since:at,exact:true,why:'Turn ended',context:{at:'',stale:false,reason:'This source does not report current context usage'}},
 ];
 let discovery={error:'',observedAt:at,stale:false,limited:false};
-let unlinked=[];
+let unlinked=[],screenState='ready';
 let failures=new Set(),target={agent:'codex',session:'codex-main',pane:'%2',tab:''};
 let tasks=[{id:'checked',title:'Recorded browser checks',repo:'/fixture/repo',state:'open',checkReady:true,checkReason:'Required command passed for current revisions',live:'stopped',created:at},{id:'merged',title:'Restore recovery safeguards',repo:'/fixture/repo',state:'merged',integrationSha:'abcdef123456',live:'stopped',created:at}];
 const total={key:'claude',agents:['claude'],input:10000,output:2000,cacheRead:8000,cacheWrite:500,calls:8,sessions:2,cost:.32,unpriced:0,cacheHitPct:40};
@@ -36,6 +36,11 @@ await page.route('**/fixture-rpc',async route=>{const {name,method,args}=route.r
  if(name==='SessionsService'&&method==='LiveDiscovery')value=discovery;
  if(name==='SessionsService'&&method==='UnlinkedTerminals')value=unlinked;
  if(name==='SessionsService'&&method==='UnlinkedTerminalSnapshot')value={text:'Independent Codex screen '+args[0]+'\nVerifying the actual tmux output',columns:120,rows:40,capturedAt:at};
+ if(method==='UnlinkedTerminalSnapshot'&&args[0]==='terminal-one'){
+  if(screenState==='busy')value={busy:true,unavailable:'Terminal list is busy; waiting for refresh'};
+  if(screenState==='ended')value={unavailable:'Terminal changed or ended'};
+  if(screenState==='new')value={...value,text:'Refreshed screen for terminal-one'};
+ }
  if(name==='SessionsService'&&method==='TerminalSnapshot')value={text:'fixture terminal output\n'+Array.from({length:24},(_,i)=>`line ${i} · read-only output`).join('\n'),columns:120,rows:40,capturedAt:at};
  if(name==='SessionsService'&&method==='Get')value={agent:'codex',id:'codex-main',project:'/fixture/repo',title:'Current session detail',first:at,last:at,prompts:0,promptList:[],resume:'codex resume fixture',live:{pid:102,pane:{id:'%2',socket:'hivemind',session:'fixture'}}};
  if(name==='InstallHealthService')value={initialSetup:false,items:[]};
@@ -86,6 +91,45 @@ try{
  await refresh();const terminalScreens=page.getByRole('region',{name:'Terminals without a conversation link'});
  await terminalScreens.getByText('Independent Codex screen terminal-one',{exact:false}).waitFor();
  await terminalScreens.getByText('Independent Codex screen terminal-two',{exact:false}).waitFor();
+ // Re-entering the foreground requests a frame immediately, just like a scheduled poll.
+ const pane=terminalScreens.locator('[data-terminal-thumbnail]').first();
+ const forceRead=async state=>{
+  screenState=state;
+  const done=page.waitForResponse(response=>{
+   const request=response.request();
+   if(!request.url().endsWith('/fixture-rpc'))return false;
+   const {method,args}=request.postDataJSON();
+   return method==='UnlinkedTerminalSnapshot'&&args[0]==='terminal-one';
+  });
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await (await done).finished();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ };
+ const height=(await pane.locator('.screen').boundingBox()).height;
+ await forceRead('busy');
+ await pane.screenshot({path:out+'/busy.png'});
+ assert.match(await pane.innerText(),/Independent Codex screen terminal-one/,'a busy refresh keeps the previous screen');
+ assert.equal((await pane.locator('.screen').boundingBox()).height,height,'the preview stays in place');
+ assert.match(await pane.getAttribute('title'),/Last snapshot/);
+ screenState='new';
+ await pane.getByText('Refreshed screen for terminal-one').waitFor({timeout:3500});
+ assert.doesNotMatch(await pane.getAttribute('title'),/Last snapshot/);
+ // Age a good capture past the grace period without delaying the test suite.
+ await page.evaluate(()=>{const now=performance.now.bind(performance);performance.now=()=>now()+16000;});
+ try{
+  await forceRead('busy');
+  await pane.getByText(/Terminal list is busy/).waitFor();
+  assert.equal(await pane.locator('pre').count(),0,'a busy list cannot keep old content indefinitely');
+ }finally{await page.evaluate(()=>{delete performance.now;});}
+ await forceRead('ready');
+ await pane.getByText('Independent Codex screen terminal-one',{exact:false}).waitFor();
+ await forceRead('ended');
+ await pane.getByText('Terminal changed or ended',{exact:true}).waitFor();
+ assert.equal(await pane.locator('pre').count(),0,'an ended terminal clears immediately');
+ await forceRead('busy');
+ assert.equal(await pane.locator('pre').count(),0,'a busy read cannot revive an ended terminal');
+ await forceRead('ready');
+ await pane.getByText('Independent Codex screen terminal-one',{exact:false}).waitFor();
  assert.equal(await page.getByRole('region',{name:'Selected session'}).locator('[data-terminal-thumbnail]').count(),0,'physical panes are not falsely linked to a daemon conversation');
  await terminalScreens.getByRole('button',{name:'Open terminal preview for Codex terminal %9',exact:true}).focus();await page.keyboard.press('Enter');
  assert(calls.some(c=>c.method==='JumpUnlinkedTerminal'&&c.args[0]==='terminal-one'),'keyboard action opens the exact physical terminal');

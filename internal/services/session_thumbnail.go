@@ -13,6 +13,7 @@ type TerminalSnapshot struct {
 	termthumb.Screen
 	CapturedAt  time.Time `json:"capturedAt"`
 	Unavailable string    `json:"unavailable,omitempty"`
+	Busy        bool      `json:"busy,omitempty"` // a transient cache conflict, not a lost target
 }
 
 // Bound simultaneous read-only tmux commands across all Overview cards/windows.
@@ -27,16 +28,16 @@ func (s *SessionsService) TerminalSnapshot(agent, id string) (TerminalSnapshot, 
 	}
 	// The inbox refreshes this trusted map in the background every three seconds.
 	// Do not call lives here: discovery can block on tmux, /proc or storage. The
-	// same mutex also protects index reads, so a preview must never wait for it.
-	if !s.mu.TryLock() {
-		return TerminalSnapshot{Unavailable: "Live session mapping is busy; waiting for refresh"}, nil
+	// preview may skip a refresh while the next mapping is being published.
+	if !s.liveMu.TryRLock() {
+		return TerminalSnapshot{Busy: true, Unavailable: "Live session mapping is busy; waiting for refresh"}, nil
 	}
 	if s.liveMap == nil || s.liveAt.IsZero() || time.Since(s.liveAt) > 15*time.Second {
-		s.mu.Unlock()
+		s.liveMu.RUnlock()
 		return TerminalSnapshot{Unavailable: "Live session mapping is stale; waiting for refresh"}, nil
 	}
 	l := liveOf(s.liveMap, agent, id)
-	s.mu.Unlock()
+	s.liveMu.RUnlock()
 	return s.captureTerminal(l)
 }
 

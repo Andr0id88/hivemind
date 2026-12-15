@@ -29,9 +29,15 @@ type SessionsService struct {
 	ws    *workspace.Workspace // the app's tmux; nil in tests
 	marks *worklist.Marks      // favourites; nil: none
 
-	mu            sync.Mutex
-	index         *search.Index
-	stamp         string // prompt count and newest prompt, to know when to rebuild
+	mu      sync.Mutex
+	index   *search.Index
+	stamp   string                 // prompt count and newest prompt, to know when to rebuild
+	steps   map[string]cachedSteps // timelines by transcript
+	exports []*exportSnapshot      // oldest first, bounded to four
+
+	// Publish live mappings independently of search, export and timeline work.
+	// Never hold liveMu for discovery, process checks or terminal capture.
+	liveMu        sync.RWMutex
 	liveAt        time.Time
 	liveMap       map[string]live.Live
 	liveScan      sync.Mutex
@@ -39,8 +45,6 @@ type SessionsService struct {
 	discovery     LiveDiscoveryStatus
 	unlinked      map[string]UnlinkedTerminal
 	terminalError error
-	steps         map[string]cachedSteps // timelines by transcript
-	exports       []*exportSnapshot      // oldest first, bounded to four
 }
 
 func NewSessionsService(hub *overview.Hub) *SessionsService {
@@ -142,13 +146,13 @@ func (s *SessionsService) ensureIndex() (*search.Index, error) {
 func (s *SessionsService) lives() map[string]live.Live {
 	s.liveScan.Lock()
 	defer s.liveScan.Unlock()
-	s.mu.Lock()
+	s.liveMu.RLock()
 	if time.Since(s.liveAt) < 3*time.Second && s.liveMap != nil {
 		m := s.liveMap
-		s.mu.Unlock()
+		s.liveMu.RUnlock()
 		return m
 	}
-	s.mu.Unlock()
+	s.liveMu.RUnlock()
 	recent, _ := s.hub.Store.Sessions("", 200)
 	var cands []live.Candidate
 	for _, r := range recent {
@@ -172,11 +176,11 @@ func (s *SessionsService) lives() map[string]live.Live {
 	daemon, err := live.CodexDaemon(context.Background(), agent.ConfigHomes().Codex)
 	m := matchLiveConversations(procs, panes, cands, daemon.Available || err != nil)
 	terminals := unlinkedTerminals(procs, workspaceTargets, m)
-	s.mu.Lock()
+	s.liveMu.Lock()
 	s.mergeDaemon(m, daemon, err, time.Now())
 	s.unlinked, s.terminalError = terminals, terminalError
 	s.liveMap, s.liveAt = m, time.Now()
-	s.mu.Unlock()
+	s.liveMu.Unlock()
 	return m
 }
 
@@ -191,12 +195,12 @@ type LiveDiscoveryStatus struct {
 
 func (s *SessionsService) LiveDiscovery() LiveDiscoveryStatus {
 	s.lives()
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.liveMu.RLock()
+	defer s.liveMu.RUnlock()
 	return s.discovery
 }
 
-// mergeDaemon is called with mu held. Never mutate a map already returned to
+// mergeDaemon is called with liveMu held. Never mutate a map already returned to
 // an observer, and never replace a directly identified terminal with a daemon.
 func (s *SessionsService) mergeDaemon(m map[string]live.Live, snapshot live.DaemonSnapshot, err error, now time.Time) {
 	if err != nil {

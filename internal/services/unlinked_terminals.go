@@ -69,13 +69,14 @@ func unlinkedTerminals(procs []live.Proc, panes map[string]live.Pane, mapped map
 // read is an error, never an empty list implying that all terminals have ended.
 func (s *SessionsService) UnlinkedTerminals() ([]UnlinkedTerminal, error) {
 	s.lives()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.terminalError != nil {
-		return nil, fmt.Errorf("could not read workspace terminals: %w", s.terminalError)
+	s.liveMu.RLock()
+	terminals, err := s.unlinked, s.terminalError
+	s.liveMu.RUnlock()
+	if err != nil {
+		return nil, fmt.Errorf("could not read workspace terminals: %w", err)
 	}
-	rows := make([]UnlinkedTerminal, 0, len(s.unlinked))
-	for _, t := range s.unlinked {
+	rows := make([]UnlinkedTerminal, 0, len(terminals))
+	for _, t := range terminals {
 		rows = append(rows, t)
 	}
 	slices.SortFunc(rows, func(a, b UnlinkedTerminal) int {
@@ -87,39 +88,39 @@ func (s *SessionsService) UnlinkedTerminals() ([]UnlinkedTerminal, error) {
 	return rows, nil
 }
 
-func (s *SessionsService) unlinkedTarget(id string) (*live.Live, string) {
-	if !s.mu.TryLock() {
-		return nil, "Terminal list is busy; waiting for refresh"
+var errTerminalListBusy = errors.New("terminal list is busy; waiting for refresh")
+
+func (s *SessionsService) unlinkedTarget(id string) (*live.Live, error) {
+	if !s.liveMu.TryRLock() {
+		return nil, errTerminalListBusy
 	}
-	defer s.mu.Unlock()
-	if s.terminalError != nil || s.liveAt.IsZero() || time.Since(s.liveAt) > 15*time.Second {
-		return nil, "Terminal list is unavailable or stale; waiting for refresh"
-	}
+	unavailable := s.terminalError != nil || s.liveAt.IsZero() || time.Since(s.liveAt) > 15*time.Second
 	t, ok := s.unlinked[id]
-	if !ok {
-		return nil, "Terminal changed or ended; refresh the terminal list"
+	s.liveMu.RUnlock()
+	if unavailable {
+		return nil, errors.New("terminal list is unavailable or stale; waiting for refresh")
 	}
-	if s.ws == nil || t.Pane.Socket != s.ws.Socket {
-		return nil, "Terminal is outside this workspace"
+	if ok && (s.ws == nil || t.Pane.Socket != s.ws.Socket) {
+		return nil, errors.New("terminal is outside this workspace")
 	}
-	if !live.SameProcessTTY(t.process.PID, t.process.Start, t.tty) {
-		return nil, "Terminal changed or ended; refresh the terminal list"
+	if !ok || !live.SameProcessTTY(t.process.PID, t.process.Start, t.tty) {
+		return nil, errors.New("terminal changed or ended; refresh the terminal list")
 	}
-	return &t.process, ""
+	return &t.process, nil
 }
 
 func (s *SessionsService) UnlinkedTerminalSnapshot(id string) (TerminalSnapshot, error) {
-	l, unavailable := s.unlinkedTarget(id)
-	if unavailable != "" {
-		return TerminalSnapshot{Unavailable: unavailable}, nil
+	l, err := s.unlinkedTarget(id)
+	if err != nil {
+		return TerminalSnapshot{Unavailable: err.Error(), Busy: errors.Is(err, errTerminalListBusy)}, nil
 	}
 	return s.captureTerminal(l)
 }
 
 func (s *SessionsService) JumpUnlinkedTerminal(id string) error {
-	l, unavailable := s.unlinkedTarget(id)
-	if unavailable != "" {
-		return errors.New(unavailable)
+	l, err := s.unlinkedTarget(id)
+	if err != nil {
+		return err
 	}
 	// Reuse the bounded capture's before/after server, pane and process checks
 	// immediately before selecting. No caller-supplied pane/socket reaches tmux.
