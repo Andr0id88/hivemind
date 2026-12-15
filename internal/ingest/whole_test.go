@@ -214,3 +214,31 @@ func TestWholeSourceRetryLeavesStoredRowsAndReadsAgain(t *testing.T) {
 		t.Errorf("a collided source was not read again on the next scan (%d reads)", reads.Load())
 	}
 }
+
+func TestWholeSourceDetectsReplacedCompanionBehindNewerDatabase(t *testing.T) {
+	st, path, wal := setupWhole(t)
+	write(t, path, "db", false)
+	write(t, wal, "old", false)
+	stamp := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(wal, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	var reads atomic.Int64
+	sc := New(st, wholeFake{path: path, also: wal, reads: &reads, read: func() ([]agent.Event, agent.FormatStats, error) {
+		b, err := os.ReadFile(wal)
+		return []agent.Event{prompt("k", string(b))}, agent.FormatStats{Lines: 1, Parsed: 1}, err
+	}})
+	scan(t, sc)
+	write(t, wal+".new", "new", false)
+	if err := os.Chtimes(wal+".new", stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(wal+".new", wal); err != nil {
+		t.Fatal(err)
+	}
+	scan(t, sc)
+	scan(t, sc)
+	if got := prompts(t, st); strings.Join(got, ",") != "new" || reads.Load() != 2 {
+		t.Fatalf("prompts %v after %d reads, want new after 2 reads", got, reads.Load())
+	}
+}

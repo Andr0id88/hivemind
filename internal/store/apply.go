@@ -161,6 +161,11 @@ func (s *Store) Apply(path string, st FileState, events []agent.Event) error {
 		path, st.Inode, st.Size, st.Offset, st.Modified, st.ParserRevision); err != nil {
 		return err
 	}
+	if st.ResumeHash != "" {
+		if _, err := tx.Exec("INSERT OR REPLACE INTO file_resume(path,offset,hash) VALUES(?,?,?)", path, st.Offset, st.ResumeHash); err != nil {
+			return err
+		}
+	}
 	if err := applyFormat(tx, path, st.Diagnostics); err != nil {
 		return err
 	}
@@ -168,7 +173,7 @@ func (s *Store) Apply(path string, st FileState, events []agent.Event) error {
 }
 
 func deleteFileRows(tx *sql.Tx, path string) error {
-	for _, q := range []string{`DELETE FROM usage WHERE file=?`, `DELETE FROM quota WHERE file=?`, `DELETE FROM prompts WHERE file=?`, `DELETE FROM answers WHERE file=?`, `DELETE FROM titles WHERE file=?`, `DELETE FROM commands WHERE file=?`, `DELETE FROM file_writes WHERE file=?`, `DELETE FROM file_diagnostics WHERE file=?`, `DELETE FROM files WHERE path=?`} {
+	for _, q := range []string{`DELETE FROM usage WHERE file=?`, `DELETE FROM quota WHERE file=?`, `DELETE FROM prompts WHERE file=?`, `DELETE FROM answers WHERE file=?`, `DELETE FROM titles WHERE file=?`, `DELETE FROM commands WHERE file=?`, `DELETE FROM file_writes WHERE file=?`, `DELETE FROM file_diagnostics WHERE file=?`, `DELETE FROM file_resume WHERE path=?`, `DELETE FROM files WHERE path=?`} {
 		if _, err := tx.Exec(q, path); err != nil {
 			return err
 		}

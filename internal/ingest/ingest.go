@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -206,6 +207,62 @@ func (s *Scanner) Scan(ctx context.Context) Report {
 	return r
 }
 
+// Sample the first and last 4 KiB of complete lines without hashing a whole
+// large transcript every time the agent appends a line.
+const sampleBytes = 4096
+
+type resumeSample struct {
+	head, tail []byte
+	complete   []byte // snapshot at the last newline, before any partial record
+}
+
+func (r *resumeSample) digest() string {
+	return fmt.Sprintf("%x", sha256.Sum256(r.complete))
+}
+
+// Read only the previously indexed bytes needed to verify a resume.
+func readResumeSample(f *os.File, offset int64) (resumeSample, error) {
+	head := min(offset, sampleBytes)
+	tail := min(offset-head, sampleBytes)
+	buf := make([]byte, head+tail)
+	if _, err := f.ReadAt(buf[:head], 0); err != nil {
+		return resumeSample{}, err
+	}
+	if tail > 0 {
+		if _, err := f.ReadAt(buf[head:], offset-tail); err != nil {
+			return resumeSample{}, err
+		}
+	}
+	return resumeSample{head: buf[:head:head], tail: buf[head:], complete: bytes.Clone(buf)}, nil
+}
+
+// Tee the exact bytes passed to the parser. Reading the file again afterwards
+// could pair the old events with a new prefix after a truncate and regrow.
+func (r *resumeSample) Write(p []byte) (int, error) {
+	end := bytes.LastIndexByte(p, '\n') + 1
+	if end > 0 {
+		r.add(p[:end])
+		r.complete = append(r.complete[:0], r.head...)
+		r.complete = append(r.complete, r.tail...)
+	}
+	r.add(p[end:])
+	return len(p), nil
+}
+
+func (r *resumeSample) add(p []byte) {
+	n := min(sampleBytes-len(r.head), len(p))
+	r.head = append(r.head, p[:n]...)
+	p = p[n:]
+	if len(p) >= sampleBytes {
+		r.tail = append(r.tail[:0], p[len(p)-sampleBytes:]...)
+		return
+	}
+	if drop := len(r.tail) + len(p) - sampleBytes; drop > 0 {
+		r.tail = append(r.tail[:0], r.tail[drop:]...)
+	}
+	r.tail = append(r.tail, p...)
+}
+
 func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skipped int, err error) {
 	if src.Read != nil {
 		return s.whole(src, agentID)
@@ -241,16 +298,34 @@ func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skippe
 	if known && !reindex && prev.Inode == inode && prev.Size == size && prev.Modified == info.ModTime().UnixNano() {
 		return false, 0, nil
 	}
+	var sample resumeSample
 	offset := int64(0)
-	replace := known && (reindex || prev.Inode != inode || size < prev.Offset || src.Stateful || (size == prev.Size && prev.Modified != info.ModTime().UnixNano()))
-	if known && !replace {
-		offset = prev.Offset
+	replace := known && (reindex || prev.Inode != inode || size <= prev.Size || size < prev.Offset || src.Stateful)
+	if known && !replace && prev.Offset > 0 {
+		previous, err := readResumeSample(f, prev.Offset)
+		if err != nil {
+			return false, 0, err
+		}
+		matches, err := s.store.CanResume(src.Path, prev.Offset, previous.digest())
+		if err != nil {
+			return false, 0, err
+		}
+		if matches {
+			sample = previous
+			offset = prev.Offset
+		} else {
+			replace = true
+		}
 	}
 	if _, err := f.Seek(offset, io.SeekStart); err != nil {
 		return false, 0, err
 	}
 
-	events, pos, skipped, diagnostics, parseErr := s.parseFormat(f, offset, src.Stateful, src.NewParser)
+	reader := io.LimitReader(f, size-offset)
+	if !src.Stateful {
+		reader = io.TeeReader(reader, &sample)
+	}
+	events, pos, skipped, diagnostics, parseErr := s.parseFormat(reader, offset, src.Stateful, src.NewParser)
 	if parseErr != nil {
 		return false, skipped, parseErr
 	}
@@ -262,23 +337,26 @@ func (s *Scanner) fileAgent(src agent.Source, agentID string) (read bool, skippe
 	diagnostics.MissingAccounting = diagnostics.SupplementaryRecords > 0 && diagnostics.UsageRecords == 0
 	diagnostics.ZeroAfterPrior = diagnostics.HadActivity && diagnostics.Parsed == 0 && diagnostics.Lines > 0
 
-	if err := s.store.Apply(src.Path, store.FileState{Inode: inode, Size: size, Offset: pos, Modified: info.ModTime().UnixNano(), ParserRevision: agent.ParserRevision, Diagnostics: diagnostics, Replace: replace}, events); err != nil {
+	var digest string
+	if !src.Stateful && pos > 0 {
+		digest = sample.digest()
+	}
+	if err := s.store.Apply(src.Path, store.FileState{Inode: inode, Size: size, Offset: pos, ResumeHash: digest, Modified: info.ModTime().UnixNano(), ParserRevision: agent.ParserRevision, Diagnostics: diagnostics, Replace: replace}, events); err != nil {
 		return false, skipped, err
 	}
 	return true, skipped, nil
 }
 
-// whole reads a source and checks its companion files in Also. For a
-// database session, Modified stores a change token covering each file's
-// identity, size and mtime. Other sources use the newest mtime. Forget
-// a source when none of its files exist.
+// whole reads a source and its companions. Modified holds a change token
+// for each file's identity, size and mtime. An aggregate size and the newest
+// mtime alone can miss a replaced log, including for single-session databases.
 func (s *Scanner) whole(src agent.Source, agentID string) (read bool, skipped int, err error) {
 	var inode uint64
-	var size, modified int64
+	var size int64
 	exists := false
 	// A session inside a shared database is its database: the inode is
 	// the real file's, which Also usually names too and is counted once.
-	file, session := agent.SplitSessionPath(src.Path)
+	file, _ := agent.SplitSessionPath(src.Path)
 	revision := fnv.New64a()
 	files := []string{file}
 	for _, p := range src.Also {
@@ -295,22 +373,17 @@ func (s *Scanner) whole(src agent.Source, agentID string) (read bool, skipped in
 			return false, 0, err
 		}
 		exists = true
+		var dev, ino uint64
 		if st, ok := info.Sys().(*syscall.Stat_t); ok {
-			if i == 0 {
-				inode = st.Ino
-			}
-			if session != "" {
-				// A replacement WAL can preserve both the aggregate size and the
-				// newest modification time. Include each file's identity separately.
-				fmt.Fprintf(revision, "%d/%d/%d/%d/%d;", i, st.Dev, st.Ino, info.Size(), info.ModTime().UnixNano())
-			}
+			dev, ino = st.Dev, st.Ino
 		}
+		if i == 0 {
+			inode = ino
+		}
+		fmt.Fprintf(revision, "%d/%d/%d/%d/%d;", i, dev, ino, info.Size(), info.ModTime().UnixNano())
 		size += info.Size()
-		modified = max(modified, info.ModTime().UnixNano())
 	}
-	if session != "" {
-		modified = int64(revision.Sum64())
-	}
+	modified := int64(revision.Sum64())
 	prev, known, err := s.store.File(src.Path)
 	if err != nil {
 		return false, 0, err

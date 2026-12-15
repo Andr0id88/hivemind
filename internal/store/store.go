@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -89,6 +90,9 @@ type FileState struct {
 	Modified       int64
 	ParserRevision int
 	Diagnostics    agent.FormatStats
+	// ResumeHash is supplied by incremental readers on Apply. It is checked
+	// separately on growth so unchanged files cost no extra lookup.
+	ResumeHash string
 	// Replace atomically drops a changed/stateful file before adding its reread.
 	Replace bool
 }
@@ -130,9 +134,10 @@ func Open(path string) (*Store, error) {
 		err = s.installSchema(schema + formatSchema)
 	}
 	if err == nil {
-		// These indexes also work with existing caches and older readers.
+		// The optional resume hashes and indexes also work with existing caches and older readers.
 		// Install them on writable opens without forcing a full rescan.
 		_, err = s.db.Exec(`
+            CREATE TABLE IF NOT EXISTS file_resume (path TEXT PRIMARY KEY, offset INTEGER NOT NULL, hash TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS usage_agent_at ON usage(agent,at);
             CREATE INDEX IF NOT EXISTS prompts_agent_at ON prompts(agent,at);
             CREATE INDEX IF NOT EXISTS file_writes_session ON file_writes(agent,session,at,key);`)
@@ -169,7 +174,7 @@ func OpenReadOnly(path string) (*Store, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +207,7 @@ func open(path string) (*Store, error) {
 		}
 	}
 	// busy_timeout: the app and `hive status` may scan at the same moment.
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)")
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, err
 	}
@@ -220,6 +225,14 @@ func (s *Store) File(path string) (FileState, bool, error) {
 		return f, false, nil
 	}
 	return f, err == nil, err
+}
+
+// CanResume verifies the bytes that an incremental read would skip. Older
+// caches have no hash, so their first change requires one complete read.
+func (s *Store) CanResume(path string, offset int64, digest string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM file_resume WHERE path=? AND offset=? AND hash=?)", path, offset, digest).Scan(&ok)
+	return ok, err
 }
 
 func unixMilli(t time.Time) int64 {

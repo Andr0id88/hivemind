@@ -366,3 +366,92 @@ func TestProgressCountsFilesWhileAScanRuns(t *testing.T) {
 		t.Errorf("after the scan %+v", p)
 	}
 }
+
+func TestRewrittenTranscriptThatGrowsBetweenScans(t *testing.T) {
+	for _, replacement := range []string{"longer", "b"} {
+		t.Run(replacement, func(t *testing.T) {
+			st, sc, path := setup(t, false)
+			write(t, path, "{\"k\":\"a\",\"n\":1}\n", false)
+			scan(t, sc)
+			// Truncation and the next writes occur between polls on the same inode.
+			write(t, path, fmt.Sprintf("{\"k\":%q,\"n\":4}\n{\"k\":\"c\",\"n\":8}\n", replacement), false)
+			sc = New(st, fake{path: path})
+			scan(t, sc)
+			if got := total(t, st); got != 12 {
+				t.Fatalf("total after rewrite = %d, want 12", got)
+			}
+			write(t, path, "{\"k\":\"d\",\"n\":2}\n", true)
+			scan(t, sc)
+			if got := total(t, st); got != 14 {
+				t.Fatalf("total after next append = %d, want 14", got)
+			}
+		})
+	}
+}
+
+// With one small batch Line runs after the read, before its events are applied.
+type writingParser struct {
+	lineParser
+	change func()
+}
+
+func (p *writingParser) Line(line []byte) ([]agent.Event, error) {
+	events, err := p.lineParser.Line(line)
+	p.change()
+	return events, err
+}
+
+func TestTranscriptChangedDuringParse(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		appendOnly bool
+		want       int64
+	}{
+		{"truncate and regrow", false, 12},
+		{"append", true, 13},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, sc, path := setup(t, false)
+			write(t, path, "{\"k\":\"a\",\"n\":1}\n", false)
+			src := agent.Source{Path: path, NewParser: func() agent.Parser {
+				return &writingParser{change: func() {
+					write(t, path, "{\"k\":\"b\",\"n\":4}\n{\"k\":\"c\",\"n\":8}\n", tc.appendOnly)
+				}}
+			}}
+			if _, _, err := sc.fileAgent(src, "fake"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.appendOnly && total(t, st) != 1 {
+				t.Fatal("a concurrent append prevented the scan from making progress")
+			}
+			scan(t, sc)
+			if got := total(t, st); got != tc.want {
+				t.Fatalf("total after second scan = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResumeAcrossOversizedAndUnfinishedLines(t *testing.T) {
+	st, sc, path := setup(t, false)
+	sc.maxLine = 128 // exercise many reads before the last newline
+	write(t, path, "{\"k\":\"a\",\"n\":1}\n", false)
+	scan(t, sc)
+	for i, step := range []struct {
+		data    string
+		skipped int
+	}{
+		{strings.Repeat("large", 2500) + "\n" + strings.Repeat("pending", 800), 1},
+		{" more partial data", 0},
+		{"\n{\"k\":\"b\",\"n\":4}\n", 1},
+		{"{\"k\":\"c\",\"n\":8}\n", 0},
+	} {
+		write(t, path, step.data, true)
+		if skipped := scan(t, sc).Agents[0].Skipped; skipped != step.skipped {
+			t.Fatalf("append %d skipped %d lines, want %d (only newly completed oversized lines)", i, skipped, step.skipped)
+		}
+	}
+	if got := total(t, st); got != 13 {
+		t.Fatalf("total after appends = %d, want 13", got)
+	}
+}

@@ -676,3 +676,40 @@ func TestLastPromptIsKeptBesideActivity(t *testing.T) {
 		t.Errorf("session = %+v", ss)
 	}
 }
+
+func TestCachePathIsLiteralForAppAndReadOnlyCLI(t *testing.T) {
+	for _, name := range []string{"cache?demo.db", "cache#one.db", "cache%23one.db"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, name)
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			st, err := os.Stat(path)
+			if err != nil || st.Size() == 0 {
+				t.Fatalf("the selected cache was left empty: %v", err)
+			}
+			ro, err := OpenReadOnly(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ro.Close()
+			if _, err := ro.db.Exec("CREATE TABLE unexpected(x)"); err == nil {
+				t.Error("read-only handle allowed a write")
+			}
+			files, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range files {
+				if !strings.HasPrefix(entry.Name(), name) {
+					t.Errorf("unexpected file %q", entry.Name())
+				}
+			}
+		})
+	}
+}

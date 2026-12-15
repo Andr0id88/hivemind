@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,7 +119,7 @@ func Open(db string, also ...string) (conn *sql.DB, closeFn func(), err error) {
 			return nil, nil, err
 		}
 		if before.Equal(after) {
-			conn, err := sql.Open("sqlite", "file:"+dst+"?_pragma=query_only(1)")
+			conn, err := sql.Open("sqlite", "file:"+(&url.URL{Path: dst}).EscapedPath()+"?_pragma=query_only(1)")
 			if err != nil {
 				cleanup()
 				return nil, nil, err
