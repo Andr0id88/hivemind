@@ -1,17 +1,19 @@
 # Hivemind
 
-A Linux desktop workspace for the AI coding agents already on your machine:
-Claude Code, Codex, Copilot CLI, Gemini and OpenCode, each running in a real terminal,
-with one view of what they are all doing.
+Run Claude Code, Codex, Copilot CLI, Gemini and OpenCode side by side on Linux.
+Each agent runs in a real terminal. Hivemind shows who needs you, keeps your
+workspace across restarts and lets you share project knowledge between agents.
+
+[Install](#install) · [Quick start](#quick-start) · [Memory map](#memory-map) · [Documentation](#documentation)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/terminals-live-hive.webp">
-  <img src="docs/screenshots/live-hive.gif" alt="Hivemind's Terminals view: a Claude Code session on the left, and the live hive background on the right with one node per running agent and light running along the cables of the ones that are working.">
+  <img src="docs/screenshots/live-hive.gif" alt="A terminal running a pagination test beside the live hive, with six sessions connected to the central hub.">
 </picture>
 
-<sub>The live hive behind the terminals: one node per running agent, with light in
-its cables while it works. Shown with Background opacity 0.55 and Background
-animation set to Lively (the defaults are 0.35 and Calm).</sub>
+<sub>In Terminals, each node represents a running session. Light travels along
+its cables while the agent works. This example uses Normal animation and 65%
+background opacity. All screenshots use sample data.</sub>
 
 > [!NOTE]
 > Hivemind is built for its author's own daily workflow and shared as-is.
@@ -20,33 +22,50 @@ animation set to Lively (the defaults are 0.35 and Calm).</sub>
 
 ## What it does
 
-Hivemind hosts your agents in its own tmux server and reads the files they
-already write. Nothing is proxied: each agent is its own CLI, signed in with
-its own account.
+Hivemind hosts your terminals in its own tmux server. Each CLI uses its
+configured provider and credentials. Hivemind reads local session files to
+show activity, usage and account limits where available.
 
-- **Overview**: live sessions and who is waiting for you, each account's
-  remaining quota, when it resets and whether your pace runs out first, plus
-  usage history and where the tokens went.
-- **Terminals**: agent and shell panes with named windows, the live hive
-  background, an inbox of agents that need you, and workspace recovery after
-  a restart.
-- **Work**: tasks in their own git worktrees, required checks before merge,
-  reviews by a second agent, multi-agent teams and GitHub issues.
-- **Sessions**: search every agent's past conversations, resume one, or export
-  it as masked Markdown.
-- **Knowledge**: one place to edit the instructions, skills, prompts and
-  memories you share with all agents, with reviewed sync, backups and a
-  memory map of your notes vault.
-- **Previews**: agents show you images and Markdown in an in-app viewer with
-  `hive preview`.
-- **The `hive` CLI**: the same data in the terminal and for scripts. See
-  [docs/cli.md](docs/cli.md).
+- **Overview** shows who needs your attention, live terminal previews,
+  account limits, reset times and usage history.
+- **Terminals** keeps agent and shell panes in named windows. Reopen your
+  workspace after a restart or jump to the next agent waiting for you.
+- **Work** runs tasks in separate Git worktrees. Set checks before merging,
+  ask a second agent to review changes, start a team or work on a GitHub issue.
+- **Sessions** lets you search conversations, inspect file changes, resume a
+  session, hand it to another agent or export it as masked Markdown.
+- **Knowledge** brings together instructions, skills, prompts and shared
+  memories, with reviewed sync and backups.
+- **Previews** displays images and Markdown sent with `hive preview`.
+  The [`hive` CLI](docs/cli.md) also exposes status and session data for scripts.
 
-![Overview in Focus mode: six live Claude and Codex sessions with their states, a waiting permission request, a live terminal preview and the 5-hour and 7-day account quotas.](docs/screenshots/overview-live-sessions.webp)
+### Live sessions
 
-![Knowledge: the memory map of a notes vault, grouped by project around the Hivemind hub, with memory health and learning status.](docs/screenshots/knowledge-memory-map.webp)
+Open **Overview → Live**. Use **List** for compact previews, **Grid** to
+compare terminals or **Focus** to inspect one while keeping the others in
+view. Choose **Open terminal** to answer a request.
 
-Where it is going: [docs/roadmap.md](docs/roadmap.md).
+![Overview in Focus mode with six sessions, a terminal asking for permission to build the docs and account limits for three agents.](docs/screenshots/overview-live-sessions.webp)
+
+### Memory map
+
+Open **Knowledge → Memories → Home** and choose **Expand map**. The map
+groups notes by folder around the central hub. Each large node represents a
+`MEMORY.md` index. Solid lines show links between notes and dotted lines show
+how folders connect to the hub.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/memory-map-expanded.webp">
+  <img src="docs/screenshots/knowledge-memory-map.gif" alt="Expanded memory map with 680 sample notes grouped around a pulsing central hub. Points of light travel between the hub, folder indexes and notes.">
+</picture>
+
+[Full-size map](docs/screenshots/memory-map-expanded.webp) · [Memories home view](docs/screenshots/knowledge-memory-map.webp)
+
+The animation shows 680 sample notes across the vault and 38 projects.
+In the app, click or Tab into the map. Press `/` to find a note, `j` or `k` to
+browse its links, **Enter** to follow one and `o` to read the note. **Esc**
+returns to [Memories](docs/knowledge-workspace.md#explore-memory), where you
+can check vault health and review recent additions.
 
 ## Supported agents
 
@@ -187,23 +206,23 @@ hivemind-server --open    # or the same app in your browser
 hive status               # quota and today's usage in the terminal
 ```
 
-Open **Terminals** and start an agent. Hivemind is keyboard first: press and
-release **Ctrl Space** for the leader menu, from anywhere, including inside a
-terminal. Then:
+Press and release **Ctrl Space** to open the leader menu from anywhere,
+including inside a terminal. Press **n** to start an agent or choose another
+action from the menu.
 
 | Key | Action |
 |---|---|
-| `n` | New terminal: agent, placement and repository |
+| `n` | Choose an agent, placement and repository for a new terminal |
 | `t` | Switch terminals |
 | `s` | Find and open a session |
 | `j` | Jump to the next agent that needs you |
-| `a` | Agent menu: second opinion, review, pair, council, take over |
+| `a` | Open the agent menu for reviews, pairing, councils and handovers |
 | `m` | Go to any view |
 | `b` | Review a repository with an OpenCode model on a local endpoint |
-| `Space` | Search commands, settings, prompts and sessions |
+| `Space` | Search commands, settings and prompts. Tab switches to conversations and notes |
 
 Press `?` for the active bindings. The leader key and every binding can be
-changed; the full reference is [docs/keyboard.md](docs/keyboard.md).
+changed. See the [keyboard reference](docs/keyboard.md).
 
 ## Server mode
 
