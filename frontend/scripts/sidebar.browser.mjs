@@ -427,6 +427,9 @@ try {
     await cards.first().locator('.screen pre').waitFor();
     for(const width of [3408,1200,390]){
       await page.setViewportSize({width,height:1380});
+      // At 390px the pinned sidebar becomes a rail on the resize event.
+      // Measuring before that transition gives the session cards zero width.
+      if(width===390) await page.locator('aside.rail').waitFor();
       assert(await cards.locator('.identity').evaluateAll(nodes=>nodes.every(node=>node.scrollWidth<=node.clientWidth+1)),
         'session labels fit at 160% UI scale and width '+width);
       const actions=page.locator('.quick-actions');
@@ -452,7 +455,7 @@ try {
     assert(physicalHeight>=250 && physicalHeight<=400,'unlinked terminals use the same compact preview size');
     await conversation.getByText('Activity details',{exact:true}).click();await conversation.getByText('Active process observed',{exact:true}).waitFor();await conversation.getByText('Activity details',{exact:true}).click();
     await page.screenshot({path:`${output}/overview-unlinked-codex.png`,fullPage:true});
-    await page.setViewportSize({width:390,height:844});await page.screenshot({path:`${output}/overview-narrow.png`,fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overview fits a narrow window');
+    await page.setViewportSize({width:390,height:844});await page.locator('aside.rail').waitFor();await page.screenshot({path:`${output}/overview-narrow.png`,fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overview fits a narrow window');
     await page.setViewportSize({width:3408,height:1380});
     unlinkedOverview=false;
     sidebarTheme='tidal';width=180;settingsOverrides['ui.density']={value:'roomy',source:'ui'};
