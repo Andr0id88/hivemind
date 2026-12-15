@@ -13,6 +13,7 @@ async function navigation(){
  import {groupName} from "${new URL('../src/lib/settings-model.ts',import.meta.url).href}";
  const AGENTS=[],VIEWS=[{id:"hive",name:"Work"},{id:"brain",name:"Knowledge"},{id:"overview",name:"Overview"},{id:"sessions",name:"Sessions"}];
  const openDictation=()=>{};
+ const keys={modal:false};
  const nav={view:'settings',picker:null,palette:false,paletteMode:'prompts',workTab:'issues'};
  const scheduled=[];const setTimeout=f=>{scheduled.push(f);};
  const events=new EventTarget();const window=events;
@@ -22,7 +23,7 @@ async function navigation(){
  const terminals={tabs:[],active:'',isWorkspace(id){return this.tabs.some(t=>t.id===id&&t.kind==='workspace'&&t.status==='running');},panes:async()=>[],selectPane:async id=>{selected.push(id);},focusActive:()=>{focus.push('terminal');return true;}};
  const selected=[];
  const terminalTargets=globalThis.__terminalTargets;
- export const fixture={nav,terminals,commands,events,scheduled,focus,notes,selected};
+ export const fixture={nav,keys,terminals,commands,events,scheduled,focus,notes,selected};
  `;
  const js=ts.transpileModule(prefix+source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
  (globalThis as any).__terminalTargets=terminalTargets;
@@ -55,6 +56,15 @@ test('late pane selection and deferred focus cannot steal a newer destination',a
  const m=await navigation(),f=m.fixture,d=deferred();f.terminals.tabs=[tab('workspace','workspace')];f.terminals.panes=async()=>[pane('%1')];f.terminals.selectPane=()=>d.promise;
  const pending=m.switchTerminal();await Promise.resolve();m.go('overview');d.resolve(undefined);await pending;assert.equal(f.nav.view,'overview');
  m.go('terminals');m.go('settings');for(const callback of f.scheduled)callback();assert.deepEqual(f.focus,['main']);
+});
+test('a newly opened dialog keeps focus instead of the terminal or main view',async()=>{
+ for(const view of ['terminals','settings']){
+  const m=await navigation(),f=m.fixture;
+  m.go(view);
+  f.keys.modal=true;
+  for(const callback of f.scheduled)callback();
+  assert.deepEqual(f.focus,[],view);
+ }
 });
 test('board command chooses Workspace Queue and search fallback resets palette mode',async()=>{
  const m=await navigation(),f=m.fixture;m.registerGlobal();
