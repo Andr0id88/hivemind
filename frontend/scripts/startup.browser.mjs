@@ -203,6 +203,25 @@ async function measure(twoTabs = false) {
   assert.equal(sent.length, beforeFailure, 'a failed clipboard read must discard queued Enter');
   await resume.press('Enter');
   await terminal.waitFor({ state: 'attached' });
+  // Resuming input removes a banner and can trigger a height-only fit.
+  // First confirm a distinct width, with a gesture during the two-frame fit.
+  const columns = Number(sizes.at(-1).split('x')[0]);
+  const narrower = page.waitForResponse((response) => {
+    if (!response.url().endsWith('/wails/runtime')) return false;
+    const { methodName = '', args = [] } = response.request().postDataJSON()?.args || {};
+    return methodName.endsWith('TerminalService.Resize') && args[1] < columns && response.ok();
+  });
+  await page.locator('.terminal-surface .host').evaluate((host) => {
+    const width = host.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (host.clientWidth >= width) return;
+      observer.disconnect();
+      host.querySelector('.xterm').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    });
+    observer.observe(host);
+  });
+  await page.setViewportSize({ width: 1200, height: 820 });
+  await narrower;
   failures.add('TerminalService.Resize');
   await page.setViewportSize({ width: 980, height: 740 });
   await page.getByText(/Could not resize terminal/).waitFor();

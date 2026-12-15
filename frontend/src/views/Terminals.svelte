@@ -55,12 +55,13 @@
         const follow = away?.id === id ? away.following : terminals.atBottom(id);
         away = undefined;
         terminals.fit(id);
-        if (follow) terminals.restoreLive(id, () => mine === generation && terminals.active === id);
+        if (follow && mine === generation) terminals.restoreLive(id, () => mine === generation && terminals.active === id);
       }); });
     };
     const visibility = () => { if (document.hidden) suspend(); else settle(); };
-    // An explicit gesture after returning takes precedence over restoration.
-    const interact = () => { away = undefined; cancel(); };
+    // A gesture cancels scroll restoration. The terminal still has to fit
+    // the new viewport, even if the user clicks or types during the resize.
+    const interact = () => { away = undefined; generation++; };
     const ro = new ResizeObserver(settle);
     if (host) ro.observe(host);
     window.addEventListener("blur", suspend);
