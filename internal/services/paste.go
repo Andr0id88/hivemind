@@ -53,26 +53,21 @@ func (s *PasteService) Save(data string) (Pasted, error) {
 	return Pasted{Path: p}, err
 }
 
-// FromClipboard saves the desktop clipboard's image; with no image it is
-// the clipboard's text, not an error.
+// FromClipboard reads one native selection or defers to the WebView if
+// native clipboard tools are absent.
 func (s *PasteService) FromClipboard() (Pasted, error) {
 	paste.Clean(s.dir, paste.MaxAge, time.Now())
-	p, b, err := paste.FromClipboard(s.dir, time.Now())
-	if errors.Is(err, paste.ErrNoImage) {
-		t, err := paste.Text()
-		if errors.Is(err, paste.ErrNoTool) {
-			return Pasted{}, nil
-		}
-		if err != nil {
-			return Pasted{}, err
-		}
-		return Pasted{Text: t, Read: true}, nil
+	c, err := paste.ReadClipboard(s.dir, time.Now())
+	if errors.Is(err, paste.ErrNoTool) {
+		return Pasted{}, nil
 	}
 	if err != nil {
 		return Pasted{}, err
 	}
-	// Send the same bounded image that the agent can open, including large screenshots.
-	return Pasted{Path: p, Data: base64.StdEncoding.EncodeToString(b)}, nil
+	if c.Path == "" {
+		return Pasted{Text: c.Text, Read: true}, nil
+	}
+	return Pasted{Path: c.Path, Data: base64.StdEncoding.EncodeToString(c.Image)}, nil
 }
 
 // Clear deletes every pasted image and says how many.

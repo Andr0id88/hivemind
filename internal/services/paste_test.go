@@ -60,3 +60,48 @@ func TestClipboardLargeScreenshotHasPreview(t *testing.T) {
 		t.Errorf("got %d of %d bytes for preview: %v", len(b), data.Len(), err)
 	}
 }
+
+func TestClipboardTextReadFailureIsNotAnEmptyPaste(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("WAYLAND_DISPLAY", "")
+	script := "#!/bin/sh\ncase \"$*\" in *TARGETS*) echo UTF8_STRING;; *) printf partial; exit 1;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "xclip"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s := &PasteService{dir: t.TempDir()}
+	if got, err := s.FromClipboard(); err == nil || got.Read || got.Text != "" {
+		t.Fatalf("failed transfer could release a queued Enter: %+v, err=%v", got, err)
+	}
+}
+
+func TestClipboardReadsAdvertisedPlainTextOnWayland(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("WAYLAND_DISPLAY", "wayland-test")
+	script := "#!/bin/sh\ncase \"$*\" in *--list-types*) echo text/plain;; *'--type text/plain') printf 'actual text';; *) exit 1;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "wl-paste"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s := &PasteService{dir: t.TempDir()}
+	if got, err := s.FromClipboard(); err != nil || !got.Read || got.Text != "actual text" {
+		t.Fatalf("plain text unavailable: %+v, err=%v", got, err)
+	}
+}
+
+func TestClipboardUsesSameProviderForFormatAndText(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("WAYLAND_DISPLAY", "wayland-test")
+	for name, script := range map[string]string{
+		"wl-paste": "case \"$*\" in *--list-types*) exit 1;; *) printf stale;; esac",
+		"xclip":    "case \"$*\" in *TARGETS*) echo UTF8_STRING;; *) printf current;; esac",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := (&PasteService{dir: t.TempDir()}).FromClipboard(); err != nil || !got.Read || got.Text != "current" {
+		t.Fatalf("used a different clipboard for the text: %+v, err=%v", got, err)
+	}
+}

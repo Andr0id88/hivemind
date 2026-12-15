@@ -116,29 +116,29 @@ func TestNoClipboardToolIsNoImage(t *testing.T) {
 // owns (tmux's copy through xsel), so text is read here too.
 func TestTextWithXclip(t *testing.T) {
 	bin := t.TempDir()
-	os.WriteFile(filepath.Join(bin, "xclip"), []byte("#!/bin/sh\ncase \"$*\" in *UTF8_STRING*-o*) printf 'line one\\n  block  \\n';; *) exit 1;; esac\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "xclip"), []byte("#!/bin/sh\ncase \"$*\" in *TARGETS*) echo UTF8_STRING;; *UTF8_STRING*-o*) printf 'line one\\n  block  \\n';; *) exit 1;; esac\n"), 0o755)
 	t.Setenv("PATH", bin)
 	t.Setenv("WAYLAND_DISPLAY", "")
-	got, err := Text()
-	if err != nil || got != "line one\n  block  \n" {
-		t.Errorf("Text() = %q, %v", got, err)
+	got, err := ReadClipboard(t.TempDir(), time.Now())
+	if err != nil || got.Text != "line one\n  block  \n" {
+		t.Errorf("ReadClipboard() = %q, %v", got.Text, err)
 	}
 }
 
 func TestTextWithWlPaste(t *testing.T) {
 	bin := t.TempDir()
-	os.WriteFile(filepath.Join(bin, "wl-paste"), []byte("#!/bin/sh\ncase \"$*\" in *--no-newline*text*) printf 'from wayland';; *) exit 1;; esac\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "wl-paste"), []byte("#!/bin/sh\ncase \"$*\" in *--list-types*) echo 'text/plain;charset=utf-8';; *--no-newline*text*) printf 'from wayland';; *) exit 1;; esac\n"), 0o755)
 	t.Setenv("PATH", bin)
 	t.Setenv("WAYLAND_DISPLAY", "wayland-0")
-	if got, err := Text(); err != nil || got != "from wayland" {
-		t.Errorf("Text() = %q, %v", got, err)
+	if got, err := ReadClipboard(t.TempDir(), time.Now()); err != nil || got.Text != "from wayland" {
+		t.Errorf("ReadClipboard() = %q, %v", got.Text, err)
 	}
 }
 
 func TestTextWithoutATool(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("WAYLAND_DISPLAY", "")
-	if _, err := Text(); err != ErrNoTool {
+	if _, err := ReadClipboard(t.TempDir(), time.Now()); err != ErrNoTool {
 		t.Errorf("no tool: %v, want ErrNoTool (the window then reads it itself)", err)
 	}
 }

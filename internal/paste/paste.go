@@ -97,9 +97,36 @@ func Clean(dir string, maxAge time.Duration, now time.Time) int {
 	return n
 }
 
-// FromClipboard saves the image on the desktop clipboard, read with wl-paste
-// on Wayland and xclip on X11, and returns its path and bytes.
+// FromClipboard is the CLI's image-only paste. A text offer must not save a
+// picture of the copied text or request its contents.
 func FromClipboard(dir string, now time.Time) (string, []byte, error) {
+	c, err := readClipboard(dir, now, false)
+	if errors.Is(err, ErrNoTool) {
+		err = ErrNoImage
+	}
+	return c.Path, c.Image, err
+}
+
+// ErrNoTool lets the desktop fall back to the WebView's clipboard.
+var ErrNoTool = errors.New("no wl-paste or xclip to read the clipboard with")
+
+// MaxText is the most clipboard text read at once.
+const MaxText = 4 << 20
+
+type Clipboard struct {
+	Path  string
+	Image []byte
+	Text  string
+}
+
+// ReadClipboard negotiates a single transfer. On hybrid desktops the X11
+// selection can differ from the Wayland selection. Read from the provider
+// that offered the chosen format, including when the first provider failed.
+func ReadClipboard(dir string, now time.Time) (Clipboard, error) {
+	return readClipboard(dir, now, true)
+}
+
+func readClipboard(dir string, now time.Time, allowText bool) (Clipboard, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	type tool struct{ list, get []string }
@@ -107,31 +134,55 @@ func FromClipboard(dir string, now time.Time) (string, []byte, error) {
 	if os.Getenv("WAYLAND_DISPLAY") != "" {
 		tools = append([]tool{{list: []string{"wl-paste", "--list-types"}, get: []string{"wl-paste", "--no-newline", "--type", "%s"}}}, tools...)
 	}
+	var listErr error
 	for _, t := range tools {
 		if _, err := exec.LookPath(t.list[0]); err != nil {
 			continue
 		}
 		out, err := exec.CommandContext(ctx, t.list[0], t.list[1:]...).Output()
 		if err != nil {
+			listErr = fmt.Errorf("read clipboard formats with %s: %w", t.list[0], err)
 			continue
 		}
-		// Copied text often comes with a picture of itself (spreadsheet
-		// cells, a browser's rich copy): then the text is what was meant.
-		if hasText(string(out)) {
-			return "", nil, ErrNoImage
+		offers := make(map[string]string)
+		for _, line := range strings.Split(string(out), "\n") {
+			typ := strings.TrimSpace(line)
+			offers[strings.ToLower(strings.ReplaceAll(typ, " ", ""))] = typ
 		}
-		var imageErr error
-		for _, typ := range []string{"image/png", "image/jpeg", "image/webp", "image/gif"} {
-			if !strings.Contains(string(out), typ) {
-				continue
-			}
+		get := func(typ string, limit int64) ([]byte, error) {
 			args := append([]string{}, t.get[1:]...)
 			for i, a := range args {
 				if a == "%s" {
 					args[i] = typ
 				}
 			}
-			b, err := readBounded(ctx, t.get[0], args...)
+			return readBounded(ctx, limit, t.get[0], args...)
+		}
+		// Copied cells and rich text often offer both text and a picture.
+		for _, name := range []string{"utf8_string", "text/plain;charset=utf-8", "text/plain", "text", "string"} {
+			typ, ok := offers[name]
+			if !ok {
+				continue
+			}
+			if !allowText {
+				return Clipboard{}, ErrNoImage
+			}
+			b, err := get(typ, MaxText)
+			if err != nil {
+				return Clipboard{}, fmt.Errorf("read clipboard text (%s): %w", typ, err)
+			}
+			if len(b) > MaxText {
+				return Clipboard{}, fmt.Errorf("the clipboard holds more than %d MiB of text", MaxText>>20)
+			}
+			return Clipboard{Text: string(b)}, nil
+		}
+		var imageErr error
+		for _, name := range []string{"image/png", "image/jpeg", "image/webp", "image/gif"} {
+			typ, ok := offers[name]
+			if !ok {
+				continue
+			}
+			b, err := get(typ, MaxBytes)
 			if err == nil && len(b) == 0 {
 				err = errors.New("empty image")
 			}
@@ -140,80 +191,24 @@ func FromClipboard(dir string, now time.Time) (string, []byte, error) {
 				continue
 			}
 			p, err := Save(dir, b, now)
-			return p, b, err
+			return Clipboard{Path: p, Image: b}, err
 		}
-		// A failed image transfer must not let a queued Enter submit text alone.
 		if imageErr != nil {
-			return "", nil, imageErr
+			return Clipboard{}, imageErr
 		}
-		return "", nil, ErrNoImage
+		if allowText {
+			return Clipboard{}, errors.New("clipboard offers no supported text or image")
+		}
+		return Clipboard{}, ErrNoImage
 	}
-	// No tool to read an image with is no image: the paste is text, and
-	// must not fail for it.
-	return "", nil, ErrNoImage
+	if listErr != nil {
+		return Clipboard{}, listErr
+	}
+	return Clipboard{}, ErrNoTool
 }
 
-// ErrNoTool is no program to read the clipboard with.
-var ErrNoTool = errors.New("no wl-paste or xclip to read the clipboard with")
-
-// MaxText is the most clipboard text read at once.
-const MaxText = 4 << 20
-
-// Text is the text on the desktop clipboard, read with wl-paste on Wayland
-// and xclip on X11, at most MaxText bytes. The desktop window's WebView may
-// not read a clipboard another program owns (tmux copying through xsel), so
-// the window asks here rather than reading it itself.
-func Text() (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	tools := [][]string{{"xclip", "-selection", "clipboard", "-t", "UTF8_STRING", "-o"}}
-	if os.Getenv("WAYLAND_DISPLAY") != "" {
-		tools = append([][]string{{"wl-paste", "--no-newline", "--type", "text/plain;charset=utf-8"}}, tools...)
-	}
-	for _, t := range tools {
-		if _, err := exec.LookPath(t[0]); err != nil {
-			continue
-		}
-		cmd := exec.CommandContext(ctx, t[0], t[1:]...)
-		out, err := cmd.StdoutPipe()
-		if err != nil {
-			return "", err
-		}
-		if err := cmd.Start(); err != nil {
-			continue
-		}
-		b, rerr := io.ReadAll(io.LimitReader(out, MaxText+1))
-		io.Copy(io.Discard, out)
-		werr := cmd.Wait()
-		if rerr != nil {
-			return "", rerr
-		}
-		if len(b) > MaxText {
-			return "", fmt.Errorf("the clipboard holds more than %d MiB of text", MaxText>>20)
-		}
-		if werr != nil {
-			// An empty clipboard, or one with no text: nothing to paste.
-			return "", nil
-		}
-		return string(b), nil
-	}
-	return "", ErrNoTool
-}
-
-func hasText(types string) bool {
-	for _, l := range strings.Split(types, "\n") {
-		switch strings.TrimSpace(l) {
-		case "text/plain", "text/plain;charset=utf-8", "UTF8_STRING", "STRING", "TEXT":
-			return true
-		}
-	}
-	return false
-}
-
-// readBounded runs a clipboard tool and keeps at most one byte past
-// MaxBytes of its output, so a huge clipboard cannot fill memory; Save then
-// refuses it by size.
-func readBounded(ctx context.Context, name string, args ...string) ([]byte, error) {
+// Keep at most one byte past the format limit to detect oversized transfers.
+func readBounded(ctx context.Context, limit int64, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -222,7 +217,7 @@ func readBounded(ctx context.Context, name string, args ...string) ([]byte, erro
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	b, rerr := io.ReadAll(io.LimitReader(out, MaxBytes+1))
+	b, rerr := io.ReadAll(io.LimitReader(out, limit+1))
 	io.Copy(io.Discard, out) // let the tool finish writing, then reap it
 	werr := cmd.Wait()
 	if rerr != nil {
