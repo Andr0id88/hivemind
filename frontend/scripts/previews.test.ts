@@ -385,3 +385,62 @@ test("a later automatic opening supersedes an older unread banner", async () => 
   assert.equal(previews.set.id, "now");
   assert.equal(previews.incoming, null);
 });
+
+test("a quiet startup preview cannot overwrite another window's reading position", async () => {
+  const { fixture, previews } = await viewer();
+  const set = { ...preview("shared", "2025-01-01"), pick: false,
+    items: [{ kind: "image", name: "one.png" }, { kind: "doc", name: "notes.md" }] };
+  fixture.set = set;
+  fixture.sets = [set];
+  await previews.refresh();
+  const saved = { index: 1, mode: "large", views: { "notes.md": { scrollTop: 480 } } };
+  fixture.positions.shared = saved;
+  previews.show();
+  await previews.select("shared");
+  assert.equal(previews.index, 1);
+  assert.deepEqual(previews.views, saved.views);
+  fixture.positions.shared = { index: 0, mode: "grid" };
+  previews.browse();
+  await previews.close();
+  await settle();
+  assert.deepEqual(fixture.positions.shared, { index: 0, mode: "grid" });
+  assert.equal(fixture.calls.some(([method]) => method === "Remember"), false);
+});
+
+test("switching previews flushes a pending scroll once, before reopening the same set", async () => {
+  const { fixture, previews } = await viewer();
+  fixture.sets = [{ ...preview("reading"), pick: false, items: [{ kind: "doc", name: "log.txt" }] }];
+  await previews.select("reading");
+  previews.updateView("reading", "log.txt", { scrollTop: 180 });
+  previews.browse();
+  await previews.select("reading");
+  assert.equal(previews.views["log.txt"].scrollTop, 180);
+  assert.equal(fixture.calls.filter(([method]) => method === "Remember").length, 1);
+});
+
+test("a restored scroll event leaves a newer position alone", async () => {
+  const { fixture, previews } = await viewer();
+  fixture.sets = [{ ...preview("reading"), pick: false, items: [{ kind: "doc", name: "log.txt" }] }];
+  fixture.positions.reading = { index: 0, mode: "large", views: { "log.txt": { scrollTop: 150, readingScale: 1 } } };
+  await previews.select("reading");
+  previews.updateView("reading", "log.txt", { scrollTop: 150, readingScale: 1 });
+  fixture.positions.reading.views = { "log.txt": { scrollTop: 240 } };
+  await previews.close();
+  await settle();
+  assert.equal(fixture.positions.reading.views["log.txt"].scrollTop, 240);
+});
+
+test("closing retries a failed save for the current preview", async () => {
+  const { fixture, previews } = await viewer();
+  fixture.sets = [{ ...preview("saving"), pick: false }];
+  await previews.select("saving");
+  await previews.refreshHistory();
+  fixture.error = new Error("temporary write failure");
+  previews.toggleThumbnails();
+  await settle();
+  assert.match(previews.error, /temporary write failure/);
+  fixture.error = null;
+  await previews.close();
+  await settle();
+  assert.equal(fixture.positions.saving?.thumbnails, true);
+});

@@ -110,7 +110,7 @@ class Previews {
     this.index = position && position.index >= 0 && position.index < set.items.length ? position.index : 0;
     this.mode = position?.mode === "large" || set.items.length === 1 ? "large" : "grid";
     this.views = position?.views ?? {}; this.thumbnails = position?.thumbnails ?? false; this.compareIndex = null;
-    this.picks = picks; this.error = positionError;
+    this.picks = picks; this.error = positionError; this.saveError = "";
     this.failedPicks = new Set();
     this.pickStates.set(set.id, picks);
   }
@@ -118,7 +118,12 @@ class Previews {
   private rememberTimer: ReturnType<typeof setTimeout> | undefined;
   updateView(setID: string, name: string, value: ItemView) {
     if (this.set?.id !== setID || !this.set.items.some(item => item.name === name)) return;
-    this.views = { ...this.views, [name]: { ...this.views[name], ...value } };
+    const old = this.views[name];
+    const next = { ...old, ...value };
+    // Restoring scrollTop can itself dispatch a scroll event.
+    if (!value.image && (next.scrollTop ?? 0) === (old?.scrollTop ?? 0) &&
+        (next.readingScale ?? 1) === (old?.readingScale ?? 1)) return;
+    this.views = { ...this.views, [name]: next };
     clearTimeout(this.rememberTimer);
     this.rememberTimer = setTimeout(() => void this.remember(), 250);
   }
@@ -127,23 +132,37 @@ class Previews {
     if (index !== null && (index === this.index || this.set?.items[index]?.kind !== "image" || this.set?.items[this.index]?.kind !== "image")) return;
     this.compareIndex = index;
   }
+  private saveError = "";
   private remembering: Promise<void> = Promise.resolve();
+  // Navigation may follow a background preload. Only flush real changes:
+  // a second viewer may already have saved a newer position.
+  private flushPosition() {
+    return this.rememberTimer !== undefined || this.saveError ? this.remember() : this.remembering;
+  }
   remember(): Promise<void> {
     clearTimeout(this.rememberTimer);
+    this.rememberTimer = undefined;
     if (!this.set) return this.remembering;
-    const id = this.set.id;
+    const set = this.set;
     const views = Object.fromEntries(Object.entries(this.views).map(([name, view]) => [name, { ...view, ...(view.image ? { image: { ...view.image } } : {}) }]));
     const position: Position = { index: this.index, mode: this.mode, ...(Object.keys(views).length ? { views } : {}), ...(this.thumbnails ? { thumbnails: true } : {}) };
     this.remembering = this.remembering.then(async () => {
-      try { await P("Remember", id, position); }
-      catch (e) { this.error = `Could not save preview position: ${errText(e)}`; }
+      try {
+        await P("Remember", set.id, position);
+        if (this.set === set && this.saveError) {
+          if (this.error === this.saveError) this.error = "";
+          this.saveError = "";
+        }
+      } catch (e) {
+        if (this.set === set) this.error = this.saveError = `Could not save preview position: ${errText(e)}`;
+      }
     });
     return this.remembering;
   }
 
   async select(id: string, kind?: PreviewItem["kind"]) {
     const visit = ++this.selection;
-    await this.remember();
+    await this.flushPosition();
     try {
       const set = await P<PreviewSet>("Open", id);
       if (visit !== this.selection) return;
@@ -152,8 +171,7 @@ class Previews {
         if (kind) {
           const matching = set.items.findIndex(item => item.kind === kind);
           if (matching >= 0) {
-            if (set.items[this.index]?.kind !== kind) this.index = matching;
-            this.mode = "large";
+            this.open(set.items[this.index]?.kind === kind ? this.index : matching);
           }
         }
         this.show("viewer");
@@ -165,7 +183,7 @@ class Previews {
     const set = this.incoming;
     if (!set) return;
     const visit = ++this.selection;
-    await this.remember();
+    await this.flushPosition();
     try {
       await this.adopt(set, true, visit);
       if (visit !== this.selection) return;
@@ -177,7 +195,7 @@ class Previews {
     const set = this.reviews.find(s => s.id === id);
     if (!set) { this.error = "That review is no longer active."; return; }
     const visit = ++this.selection;
-    await this.remember();
+    await this.flushPosition();
     try {
       await this.adopt(set, true, visit);
       if (visit === this.selection) this.show("viewer");
@@ -217,9 +235,16 @@ class Previews {
   full(i: number) { const id = this.set!.id; return this.load("f", i, async () => { const d = await P<Data>("Item", id, i); return `data:${d.mime};base64,${d.data}`; }); }
   doc(i: number) { const id = this.set!.id; return this.load("d", i, () => P<string>("Doc", id, i)); }
 
-  cursor(i: number) { if (this.set?.items.length) { this.index = Math.max(0, Math.min(i, this.set.items.length - 1)); void this.remember(); } }
-  open(i: number) { this.compareIndex = null; this.mode = "large"; this.cursor(i); }
-  back() { this.compareIndex = null; if (this.set && this.set.items.length > 1) { this.mode = "grid"; void this.remember(); } else this.browse(); }
+  cursor(i: number, mode = this.mode) {
+    if (!this.set?.items.length) return;
+    const index = Math.max(0, Math.min(i, this.set.items.length - 1));
+    if (index === this.index && mode === this.mode) return;
+    this.index = index;
+    this.mode = mode;
+    void this.remember();
+  }
+  open(i: number) { this.compareIndex = null; this.cursor(i, "large"); }
+  back() { this.compareIndex = null; if (this.set && this.set.items.length > 1) this.cursor(this.index, "grid"); else this.browse(); }
   step(d: 1 | -1) { this.compareIndex = null; if (this.set?.items.length) this.cursor((this.index + d + this.set.items.length) % this.set.items.length); }
 
   /** Toggles run one after another, each deciding on/off from the picks the
@@ -253,7 +278,7 @@ class Previews {
 
   /** Adopt an explicitly requested snapshot without reopening it on the next poll. */
   present(set: PreviewSet) {
-    void this.remember(); ++this.selection;
+    void this.flushPosition(); ++this.selection;
     this.set = set; this.seen = set.id; this.incoming = null; this.cache.clear();
     this.reviewing = true;
     if (set.pick && !this.reviews.some(s => s.id === set.id)) this.reviews = [...this.reviews, set];
@@ -261,12 +286,12 @@ class Previews {
     this.pickStates.set(set.id, []);
     this.index = 0; this.mode = set.items.length === 1 ? "large" : "grid";
     this.views = {}; this.thumbnails = false; this.compareIndex = null;
-    this.picks = []; this.error = ""; this.show("viewer");
+    this.picks = []; this.error = ""; this.saveError = ""; this.show("viewer");
   }
 
   browse() {
     ++this.selection;
-    void this.remember();
+    void this.flushPosition();
     this.screen = "library"; this.compareIndex = null;
     void this.refreshHistory();
   }
@@ -285,14 +310,14 @@ class Previews {
   dismiss() {
     if (this.finishing) return;
     ++this.selection;
-    void this.remember();
+    void this.flushPosition();
     this.hide();
   }
 
   async close() {
     if (this.finishing) return;
     const visit = ++this.selection;
-    void this.remember();
+    void this.flushPosition();
     if (this.screen === "viewer" && this.set?.pick && this.reviewing) {
       const id = this.set.id;
       const failed = this.failedPicks;
