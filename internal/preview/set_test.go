@@ -53,13 +53,13 @@ func TestSetLimits(t *testing.T) {
 	src, dir := t.TempDir(), t.TempDir()
 	big := filepath.Join(src, "big.md")
 	os.WriteFile(big, bytes.Repeat([]byte("a"), MaxDoc+1), 0o600)
-	txt := filepath.Join(src, "notes.txt")
-	os.WriteFile(txt, []byte("hello"), 0o600)
+	unsupported := filepath.Join(src, "notes.bin")
+	os.WriteFile(unsupported, []byte("hello"), 0o600)
 	many := make([]string, MaxItems+1)
 	for i := range many {
 		many[i] = pngFile(t, src, "p"+strings.Repeat("x", i)+".png", 2, 2)
 	}
-	for name, srcs := range map[string][]string{"none": nil, "too many": many, "doc over 1 MiB": {big}, "not an image or .md": {txt}} {
+	for name, srcs := range map[string][]string{"none": nil, "too many": many, "doc over 1 MiB": {big}, "unsupported format": {unsupported}} {
 		if _, err := PublishSet(dir, srcs, "", false, time.Now()); err == nil {
 			t.Errorf("%s: published", name)
 		}
@@ -119,5 +119,49 @@ func TestOneImageIsStillAPreview(t *testing.T) {
 	s, _ := LatestSet(dir)
 	if s == nil || len(s.Items) != 1 || s.Pick {
 		t.Errorf("set = %+v; want one image, no picking", s)
+	}
+}
+
+func TestLargeHeadingDoesNotBreakLatestPreview(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	md := filepath.Join(src, "report.md")
+	if err := os.WriteFile(md, []byte("# "+strings.Repeat("large heading ", 6000)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := PublishSet(dir, []string{md}, "", false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := LatestSet(dir)
+	if err != nil || got == nil || got.ID != s.ID {
+		t.Fatalf("published an unreadable review: %v", err)
+	}
+}
+
+func TestOversizedManifestKeepsPreviousPreview(t *testing.T) {
+	dir := t.TempDir()
+	file := pngFile(t, t.TempDir(), "A.png", 2, 2)
+	first, err := PublishSet(dir, []string{file}, "First", false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PublishSet(dir, []string{file}, strings.Repeat("x", 65<<10), false, time.Now()); err == nil {
+		t.Fatal("approved an unreadable preview")
+	}
+	got, err := LatestSet(dir)
+	if err != nil || got == nil || got.ID != first.ID {
+		t.Errorf("lost previous preview: %v", err)
+	}
+}
+
+func TestSourceReaderRejectsBinaryAndOversizedDocuments(t *testing.T) {
+	for name, body := range map[string][]byte{"bad.go": {0xff}, "bad.txt": {0, 1}, "huge.log": bytes.Repeat([]byte("z"), MaxDoc+1)} {
+		source := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(source, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PublishSet(t.TempDir(), []string{source}, "", false, time.Now()); err == nil {
+			t.Errorf("published %s", name)
+		}
 	}
 }

@@ -27,6 +27,7 @@ await page.route('**/wails/runtime',async route=>{
  case 'ModelService.Choices':result={current:{model:'goophy/coder',source:'/fixture/opencode.json'},catalogError:'One provider is unavailable',models:[{name:'goophy/large',recent:false}]};break;
  case 'PairService.IsPartner':result=false;break;
  case 'TerminalService.WorkspacePanes':result=[{id:'%1',agent:'codex',session:'fixture-session',dir:'/fixture',active:true,windowActive:true,dead:false,pid:101}];break;
+ case 'PasteService.Save': result={path:'/fixture/paste-'+calls.filter(c=>c.method===method).length+'.png'};break;
  case 'TerminalService.Output':result={entries:[],missed:false};break;
  case 'SettingsService.Set':case 'SettingsService.Focus':case 'TerminalService.Resize':break;
  default:if(/\.(List|Search|Get|Find|Directories|Schema|ProjectFavourites)$/.test(method))result=[];
@@ -57,4 +58,90 @@ try{
  const open=calls.find(c=>c.method==='PairService.Open');assert.equal(open.args[0],'opinion');assert.deepEqual(open.args.slice(2),['opencode','goophy/large']);
  await page.evaluate(async()=>{(await import('/src/lib/keys/global.ts')).go('sessions')});await page.getByRole('heading',{name:'Sessions',exact:true}).waitFor();await page.getByRole('main').focus();await page.keyboard.press('Alt+c');assert.deepEqual(await state(),{view:'sessions',context:false,modal:false});
  assert.deepEqual(errors,[]);assert(!calls.some(c=>/TerminalService\.(Open|Place|Send|OpenWorkspace)|IssueService\.(Start|Resume)/.test(c.method)));console.log('PASS context navigation: custom shortcut guarded outside Terminals, global Agent menu opens terminal-scoped dialog, Escape restores terminal focus, valid shortcut still opens dialog. '+out);
+ await page.evaluate(async()=>{(await import('/src/lib/keys/global.ts')).go('terminals')});
+ await page.waitForFunction(()=>!!document.activeElement?.closest('.xterm'));
+ await checkTerminalImages(page, calls, out);
+ assert.deepEqual(errors,[]);
 }catch(e){await page.screenshot({path:out+'/failure.png'});await fs.writeFile(out+'/failure.json',JSON.stringify({errors,calls,body:await page.locator('body').innerText()},null,2));throw e}finally{await browser.close();await server.close()}
+
+async function checkTerminalImages(page, calls, out) {
+  const send = () => calls.filter(c => c.method === 'TerminalService.Send').map(c => Buffer.from(c.args[1], 'base64').toString()).join('');
+  const images = page.getByLabel('Images pasted into this prompt');
+  const host = page.locator('.host .xterm').first();
+  await host.evaluate(async el => {
+    const transfer = new DataTransfer();
+    for (const name of ['before.png', 'after.png']) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280; canvas.height = 720;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#172239'; ctx.fillRect(0, 0, 1280, 720);
+      ctx.fillStyle = '#9adfcf'; ctx.font = '36px sans-serif'; ctx.fillText(name, 60, 90);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve));
+      transfer.items.add(new File([blob], name, { type: 'image/png' }));
+    }
+    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+  });
+  await images.waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.chip').length === 2, null, { timeout: 3000 });
+  const first = images.getByRole('button', { name: /Inspect.*before.png/ });
+  await first.click();
+  const dialog = page.getByRole('dialog', { name: 'Pasted images' });
+  await dialog.getByRole('img', { name: 'before.png' }).waitFor();
+  await page.keyboard.press('ArrowRight');
+  await dialog.getByRole('img', { name: 'after.png' }).waitFor();
+  await dialog.getByText('1280 × 720').waitFor();
+  assert(await dialog.evaluate(el=>el.contains(document.activeElement)),'switching images lost dialog focus');
+  await page.keyboard.press('w');
+  await dialog.getByRole('button', { name: 'Fit width', pressed: true }).waitFor({timeout:2000});
+  await page.keyboard.press('z');
+  await dialog.getByRole('button', { name: 'Actual size', pressed: true }).waitFor();
+  await page.keyboard.press('?');
+  const shortcuts=page.getByRole('dialog',{name:'Preview shortcuts'});
+  await shortcuts.waitFor();await page.keyboard.press('Escape');await shortcuts.waitFor({state:'hidden'});
+  await dialog.waitFor();
+  await page.waitForFunction(()=>document.activeElement?.closest('[aria-label="Pasted images"]'));
+  await page.keyboard.press('1');
+  await dialog.getByRole('button', { name: 'Actual size', pressed: true }).waitFor();
+  await page.keyboard.press('0');
+  for (const width of [3408, 420]) {
+    await page.setViewportSize({ width, height: width > 500 ? 1380 : 780 });
+    await dialog.getByRole('img', { name: 'after.png' }).waitFor();
+    assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.screenshot({path:out+'/pasted-'+width+'.png'});
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !!document.activeElement?.closest('.xterm'));
+  assert.equal(send(), '/fixture/paste-1.png /fixture/paste-2.png ', 'inspection never submits or changes the prompt');
+  await page.setViewportSize({width:1280,height:1000});
+  await page.keyboard.press('Control+Shift+f');
+  const search = page.getByRole('textbox', {name:'Find a command'});
+  await search.fill('Inspect pasted images');
+  await search.press('Enter');
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !!document.activeElement?.closest('.xterm'));
+  await page.keyboard.press('Enter');
+  await images.waitFor({state:'hidden'});
+  assert.equal(send(), '/fixture/paste-1.png /fixture/paste-2.png \r');
+  await host.evaluate(el=>{
+    const clipboardData=new DataTransfer();
+    clipboardData.items.add(new File(['mock image'],'first.png',{type:'image/png'}));
+    clipboardData.items.add(new File(['unsupported'],'second.bmp',{type:'image/bmp'}));
+    el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}));
+    // Queue Enter on xterm before the pause moves focus to Resume input.
+    el.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,bubbles:true,cancelable:true}));
+  });
+  await page.getByText(/Input paused.*second.bmp/).waitFor({timeout:3000});
+  assert.equal(send(), '/fixture/paste-1.png /fixture/paste-2.png \r','unsupported clipboard item must block a partial send');
+  await page.getByRole('button',{name:'Resume input'}).click();
+  await host.evaluate(el=>{
+    const dataTransfer=new DataTransfer();
+    dataTransfer.items.add(new File(['not an image'],'notes.txt',{type:'text/plain'}));
+    dataTransfer.items.add(new File(['image'],'extra.png',{type:'image/png'}));
+    el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
+  });
+  await page.getByText(/Input paused.*notes.txt/).waitFor();
+  assert.equal(calls.filter(c=>c.method==='PasteService.Save').length,2,'invalid batch must not partially attach');
+  await images.waitFor({state:'hidden'});
+  console.log('PASS terminal images, order, inspection, focus, keyboard submit and invalid drop');
+}

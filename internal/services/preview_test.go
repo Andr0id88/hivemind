@@ -54,7 +54,7 @@ func TestPreviewServiceServesASetLazily(t *testing.T) {
 	if p, err := s.Pick(set.ID, 1, true); err != nil || len(p) != 1 || p[0] != 1 {
 		t.Errorf("pick %v %v", p, err)
 	}
-	if p := s.Picks(set.ID); len(p) != 1 {
+	if p, err := s.Picks(set.ID); err != nil || len(p) != 1 {
 		t.Errorf("picks %v", p)
 	}
 	if err := s.Close(set.ID); err != nil {
@@ -120,7 +120,7 @@ func TestPicksMadeAtOnceAreAllKept(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	if p := s.Picks(set.ID); len(p) != 20 {
+	if p, err := s.Picks(set.ID); err != nil || len(p) != 20 {
 		t.Errorf("picks %v", p)
 	}
 }
@@ -184,5 +184,28 @@ func TestPreviewExcerptUsesImmutableSnapshotAndPreservesFailures(t *testing.T) {
 	}
 	if _, err := s.Excerpt(set.ID, 0); err == nil {
 		t.Fatal("missing snapshot must remain a failed read")
+	}
+}
+
+func TestIndependentPreviewWindowsKeepAllSelections(t *testing.T) {
+	s := &PreviewService{dir: t.TempDir()}
+	set := publishImages(t, s, preview.MaxItems)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range set.Items {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			window := &PreviewService{dir: s.dir}
+			<-start
+			if _, err := window.Pick(set.ID, i, true); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if p, err := s.Picks(set.ID); err != nil || len(p) != len(set.Items) {
+		t.Fatalf("received %d of %d picks", len(p), len(set.Items))
 	}
 }

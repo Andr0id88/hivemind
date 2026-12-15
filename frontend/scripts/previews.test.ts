@@ -17,8 +17,10 @@ async function viewer() {
         if (fixture.error) throw fixture.error;
         if (method === "Latest" && fixture.latestGate) await fixture.latestGate;
         if (method === "Pick" && fixture.pickGate) await fixture.pickGate;
+        if (method === "Pick" && fixture.pickError) throw fixture.pickError;
         if (method === "Pick") return on ? [value] : [];
         if (method === "Latest") return fixture.set?.id === seen ? null : fixture.set;
+        if (method === "Picks" && fixture.picksError) throw fixture.picksError;
         if (method === "Picks") return [];
         if (method === "History") { const result = { sets: fixture.sets, problems: [], pendingReviews: fixture.pendingReviews }; if (fixture.historyGate) await fixture.historyGate; return result; }
         if (method === "Open") return fixture.sets.find(s => s.id === seen);
@@ -302,4 +304,37 @@ test("type-filtered history opens a matching immutable item while All restores t
   await previews.select("mixed");
   assert.equal(previews.index, 2, "All does not force a preferred kind");
   assert.equal(fixture.calls.some(([method]) => method === "Pick" || method === "Close"), false);
+});
+
+test("a failed selection read retries the same new publication", async () => {
+  const {fixture,previews}=await viewer();
+  fixture.set=preview("waiting");
+  fixture.picksError=new Error("picks unavailable");
+  await previews.refresh();
+  assert.match(previews.pollError,/picks unavailable/);
+  assert.equal(previews.set,null);
+  fixture.picksError=null;
+  await previews.refresh();
+  assert.equal(previews.set?.id,"waiting");
+  assert.equal(previews.pending,true);
+  assert.equal(previews.pollError,"");
+});
+
+test("a failed queued pick cannot complete an older review or affect its replacement", async () => {
+  const {fixture,previews,nav}=await viewer();
+  previews.present(preview("waiting"));
+  let release;
+  fixture.pickGate=new Promise(r=>release=r);
+  fixture.pickError=new Error("write failed");
+  const pick=previews.togglePick();
+  const closed=previews.close();
+  previews.present(preview("another"));
+  release();
+  await Promise.all([pick,closed]);
+  assert.equal(nav.preview,true);
+  assert.equal(previews.set.id,"another");
+  assert.equal(previews.error,"");
+  assert(!fixture.calls.some(c=>c[0]==="Close"));
+  await previews.close();
+  assert.deepEqual(fixture.calls.filter(c=>c[0]==="Close").map(c=>c[1]),["another"]);
 });

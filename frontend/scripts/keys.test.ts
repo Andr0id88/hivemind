@@ -108,7 +108,7 @@ test("after a prefix, the keys that can follow, each with what it runs", () => {
 test("the leader opens with Ctrl Space or Space, with Alt G as an alias", () => {
   assert.deepEqual(DEFAULT_BINDINGS.find((b) => b.command === "keys.hints")?.keys, ["ctrl+space", "space", "alt+g"]);
   const listed = completions(DEFAULT_BINDINGS, "g").map((c) => c.command);
-  for (const b of DEFAULT_BINDINGS) if (b.keys.some((k) => /^g \S+$/.test(k))) assert.ok(listed.includes(b.command), b.command);
+  for (const b of DEFAULT_BINDINGS) if (b.scope !== "preview" && b.keys.some((k) => /^g \S+$/.test(k))) assert.ok(listed.includes(b.command), b.command);
 });
 
 test("Ctrl K and : are commands; Ctrl P and Ctrl F search the prompts", () => {
@@ -217,4 +217,20 @@ test("Leader m opens navigation while direct Memory and explicit overrides remai
   const moved=effective({'navigation.menu':['leader z']});
   assert.equal(leaderCompletions(moved.bindings).find(c=>c.command==='navigation.menu')?.key,'z');
   assert.ok(!completions(effective({'navigation.menu':[]}).bindings,'leader').some(c=>c.command==='navigation.menu'));
+});
+
+test("preview shortcuts stay local, support remapping and leave other modes alone", () => {
+  const {bindings, problems} = effective({
+    "preview.width": ["ctrl+w", "u w"], "preview.compare": [], "preview.textLarger": ["+"],
+  });
+  assert.deepEqual(problems, []);
+  const local = bindings.filter(b => b.scope === "preview");
+  assert.deepEqual(local.find(b=>b.command === "preview.width")?.keys, ["ctrl+w", "u w"]);
+  assert.deepEqual(local.find(b=>b.command === "preview.compare")?.keys, []);
+  assert.deepEqual(local.find(b=>b.command === "preview.textLarger")?.keys, ["+"]);
+  assert.ok(local.some(b=>b.command === "preview.help" && b.keys.includes("?")));
+  assert.ok(effective({"preview.width":["z"]}).problems.some(p=>p.includes("preview.zoomToggle")));
+  assert.ok(effective({"preview.copy":["ctrl+f"]}).problems.some(p=>p.includes("ctrl+f")));
+  assert.equal(label("+"), "+");
+  assert.equal(completions(bindings,"g").filter(b=>b.command === "preview.first").length,0);
 });

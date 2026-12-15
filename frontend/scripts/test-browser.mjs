@@ -31,6 +31,10 @@ try {
   }
   const fixtures = {
     startup: null,
+    previews: 'PREVIEW_REVIEW_DIR',
+    'previews-filter': 'PREVIEW_REVIEW_DIR',
+    'preview-source': 'DOCUMENT_REVIEW_DIR',
+    'preview-image': 'PREVIEW_REVIEW_DIR',
     'settings-commands': 'SETTINGS_REVIEW_DIR',
     'session-live': 'SESSION_REVIEW_DIR',
     'sessions-hub': 'SESSIONS_REVIEW_DIR',
@@ -49,7 +53,7 @@ try {
     const file = test === 'recovery-browser' ? test + '.mjs' : test + '.browser.mjs';
     if (test === 'sidebar') env.SIDEBAR_OVERVIEW_REVIEW = '1';
     if (dir) {
-      env[dir] = join(root, dir);
+      env[dir] = join(root, test);
       mkdirSync(env[dir]);
     }
     console.log('Running', test);

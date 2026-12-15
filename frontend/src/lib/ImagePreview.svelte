@@ -7,6 +7,9 @@
   import Select from "./ui/Select.svelte";
   import Notice from "./ui/Notice.svelte";
   import PreviewGrid from "./PreviewGrid.svelte";
+  import { previewGridIndex, previewItemLabel } from "./preview-library";
+  import { previewActions, previewDispatcher } from "./keys/preview";
+  import PreviewShortcuts from "./PreviewShortcuts.svelte";
   import PreviewDoc from "./PreviewDoc.svelte";
   import PreviewImage from "./PreviewImage.svelte";
   import PreviewThumbnails from "./PreviewThumbnails.svelte";
@@ -22,7 +25,6 @@
   let comparison: PreviewComparison | undefined = $state();
   let choosingComparison = $state(false);
   let comparisonChoice = $state("");
-  $effect(() => { void previews.set?.id; void previews.index; choosingComparison = false; comparisonChoice = ""; });
   const saveView = (setID: string, name: string) => (view: ItemView) => previews.updateView(setID, name, view);
   const saveImageView = (setID: string, name: string) => (view: ImageCamera) => previews.updateView(setID, name, { image: view });
   let copiedPath = $state("");
@@ -69,38 +71,169 @@
   // A new image waits behind an existing form or palette, then opens when
   // it closes. Closing the same image does not cause it to reopen on a poll.
   $effect(() => {
-    if (!previews.pending || nav.palette || nav.navigationMenu || nav.help || nav.newTerminal || nav.startTeam || nav.projectPicker || nav.issueDialog || nav.agentMenu || nav.continueTerminal || nav.picker) return;
+    if (!previews.pending || (keys.modal && !nav.preview) || nav.palette || nav.navigationMenu || nav.help || nav.newTerminal || nav.startTeam || nav.projectPicker || nav.issueDialog || nav.agentMenu || nav.continueTerminal || nav.picker) return;
     if (nav.preview) previews.pending = false;
     else previews.show("viewer");
   });
 
+  const dispatch = previewDispatcher();
+  const item = $derived(previews.set?.items[previews.index]);
+  const count = $derived(previews.set?.items.length ?? 0);
+  const comparing = $derived(previews.compareIndex !== null);
+  const detail = $derived(inViewer && previews.mode === "large" && !comparing);
+  const isImage = $derived(detail && item?.kind === "image");
+  const canCompare = $derived(isImage && previews.set!.items.some((it,i)=>it.kind==="image" && i !== previews.index));
+  let info = $state(false);
+  let focusMode = $state(false);
+  let more = $state(false);
+  const currentActions = $derived.by(() => {
+    const names = ["help"];
+    if (!inViewer) names.push("find");
+    else if (comparing) names.push("paneA", "paneB", "sync", "wipe", "width", "zoomToggle");
+    else {
+      if (count > 1 || item?.kind === "doc") names.push("first", "last");
+      if (detail) {
+        names.push("info", "copy", "folder", "focus");
+        if (isImage) {
+          names.push("width", "zoomToggle");
+          if (count > 1) names.push("panel");
+          if (canCompare) names.push("compare");
+        } else {
+          names.push("find", "textLarger", "textSmaller", "textReset", "nextMatch", "prevMatch", "halfUp", "halfDown");
+          names.push(item?.mime === "text/plain" ? "lines" : "panel");
+        }
+      }
+    }
+    return previewActions(names);
+  });
+  const hints = $derived.by(() => {
+    const rows: [string,string][] = [["Toggle fullscreen", "F"], ["Go back", "Esc"]];
+    if (!inViewer || (!detail && !comparing)) rows.push(["Choose and open", "Arrows · Enter"]);
+    if (detail && count > 1) rows.push(["Previous or next item", "← / →"]);
+    if (isImage || comparing) rows.push(["Zoom", "+ / −"], ["Fit or actual size", "0 / 1"], ["Pan", "Shift + arrows"]);
+    if (detail && !isImage) rows.push(["Scroll", "J / K · PgUp / PgDn"], ["Search in text", "Ctrl F"], ["Next or previous in search", "Enter / Shift Enter"]);
+    if (activeReview && (item?.kind === "image" || comparing)) rows.push(["Toggle pick", "P"]);
+    rows.push([activeReview ? "Finish review" : "Close", "Q"]);
+    return rows;
+  });
+
+  $effect(() => {
+    void previews.set?.id;
+    void previews.index;
+    void previews.screen;
+    void previews.mode;
+    void previews.compareIndex;
+    void nav.preview;
+    info = false;
+    more = false;
+    shortcutsOpen = false;
+    choosingComparison = false;
+    comparisonChoice = "";
+    dispatch.reset();
+    if (!nav.preview || !detail) focusMode = false;
+  });
+
+  function toggleFocus() {
+    focusMode = !focusMode;
+    if (focusMode) docViewer?.action("focus");
+    info = false;
+    more = false;
+    choosingComparison = false;
+    void tick().then(() => viewerEl?.focus({preventScroll:true}));
+  }
+
+  let helpOpener: HTMLElement | null = null;
+  function openShortcuts() {
+    helpOpener = document.activeElement as HTMLElement;
+    shortcutsOpen = true;
+  }
+  function closeShortcuts() {
+    shortcutsOpen = false;
+    void tick().then(() => {
+      if (document.activeElement === document.body) {
+        const fallback = inViewer ? viewerEl : libraryEl?.querySelector<HTMLInputElement>("input");
+        const target = helpOpener?.isConnected && helpOpener !== document.body ? helpOpener : fallback;
+        target?.focus({preventScroll:true});
+      }
+    });
+  }
+
+  function chooseComparison() {
+    focusMode = false;
+    choosingComparison = !choosingComparison;
+    if (choosingComparison) void tick().then(() => viewerEl?.querySelector<HTMLElement>('.comparison-choice [role=combobox]')?.focus());
+  }
+
+  function runAction(name: string) {
+    if (name === "help") { openShortcuts(); return; }
+    if (!inViewer) {
+      if (name === "find") libraryEl?.querySelector<HTMLInputElement>("input")?.select();
+      return;
+    }
+    if (comparing) { comparison?.action(name); return; }
+    if (name === "first" || name === "last") {
+      if (detail && !isImage) docViewer?.action(name);
+      else previews.cursor(name === "first" ? 0 : count - 1);
+      return;
+    }
+    const set = previews.set;
+    if (!set || !item || !detail) return;
+    switch (name) {
+      case "copy": void copyPath(item.source, set.id, previews.index); break;
+      case "folder": void openFolder(set.id, previews.index); break;
+      case "info": focusMode = false; info = !info; break;
+      case "focus": toggleFocus(); break;
+      case "compare": if (canCompare) chooseComparison(); break;
+      case "panel":
+        focusMode = false;
+        if (isImage) previews.toggleThumbnails();
+        else docViewer?.action("contents");
+        break;
+      default:
+        if (isImage) imageViewer?.action(name);
+        else docViewer?.action(name);
+    }
+  }
+
   function key(e: KeyboardEvent): boolean {
-    if (docViewer?.key(e) || comparison?.key(e)) return true;
-    if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
+    if (previews.finishing) { e.preventDefault(); return true; }
+    if (e.isComposing || e.defaultPrevented) return false;
+    if (shortcutsOpen) return true;
+    if (docViewer?.key(e)) return true;
+    if (e.key === "Escape" && (choosingComparison || info || more || focusMode)) {
+      if (choosingComparison) choosingComparison = false;
+      else if (info) info = false;
+      else if (more) more = false;
+      else toggleFocus();
+      void tick().then(() => viewerEl?.focus({preventScroll:true}));
+      e.preventDefault();
+      return true;
+    }
+    if (dispatch.handle(e, currentActions, runAction)) return true;
+    if (comparison?.key(e)) return true;
+    if (e.ctrlKey || e.altKey || e.metaKey) return false;
     const target = e.target as HTMLElement;
-    if (target.closest("input, textarea, select, [contenteditable=true], .library-panel")) return false;
-    const s = previews.set;
-    const n = s?.items.length ?? 0;
+    if (target.closest("input, textarea, select, [contenteditable], [role=combobox], [role=listbox]")) return false;
     const k = e.key;
-    let done = true;
-    if (k === "q" || k === "Q") previews.close();
-    else if ((k === "f" || k === "F") && !e.repeat) nav.previewFullscreen = !nav.previewFullscreen;
-    else if (!inViewer) done = false;
-    else if (previews.compareIndex !== null) done = false;
+    if (k === "q" || k === "Q") void previews.close();
+    else if (k === "f" || k === "F") { if (!e.repeat) nav.previewFullscreen = !nav.previewFullscreen; }
+    else if (!inViewer || comparing || target.closest(".library-panel")) return false;
     else if (imageViewer?.key(e)) return true;
-    else if (previews.mode === "large" && s?.items[previews.index]?.kind === "doc" && scrollDoc(e)) return true;
-    else if ((k === "p" || k === "P") && s?.pick && previews.reviewing) { if (!e.repeat) void previews.togglePick(); }
-    else if (k === "Escape") { if (previews.mode === "large" && n > 1) previews.back(); else previews.browse(); }
-    else if (previews.mode === "large" && (k === "ArrowRight" || k === "l")) previews.step(1);
-    else if (previews.mode === "large" && (k === "ArrowLeft" || k === "h")) previews.step(-1);
-    else if (previews.mode === "grid" && (k === "ArrowRight" || k === "l")) previews.cursor(Math.min(n - 1, previews.index + 1));
-    else if (previews.mode === "grid" && (k === "ArrowLeft" || k === "h")) previews.cursor(Math.max(0, previews.index - 1));
-    else if (previews.mode === "grid" && (k === "ArrowDown" || k === "j")) previews.cursor(Math.min(n - 1, previews.index + cols()));
-    else if (previews.mode === "grid" && (k === "ArrowUp" || k === "k")) previews.cursor(Math.max(0, previews.index - cols()));
-    else if (previews.mode === "grid" && k === "Enter" && enterOpens(e.target)) previews.open(previews.index);
-    else done = false;
-    if (done) { e.preventDefault(); e.stopPropagation(); }
-    return done;
+    else if (detail && !isImage && scrollDoc(e)) return true;
+    else if ((k === "p" || k === "P") && activeReview) { if (!e.repeat) void previews.togglePick(); }
+    else if (k === "Escape") { if (detail && count > 1) previews.back(); else previews.browse(); }
+    else if (detail && (k === "ArrowRight" || k === "l")) previews.step(1);
+    else if (detail && (k === "ArrowLeft" || k === "h")) previews.step(-1);
+    else if (!detail && k === "Enter" && enterOpens(e.target)) previews.open(previews.index);
+    else if (!detail) {
+      const aliases: Record<string,string> = { h:"ArrowLeft", j:"ArrowDown", k:"ArrowUp", l:"ArrowRight" };
+      if (k === "Home" || k === "End") return false;
+      const next = previewGridIndex(aliases[k] ?? k, previews.index, count, cols());
+      if (next === undefined) return false;
+      previews.cursor(next);
+    } else return false;
+    e.preventDefault();
+    return true;
   }
   function scrollDoc(e: KeyboardEvent): boolean {
     const doc = viewerEl?.querySelector<HTMLElement>(".md");
@@ -112,8 +245,6 @@
       case "k": case "ArrowUp": to = doc.scrollTop - line * 3; break;
       case "PageDown": to = doc.scrollTop + doc.clientHeight * .85; break;
       case "PageUp": to = doc.scrollTop - doc.clientHeight * .85; break;
-      case "Home": to = 0; break;
-      case "End": case "G": to = doc.scrollHeight; break;
       default: return false;
     }
     doc.scrollTop = to;
@@ -133,15 +264,43 @@
   }
 </script>
 
+{#snippet itemNavigation()}
+  {#if count > 1 && !comparing}
+    <div class="item-controls" role="group" aria-label="Navigate preview items">
+      <Button size="sm" aria-label="Previous item" onclick={() => previews.step(-1)}>Previous</Button>
+      <Button size="sm" disabled={!detail} onclick={() => previews.back()}>All items</Button>
+      <Button size="sm" aria-label="Next item" onclick={() => previews.step(1)}>Next</Button>
+      {#if detail}
+        <Button size="sm" class="secondary" aria-pressed={previews.thumbnails} onclick={() => previews.toggleThumbnails()}>Thumbnails</Button>
+        {#if canCompare}
+          <Button size="sm" class="secondary" aria-label="Compare images" aria-expanded={choosingComparison} onclick={chooseComparison}>Compare</Button>
+        {/if}
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#if nav.preview}
-  <Dialog title="Previews" onclose={() => previews.close()} onkey={key} wide centered height="min(900px, 92dvh)" fullscreen={nav.previewFullscreen}>
+  <Dialog title="Previews" busy={previews.finishing} onclose={() => previews.dismiss()} onkey={key}
+    centered width={nav.previewFullscreen ? undefined : inViewer ? "min(95vw, 2400px)" : "min(94vw, 1780px)"}
+    height="94dvh" fullscreen={nav.previewFullscreen}>
     {#snippet heading()}
-      <div class="preview-heading">
-        {#if inViewer}<Button size="sm" onclick={() => previews.browse()}>Back to previews</Button>{/if}
-        <div class="heading-copy">{#if inViewer}<span class="eyebrow">Previews / {previews.compareIndex !== null ? 'Compare' : previews.mode === 'grid' ? 'Collection' : previews.set?.items[previews.index]?.kind === 'doc' ? 'Document' : 'Image'}</span>{/if}<h2>{inViewer && previews.set ? previews.set.title || 'Untitled preview' : 'Previews'}</h2></div>
+      <div class="preview-heading" class:more inert={previews.finishing}>
+        {#if inViewer}
+          <Button size="sm" aria-label="Back to previews" onclick={() => previews.browse()}>Library</Button>
+        {/if}
+        <h2 title={inViewer ? previews.set?.title : undefined}>{inViewer ? previews.set?.title || "Untitled preview" : "Previews"}</h2>
+        {#if inViewer && count > 1}<span class="position">{previews.index + 1} / {count}</span>{/if}
+        <div class="window-tools">
+          <Button size="sm" class="compact-only" aria-expanded={more} onclick={()=>more=!more}>More</Button>
+          {#if detail}<Button size="sm" class="secondary" aria-pressed={focusMode} onclick={toggleFocus}>{focusMode ? "Exit focus" : "Focus"}</Button>{/if}
+          <Button size="sm" class="secondary" onclick={openShortcuts}>Shortcuts</Button>
+          <Button size="sm" class="secondary" onclick={() => nav.previewFullscreen = !nav.previewFullscreen}>{nav.previewFullscreen ? "Exit fullscreen" : "Fullscreen"}</Button>
+          <Button size="sm" variant={activeReview ? "primary" : "default"} onclick={() => previews.close()}>{activeReview ? "Finish review" : "Close"}</Button>
+        </div>
       </div>
     {/snippet}
-    <div class="preview-browser">
+    <div class="preview-browser" class:more class:focused={focusMode} inert={previews.finishing}>
       {#if previews.pollError}<div class="poll-error"><Notice>{previews.pollError}</Notice><Button size="sm" onclick={() => previews.refresh()}>Retry new previews</Button></div>{/if}
       {#if previews.incoming}
         <div class="incoming" role="status"><span>A new set arrived: <strong>{previews.incoming.title || 'Untitled preview'}</strong></span><Button size="sm" onclick={() => previews.viewIncoming()}>View new set</Button></div>
@@ -156,22 +315,17 @@
         <section class="viewer" class:fullscreen={nav.previewFullscreen} tabindex="-1" data-autofocus bind:this={viewerEl} aria-label="Preview items">
           {#if previews.set}
             {@const it = previews.set.items[previews.index]}
-            {@const count = previews.set.items.length}
-            <div class="item-controls" aria-label="Navigate preview items">
-              {#if count > 1 && previews.compareIndex === null}
-                <Button size="sm" onclick={() => previews.step(-1)}>Previous item</Button>
-                <Button size="sm" disabled={previews.mode === 'grid'} onclick={() => previews.back()}>All items</Button>
-                <Button size="sm" onclick={() => previews.step(1)}>Next item</Button>
-              {/if}
-              {#if previews.mode === 'large' && count > 1 && previews.compareIndex === null}<Button size="sm" aria-pressed={previews.thumbnails} onclick={() => previews.toggleThumbnails()}>Thumbnails</Button>{/if}
-              {#if previews.mode === 'large' && it?.kind === 'image' && previews.compareIndex === null && previews.set.items.filter(item => item.kind === 'image').length > 1}<Button size="sm" aria-expanded={choosingComparison} onclick={() => choosingComparison = !choosingComparison}>Compare images</Button>{/if}
-              <span class="position">{previews.reviewing && previews.set.pick ? 'Image review' : 'Browsing saved preview'} · {previews.mode === 'grid' ? `${count} items` : `Item ${previews.index + 1} of ${count}`}{#if it && previews.mode === 'large'} · {it.kind === 'doc' ? 'Markdown' : 'Image'}{/if}</span>
-            </div>
+            {#if !isImage && !comparing}
+              <div class="item-bar">
+                {@render itemNavigation()}
+                <span class="summary">{activeReview ? "Image review" : "Browsing saved preview"} · {detail && it ? previewItemLabel(it) : count + " items"}</span>
+              </div>
+            {/if}
             {#if choosingComparison && previews.compareIndex === null}
               <div class="comparison-choice"><span>Second image in this set</span><Select aria-label="Choose second image" placeholder="Choose an image…" bind:value={comparisonChoice} options={previews.set.items.flatMap((candidate,i) => candidate.kind === 'image' && i !== previews.index ? [{value:String(i),label:candidate.title}] : [])} /><Button size="sm" disabled={comparisonChoice === ""} onclick={() => { previews.compare(Number(comparisonChoice)); choosingComparison = false; }}>Open comparison</Button></div>
             {/if}
             <div class="content-shell">
-              {#if previews.mode === 'large' && previews.thumbnails && previews.compareIndex === null}<PreviewThumbnails />{/if}
+              {#if detail && previews.thumbnails && !focusMode}<PreviewThumbnails />{/if}
               <div class="content">
               {#if previews.compareIndex !== null}
                 <PreviewComparison bind:this={comparison} />
@@ -183,13 +337,25 @@
                 {/key}
               {:else if it}
                 {#key `${previews.set.id}:${previews.index}`}
-                  {#await previews.full(previews.index)}<span class="faint" role="status">Loading image…</span>{:then src}<PreviewImage {src} title={it.title} initial={previews.views[it.name]?.image} onchange={saveImageView(previews.set.id, it.name)} picked={previews.picks.includes(previews.index)} bind:this={imageViewer} />{:catch}<Notice>The image is unavailable or could not be displayed. Choose another item or reopen this set to retry.</Notice>{/await}
+                  {#await previews.full(previews.index)}{@render itemNavigation()}<span class="faint" role="status">Loading image…</span>{:then src}<PreviewImage {src} navigation={itemNavigation} title={it.title} initial={previews.views[it.name]?.image} onchange={saveImageView(previews.set.id, it.name)} picked={previews.picks.includes(previews.index)} bind:this={imageViewer} />{:catch}{@render itemNavigation()}<Notice>The image is unavailable or could not be displayed. Choose another item or reopen this set to retry.</Notice>{/await}
                 {/key}
               {/if}
               </div>
             </div>
-            {#if it && previews.mode === 'large' && previews.compareIndex === null}
-              <div class="item-source"><span title={it.source}>{it.title} · {it.source}</span><Button size="sm" onclick={() => copyPath(it.source, previews.set!.id, previews.index)}>{copiedPath === it.source ? 'Path copied' : 'Copy path'}</Button><Button size="sm" aria-label="Open source folder" disabled={openingFolder === `${previews.set.id}:${previews.index}`} onclick={() => openFolder(previews.set!.id, previews.index)}>{openingFolder === `${previews.set.id}:${previews.index}` ? 'Opening…' : 'Open folder'}</Button></div>
+            {#if it && detail}
+              {#if info}
+                <section class="file-info" aria-label="File information">
+                  <strong>{previewItemLabel(it)} · {it.mime}</strong>
+                  <span>{it.source}</span>
+                  <span>Snapshot saved {new Date(previews.set.created).toLocaleString()}</span>
+                </section>
+              {/if}
+              <div class="item-source secondary">
+                <span title={it.source}>{it.source.split("/").pop() || it.title}</span>
+                <Button size="sm" aria-expanded={info} onclick={() => info=!info}>Info</Button>
+                <Button size="sm" onclick={() => runAction("copy")}>{copiedPath === it.source ? "Path copied" : "Copy path"}</Button>
+                <Button size="sm" aria-label="Open source folder" disabled={openingFolder !== ""} onclick={() => runAction("folder")}>{openingFolder ? "Opening…" : "Open folder"}</Button>
+              </div>
               {#if copyError}<Notice>{copyError}</Notice>{/if}
               {#if folderError}<Notice>{folderError}</Notice>{/if}
             {/if}
@@ -197,38 +363,22 @@
               <div class="pick-controls"><span>{previews.picks.length} picked</span>{#if it?.kind === 'image'}<Button size="sm" aria-pressed={previews.picks.includes(previews.index)} onclick={() => previews.togglePick()}>{previews.picks.includes(previews.index) ? 'Unpick image' : 'Pick image'} <kbd>P</kbd></Button>{/if}</div>
             {:else if previews.set.pick && !previews.reviewing}<p class="history-note">Saved picks are shown for reference. Resume an unfinished review to change or submit them.</p>{/if}
           {:else}
-            <p class="empty">Choose a saved preview, or publish images and Markdown with <code>hive preview</code>.</p>
+            <p class="empty">Choose a saved preview, or publish images and documents with <code>hive preview</code>.</p>
           {/if}
         </section>
       {/if}
       {#if previews.error}<Notice>{previews.error}</Notice>{/if}
-      <footer>
-        <div class="caption" class:expanded={shortcutsOpen}>
-          {#if !inViewer}
-            <span><kbd>↑↓</kbd> choose a saved set · <kbd>Enter</kbd> open</span>
-          {:else if previews.compareIndex !== null}
-            <span><kbd>+ / −</kbd> zoom focused image · <kbd>Shift + arrows</kbd> pan · <kbd>Esc</kbd> exit comparison</span>
-          {:else if previews.mode === "grid"}
-            <span><kbd>←→↑↓</kbd> choose item · <kbd>Enter</kbd> open · <kbd>Esc</kbd> previews</span>
-          {:else}
-            {#if previews.set?.items[previews.index]?.kind === "doc"}<span><kbd>J / K</kbd> scroll · <kbd>Page Up / Down</kbd> page · <kbd>Home / End</kbd> top / bottom</span>{:else}<span><kbd>+ / −</kbd> zoom · <kbd>0</kbd> fit · <kbd>1</kbd> actual size · drag or <kbd>Shift + arrows</kbd> pan</span>{/if}
-            <span>{#if (previews.set?.items.length ?? 0) > 1}<kbd>←→</kbd> step · <kbd>Esc</kbd> all items{:else}<kbd>Esc</kbd> previews{/if} · <kbd>F</kbd> fullscreen</span>
-          {/if}
-          <span><kbd>Q</kbd> {activeReview ? 'finish review' : 'close'}{#if reopen} · <kbd>{reopen}</kbd> reopen{/if}</span>
-        </div>
-        <Button size="sm" class="shortcut-toggle" aria-expanded={shortcutsOpen} onclick={() => shortcutsOpen = !shortcutsOpen}>Shortcuts</Button>
-        <Button size="sm" onclick={() => (nav.previewFullscreen = !nav.previewFullscreen)}>{nav.previewFullscreen ? "Exit fullscreen" : "Fullscreen"}</Button>
-        <Button size="sm" onclick={() => previews.close()}>{activeReview ? 'Finish review' : 'Close'}</Button>
-      </footer>
+      {#if !inViewer}
+        <footer>Arrows to choose · Enter to open {#if reopen} · Reopen with <kbd>{reopen}</kbd>{/if}</footer>
+      {/if}
     </div>
   </Dialog>
+  {#if shortcutsOpen}
+    <PreviewShortcuts actions={currentActions} {hints} onclose={closeShortcuts}/>
+  {/if}
 {/if}
 
 <style>
-  .preview-heading { display:flex;align-items:center;gap:var(--sp-6);min-width:0;flex-wrap:wrap; }
-  .heading-copy { flex:1;min-width:0; }
-  .eyebrow { display:block;font:var(--fs-2xs) var(--mono);color:var(--text-dim);margin-bottom:var(--sp-2); }
-  h2 { margin:0;min-width:0;overflow-wrap:anywhere;font-size:var(--fs-dialog-title);font-weight:550;letter-spacing:-0.025em; }
   .preview-browser { display:flex;flex-direction:column;gap:var(--sp-5);min-height:0;flex:1; }
   .library-screen { display:flex;flex-direction:column;gap:var(--sp-5);min-height:0;flex:1; }
   .library-screen[hidden] { display:none; }
@@ -251,20 +401,46 @@
   .faint { color:var(--text-faint); }
   .item-source { display:flex;align-items:center;gap:var(--sp-4);flex-shrink:0;min-width:0;color:var(--text-dim);font-size:var(--fs-xs); }
   .item-source > span { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text; }
-  footer { display:flex;flex-shrink:0;align-items:center;flex-wrap:wrap;gap:var(--sp-4);padding-top:var(--sp-5);border-top:1px solid var(--border-soft); }
-  .caption { flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--sp-2);color:var(--text-faint);font-size:var(--fs-xs); }
-  .history-note { margin:0; }
-  footer :global(.shortcut-toggle) { display:none; }
-  .empty { color:var(--text-dim);font-size:var(--fs-sm); }
-  code { font:var(--fs-xs) var(--mono); }
+  :global(.box:has(> .preview-browser)) { padding:var(--sp-7); }
+  :global(.box:has(> .preview-browser) > header) { margin-bottom:var(--sp-5); padding-bottom:var(--sp-4); border-bottom:1px solid var(--border-soft); }
+  :global(.box:has(> .preview-browser) .escape) { display:none; }
+  .preview-heading,.window-tools,.item-bar { display:flex;min-width:0;align-items:center;gap:var(--sp-4); }
+  .preview-heading { flex:1; }
+  .preview-heading h2 { font-size:var(--fs-dialog-title);font-weight:550;margin:0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+  .window-tools { margin-left:auto;gap:var(--sp-3);flex-shrink:0; }
+  .position { margin:0;font-family:var(--mono);color:var(--accent);white-space:nowrap; }
+  .summary,footer { font-size:var(--fs-xs);color:var(--text-dim); }
+  .summary { margin-left:auto; }
+  .item-bar { flex-wrap:wrap; }
+  .item-controls { gap:var(--sp-2);flex-shrink:1; }
+  .file-info { display:grid;gap:var(--sp-2);font:var(--fs-xs) var(--mono);color:var(--text-dim);background:var(--bg-raised);padding:var(--sp-4);border-radius:var(--r-md);max-height:22vh;overflow:auto;overflow-wrap:anywhere;user-select:text; }
+  .file-info strong {color:var(--text)}
+  .history-note {margin:0}
+  .focused .item-source,.focused .item-bar,.focused .item-controls,.focused :global(.image-tools),.focused :global(.doc-toolbar) { display:none; }
+  .window-tools :global(.compact-only) { display:none; }
+  @media(max-width:920px),(max-height:540px) {
+    :global(.box:has(> .preview-browser)) { padding:var(--sp-4);overflow-y:auto; }
+    :global(.box:has(> .preview-browser) > header) { margin-bottom:var(--sp-3);padding-bottom:var(--sp-3); }
+    .preview-heading,.window-tools { gap:var(--sp-2); }
+    .preview-heading h2 { font-size:var(--fs-sm); }
+    .window-tools :global(.compact-only) { display:inline-flex; }
+    .window-tools,.preview-heading.more {flex-wrap:wrap}
+    .preview-heading.more .window-tools {flex-basis:100%}
+    .preview-heading:not(.more) :global(.secondary),.preview-browser:not(.more) :global(.secondary),.summary {display:none}
+    .content-shell {min-height:calc(120px * var(--ui-scale))}
+    .preview-browser,.viewer {gap:var(--sp-3)}
+    .item-source {flex-wrap:wrap}
+    .item-source>span {flex-basis:100%}
+
+  }
   @media(max-width:750px) {
-    .eyebrow { display:none; }
-    .position { text-align:left;margin-left:0; }
-    .content-shell { flex-direction:column; }
-    .caption { flex-basis:100%; }
-    .caption:not(.expanded) { display:none; }
-    footer :global(.shortcut-toggle) { display:inline-flex; }
-    .item-source { flex-wrap:wrap; }
-    .item-source>span { flex-basis:100%; }
+    .content-shell {flex-direction:column}
+    .item-bar:empty {display:none}
+    footer {display:none}
+  }
+  @media(max-width:560px) {
+    .preview-heading {flex-wrap:wrap}
+    .preview-heading h2 {max-width:24vw;}
+    .item-controls {flex-wrap:wrap}
   }
 </style>

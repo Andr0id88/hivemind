@@ -37,6 +37,7 @@
   import WorkingAgents from "./lib/WorkingAgents.svelte";
   import { settings, setInstalledAgents } from "./lib/settings.svelte";
   import DeferredView from "./lib/DeferredView.svelte";
+  import { terminals } from "./lib/terminals.svelte";
   import Terminals from "./views/Terminals.svelte";
   import { observeStatus } from "./lib/pulses";
 
@@ -142,7 +143,7 @@
   });
 
   $effect(() => {
-    keys.modal = recovery.open || (dictation.open && !dictation.minimized) || nav.terminalContext || nav.rebuild || nav.palette || nav.help || nav.urls || nav.newTerminal || nav.bugHunt || nav.startTeam || nav.projectPicker || nav.issueDialog || nav.issuesMenu || nav.navigationMenu || nav.continueTerminal || !!nav.agentMenu || nav.savedPrompts || !!nav.promptEditor || nav.preview || !!nav.picker;
+    keys.modal = !!terminals.paste?.inspecting || recovery.open || (dictation.open && !dictation.minimized) || nav.terminalContext || nav.rebuild || nav.palette || nav.help || nav.urls || nav.newTerminal || nav.bugHunt || nav.startTeam || nav.projectPicker || nav.issueDialog || nav.issuesMenu || nav.navigationMenu || nav.continueTerminal || !!nav.agentMenu || nav.savedPrompts || !!nav.promptEditor || nav.preview || !!nav.picker;
     if (nav.preview) keys.reset();
   });
 

@@ -39,10 +39,11 @@ type Pasted struct {
 	Read bool   `json:"read,omitempty"`
 }
 
-const thumbLimit = 5 << 20
-
 // Save stores an image the window has (a paste event, a dropped file).
 func (s *PasteService) Save(data string) (Pasted, error) {
+	if len(data) > base64.StdEncoding.EncodedLen(paste.MaxBytes) {
+		return Pasted{}, errors.New("image exceeds 20 MiB")
+	}
 	b, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
 		return Pasted{}, errors.New("image data was not base64")
@@ -70,11 +71,8 @@ func (s *PasteService) FromClipboard() (Pasted, error) {
 	if err != nil {
 		return Pasted{}, err
 	}
-	out := Pasted{Path: p}
-	if len(b) <= thumbLimit {
-		out.Data = base64.StdEncoding.EncodeToString(b)
-	}
-	return out, nil
+	// Send the same bounded image that the agent can open, including large screenshots.
+	return Pasted{Path: p, Data: base64.StdEncoding.EncodeToString(b)}, nil
 }
 
 // Clear deletes every pasted image and says how many.

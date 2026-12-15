@@ -22,6 +22,7 @@ const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN 
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
 page.setDefaultTimeout(10000);
 const errors = [], calls = [];
+let failFinish = false, failPick = false;
 page.on('pageerror', error => errors.push(error.message));
 const image = (name, title, source = '/work/demo-app') => ({ name, title, source: `${source}/${name}`, mime: 'image/png', kind: 'image' });
 const doc = (name, title, source = '/work/demo-app') => ({ name, title, source: `${source}/${name}`, mime: 'text/markdown', kind: 'doc' });
@@ -47,7 +48,7 @@ await page.route('**/wails/runtime', async route => {
   const fail = async message => { await route.fulfill({ status: 500, body: message }); };
   switch (method) {
     case 'SettingsService.All': result = { values: Object.fromEntries(Object.entries({ 'startup.view': 'sessions', 'sidebar.mode': sidebarMode, 'sidebar.width': 230, 'ui.scale': 1, 'ui.motion': 'reduce', 'ui.workspace_background': 'off', 'terminal.background': 'none' }).map(([k, value]) => [k, { value, source: 'ui' }])), problems: [], path: '/fixture/config' }; break;
-    case 'UserConfigService.Get': result = { path: '/fixture/config', keys: { 'preview.show': ['ctrl+alt+p'] } }; break;
+    case 'UserConfigService.Get': result = { path: '/fixture/config', keys: { 'preview.show': ['ctrl+alt+p'], 'preview.info':['u i'] } }; break;
     case 'SettingsService.Schema': case 'SessionsService.ProjectFavourites': case 'TerminalService.List': case 'InboxService.Get': case 'ConflictService.Find': case 'TaskService.List': case 'HiveService.List': case 'SessionsService.List': case 'SessionsService.ListProject': case 'SessionsService.Directories': result = []; break;
     case 'OverviewService.Get': case 'OverviewService.GetProject': result = { agents: [], recent: [], daily: [], generatedAt: new Date().toISOString() }; break;
     case 'BoardService.Get': result = { items: [], paused: true }; break;
@@ -60,9 +61,10 @@ await page.route('**/wails/runtime', async route => {
     case 'PreviewService.Remember': positions[args[0]] = args[1]; break;
     case 'PreviewService.Picks': result = picks[args[0]] || []; break;
     case 'PreviewService.Pick': {
+      if(failPick) return fail('Fixture selection write failed');
       const [id, index, on] = args; const selected = new Set(picks[id] || []); if (on) selected.add(index); else selected.delete(index); result = picks[id] = [...selected].sort(); break;
     }
-    case 'PreviewService.Close': closed.push(args[0]); finished.add(args[0]); break;
+    case 'PreviewService.Close': if (failFinish) return fail('Fixture review completion failed'); closed.push(args[0]); finished.add(args[0]); break;
     case 'PreviewService.Thumb': case 'PreviewService.Item': if(args[0]===boundarySet.id){const size=args[1]===0?8000:1;result={mime:'image/svg+xml',data:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="${size}" height="${size}" fill="#173044"/></svg>`).toString('base64')};break;} if (args[0] === damaged.id) return fail('Fixture image unavailable'); result = { mime: 'image/png', data: png }; break;
     case 'PreviewService.Excerpt': if (args[0] === damaged.id) return fail('Fixture document unavailable'); result = 'A saved document excerpt for gallery browsing.'; break;
     case 'PreviewService.Doc': if (args[0] === damaged.id) return fail('Fixture document unavailable'); result = args[0] === active.id ? report : `<h1>${args[0] === archived.id ? 'Release document' : args[0] === single.id ? 'Single document' : 'Terminal notes'}</h1><p>Fixture document body.</p>`; break;
@@ -101,6 +103,10 @@ async function closeHistory() { await dialog().getByRole('button', { name: 'Clos
 try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.getByRole('button', { name: 'Browse previews', exact: true }).waitFor();
+  await page.locator('main').focus();await page.keyboard.press('?');
+  const globalHelp=page.getByRole('dialog',{name:'Keyboard shortcuts'});
+  await globalHelp.waitFor({timeout:3000});
+  await page.keyboard.press('Escape');await globalHelp.waitFor({state:'hidden'});
   // Empty library, keyboard override and focus return to its sidebar opener.
   const opener = page.getByRole('button', { name: 'Browse previews', exact: true });
   await opener.click(); await dialog().waitFor(); await dialog().getByText(/No saved previews yet/).waitFor();
@@ -119,8 +125,31 @@ try {
   await documentTile.getByText('A saved document excerpt for gallery browsing.',{exact:true}).waitFor();
   assert.equal(await dialog().getByRole('button',{name:'Cover image',exact:true}).locator('img').evaluate(el=>getComputedStyle(el).objectFit),'contain','grid preserves the whole screenshot');
   await screenshot('mixed-item-grid');
-  await documentTile.click();
+  await dialog().getByRole('button',{name:'Cover image',exact:true}).focus();
+  await page.keyboard.press('ArrowRight');
+  assert(await documentTile.evaluate(el=>el===window.document.activeElement), 'grid focus should follow the selected tile');
+  await page.keyboard.press('Space');
   const document = dialog().getByRole('article', { name: 'Document' }); await document.waitFor();
+  await document.focus();
+  await page.keyboard.press('?');
+  const help = page.getByRole('dialog', {name:'Preview shortcuts', exact:true});
+  await help.waitFor({timeout:2200});await help.getByText('u then i',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');await help.waitFor({state:'hidden'});
+  await document.focus();await page.keyboard.press('t');
+  const outline=dialog().getByRole('navigation',{name:'Document contents'});
+  await outline.waitFor();await outline.getByRole('button').first().focus();
+  await page.keyboard.press('ArrowDown');assert(await outline.getByRole('button').nth(1).evaluate(el=>el===window.document.activeElement));
+  await page.keyboard.press('m');await outline.waitFor({state:'hidden'});await page.keyboard.press('Escape');
+  await document.focus();await page.keyboard.press('/');
+  const query=dialog().getByRole('textbox',{name:'Find text in document'});
+  await query.waitFor();await page.keyboard.type('qfphjkl/to?');
+  assert.equal(await query.inputValue(),'qfphjkl/to?');await page.keyboard.press('Escape');
+  await document.focus();await page.keyboard.press('=');
+  const readerScale=dialog().getByRole('button',{name:'Reset document text size'});
+  await readerScale.filter({hasText:'110%'}).waitFor();await page.keyboard.press('0');
+  await readerScale.filter({hasText:'100%'}).waitFor();
+  await page.keyboard.press('Control+d');assert(await document.evaluate(el=>el.scrollTop>0));
+  await page.keyboard.press('g');await page.keyboard.press('g');assert.equal(await document.evaluate(el=>el.scrollTop),0);
   // Fullscreen must fill the window even when the normal frame has a fixed height.
   await dialog().getByRole('button', { name: 'Fullscreen', exact: true }).click();
   const fullscreenGeometry = [];
@@ -172,10 +201,33 @@ try {
   assert.deepEqual(positions[archived.id], { index: 1, mode: 'large' });
   await openLibrary(); await resumeReview(active.title);
   await dialog().getByRole('button', { name: /^Unpick image/ }).waitFor();
+  // A failed pick followed immediately by Finish must not return the old selection.
+  failPick = true;
+  await page.keyboard.press('p');
+  await page.keyboard.press('q');
+  await dialog().getByText(/Fixture selection write failed/).waitFor();
+  assert.deepEqual(closed, []);
+  failPick = false;
+  await dialog().getByRole('button', { name: /^Unpick image/ }).click();
+  await dialog().getByRole('button', { name: /^Pick image/ }).click();
+  await dialog().getByRole('button', { name: /^Unpick image/ }).waitFor();
+  failFinish = true;
+  await dialog().getByRole('button', { name: 'Finish review', exact: true }).click();
+  await dialog().getByText(/Fixture review completion failed/).waitFor();
+  assert.deepEqual(closed, []);
+  failFinish = false;
   // A shortcut may arrive outside the dialog if another view moved focus.
   await page.locator('main').focus();
   await page.keyboard.press('Escape');
   await dialog().waitFor({ state: 'hidden' });
+  assert.deepEqual(closed, [], 'background Escape must leave the review unfinished');
+  await openLibrary();await resumeReview(active.title);
+  await page.mouse.click(2,2);
+  await dialog().waitFor({state:'hidden'});
+  assert.deepEqual(closed, [], 'a click on the backdrop must leave the review unfinished');
+  await openLibrary();await resumeReview(active.title);
+  await dialog().getByRole('button',{name:'Finish review',exact:true}).click();
+  await dialog().waitFor({state:'hidden'});
   await waitCalls('PreviewService.Close'); assert.deepEqual(closed, [active.id], 'finished a different review');
 
   // Simulate app restart, with the same persisted service history and position.
@@ -184,6 +236,24 @@ try {
   await openLibrary(); await chooseSet(archived.title);
   await dialog().getByRole('img', { name: 'Release screenshot', exact: true }).waitFor();
   assert.equal(await dialog().getByRole('button', { name: 'All items', exact: true }).count(), 1);
+  const detail=dialog().getByRole('region',{name:'Image canvas'});
+  await detail.focus();await page.keyboard.press('i');
+  const info=dialog().getByRole('region',{name:'File information'});
+  assert(!await info.isVisible());await page.keyboard.press('u');await page.keyboard.press('i');await info.waitFor();
+  await page.keyboard.press('Escape');await info.waitFor({state:'hidden'});
+  await page.setViewportSize({width:3408,height:1380});
+  assert(await detail.evaluate(el=>el.clientWidth>2100&&el.clientHeight>1030),'image should fill a wide display without fullscreen');
+  await screenshot('regular-wide');await page.setViewportSize({width:812,height:375});
+  assert(await detail.evaluate(el=>el.clientHeight>166),'short image window lost space to controls');
+  await page.waitForFunction(()=>window.document.querySelector('.image-canvas').getBoundingClientRect().bottom<=innerHeight);
+  await screenshot('short-image');
+  await page.setViewportSize({width:1440,height:1000});
+  await detail.focus();const beforeFocus=await detail.boundingBox();await page.keyboard.press('m');
+  await page.waitForFunction(h=>window.document.querySelector('.image-canvas').clientHeight>h+20,beforeFocus.height);
+  await page.keyboard.press('Escape');await detail.waitFor();
+  await page.keyboard.press('z');await dialog().getByRole('button',{name:'Actual size',pressed:true}).waitFor();
+  await page.keyboard.press('w');await dialog().getByRole('button',{name:'Fit width',pressed:true}).waitFor();
+  await page.keyboard.press('0');
   await dialog().getByRole('button',{name:'Fullscreen',exact:true}).click();
   await page.setViewportSize({width:2560,height:1440});
   const shownImage=dialog().getByRole('img',{name:'Release screenshot',exact:true});
@@ -242,13 +312,14 @@ try {
   assert.deepEqual(closed, [active.id]);
   await backToLibrary();
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-set')),archived.id,'Back should focus the selected saved set');
-  await library().locator('[data-set]').first().focus(); await page.keyboard.press('ArrowDown');
+  await library().locator('[data-set]').first().focus(); await page.keyboard.press('ArrowRight');
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-set')), active.id, 'set navigation moved item cursor instead');
   await page.keyboard.press('Enter'); await dialog().getByRole('heading', { name: active.title, exact: true }).waitFor();
   await chooseSet(archived.title);
   await backToLibrary();
   const find = dialog().getByRole('textbox', { name: 'Find a preview', exact: true });
   const pickedBeforeTyping = calls.filter(c => c.method === 'PreviewService.Pick').length;
+  await page.keyboard.press('/');assert(await find.evaluate(el=>el===window.document.activeElement));
   await find.fill('qfphjkl'); await dialog().getByText(/No matching previews/).waitFor();
   assert.equal(await dialog().getAttribute('class').then(c => c.split(' ').includes('fullscreen')), false, 'typing triggered fullscreen');
   assert.equal(calls.filter(c => c.method === 'PreviewService.Pick').length, pickedBeforeTyping, 'typing triggered picks');
@@ -277,7 +348,8 @@ try {
   await dialog().getByRole('button', { name: /^Pick image/ }).click();
   await dialog().getByRole('button', { name: /^Unpick image/ }).waitFor();
   await dialog().getByRole('button', { name: 'Finish review', exact: true }).click();
-  await waitCalls('PreviewService.Close', 2); assert.deepEqual(closed, [active.id, incoming.id]);
+  await dialog().waitFor({ state: 'hidden' });
+  await waitCalls('PreviewService.Close', 3); assert.deepEqual(closed, [active.id, incoming.id]);
   await openLibrary(); await chooseSet(archived.title);
 
 
@@ -332,7 +404,7 @@ try {
   await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1'));
   sets=[comparisonSet,...sets];await openLibrary();await resumeReview(comparisonSet.title);
   await dialog().getByRole('button',{name:'Direction A',exact:true}).click();
-  await dialog().getByRole('button',{name:'Thumbnails',exact:true}).click();
+  await page.keyboard.press('t');
   const strip=dialog().getByRole('list',{name:'Preview thumbnails',exact:true});await strip.waitFor();
   await strip.getByRole('button',{name:'Open item 2: Direction B',exact:true}).focus();
   await page.keyboard.press('ArrowRight');
@@ -345,7 +417,11 @@ try {
   await dialog().getByRole('button',{name:'Larger document text',exact:true}).click();
   await dialog().getByRole('button',{name:'Reset document text size',exact:true}).filter({hasText:'110%'}).waitFor();
   await strip.getByRole('button',{name:'Open item 1: Direction A',exact:true}).click();
-  await dialog().getByRole('button',{name:'Compare images',exact:true}).click();
+  await page.keyboard.press('c');
+  const chooser = dialog().getByRole('combobox',{name:'Choose second image',exact:true});
+  await chooser.focus();await page.keyboard.press('Escape');await chooser.waitFor({state:'hidden'});
+  assert(await dialog().evaluate(el=>el.contains(window.document.activeElement)), 'closing comparison chooser lost dialog focus');
+  await page.keyboard.press('c');
   await dialog().getByRole('combobox',{name:'Choose second image',exact:true}).click();
   await page.getByRole('option',{name:'Direction B',exact:true}).click();
   await dialog().getByRole('button',{name:'Open comparison',exact:true}).click();
@@ -353,6 +429,21 @@ try {
   const paneB=dialog().getByRole('region',{name:'Second comparison image',exact:true});
   await paneA.getByRole('img',{name:'Direction A',exact:true}).waitFor();await paneB.getByRole('img',{name:'Direction B',exact:true}).waitFor();
   await dialog().getByText('Keyboard: A',{exact:true}).waitFor();
+  await paneA.getByRole('region',{name:'Image canvas'}).focus();
+  await page.keyboard.press('b');await dialog().getByText('Keyboard: B',{exact:true}).waitFor();
+  await page.keyboard.press('a');await dialog().getByText('Keyboard: A',{exact:true}).waitFor();
+  await page.keyboard.press('s');await dialog().getByRole('button',{name:'Link pan & zoom',exact:true}).waitFor();await page.keyboard.press('s');
+  await page.keyboard.press('v');const divider=dialog().getByRole('slider');await divider.waitFor();
+  await divider.focus();const x=await divider.getAttribute('aria-valuenow');await page.keyboard.press('ArrowRight');
+  assert.notEqual(await divider.getAttribute('aria-valuenow'),x);await screenshot('comparison-slider');
+  await page.setViewportSize({width:600,height:450});
+  await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1.6'));
+  await divider.scrollIntoViewIfNeeded();
+  assert(await divider.evaluate(el=>el.clientHeight>140),'slider collapsed at large scale');
+  await screenshot('short-slider');
+  await page.setViewportSize({width:1600,height:1000});
+  await page.evaluate(()=>document.documentElement.style.setProperty('--ui-scale','1'));
+  await page.keyboard.press('v');await divider.waitFor({state:'hidden'});
   await screenshot('comparison-fit');
   await paneA.getByRole('button',{name:'Actual size',exact:true}).click();
   await page.waitForFunction(()=>[...document.querySelectorAll('.comparison .zoom')].every(el=>el.textContent==='100%'));
@@ -423,7 +514,7 @@ try {
   assert.equal(await dialog().count(), 0, 'voice shortcut opened previews');
   assert.equal(calls.some(c => c.method === 'VoiceService.Start'), false, 'fixture must never start audio capture');
   assert.deepEqual(closed, [active.id, incoming.id], "only explicitly finished reviews completed");
-  assert.deepEqual(calls.filter(c => c.method === "PreviewService.Pick").map(c => c.args[0]), [active.id, incoming.id, comparisonSet.id]);
+  assert.deepEqual(calls.filter(c => c.method === "PreviewService.Pick").map(c => c.args[0]), [active.id, active.id, active.id, active.id, incoming.id, comparisonSet.id]);
   assert.deepEqual(errors, []);
   console.log(`PASS: fullscreen geometry, separate library/readers, image zoom/pan/Fit/actual-size/reset/keyboard, clipboard/folder success+error, thumbnails, linked+independent comparison and picks, persisted image+reader state across restart, preview publication stability, explicit incoming choice, active review/pick isolation, history restart/position, source search, errors/empty, custom shortcut and voice, focus, narrow 160%. ${output}`);
 } catch (error) {

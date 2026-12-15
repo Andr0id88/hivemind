@@ -36,7 +36,8 @@ show activity, usage and account limits where available.
   session, hand it to another agent or export it as masked Markdown.
 - **Knowledge** brings together instructions, skills, prompts and shared
   memories, with reviewed sync and backups.
-- **Previews** displays images and Markdown sent with `hive preview`.
+- **Previews** opens images, Markdown, text, logs, diffs and source files
+  sent with `hive preview`. Press `?` inside the viewer for local shortcuts.
   The [`hive` CLI](docs/cli.md) also exposes status and session data for scripts.
 
 ### Live sessions
@@ -281,7 +282,7 @@ vault = "~/notes/agent-memory"    # the shared memory vault, default ~/claude-me
 | [GitHub issues](docs/git-issues.md), [Issue publication](docs/issue-publication.md) | issue work and reviewed publishing |
 | [Session search and export](docs/session-search-and-export.md) | finding, resuming and exporting conversations |
 | [Knowledge](docs/knowledge-workspace.md) | shared instructions, skills, prompts and memories |
-| [Previews](docs/previews.md) | the in-app image and Markdown viewer |
+| [Previews](docs/previews.md) | image comparison and document reading |
 | [Budgets](docs/budgets.md), [Digest](docs/digest.md) | weekly repository budgets and usage summaries |
 | [Claude notifications](docs/claude-notifications.md) | reported permission requests through a Claude hook |
 | [Failure states](docs/failure-states.md), [Format diagnostics](docs/format-diagnostics.md) | what happens when a read fails or a format changes |

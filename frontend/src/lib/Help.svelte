@@ -14,7 +14,7 @@
     const m = new Map<string, { title: string; keys: string[] }[]>();
     for (const b of keys.bindings) {
       if (!b.keys.length) continue;
-      const title = commands.get(b.command)?.title ?? b.command;
+      const title = b.title ?? commands.get(b.command)?.title ?? b.command;
       if (!m.has(b.group)) m.set(b.group, []);
       m.get(b.group)!.push({ title, keys: b.keys });
     }
@@ -61,8 +61,7 @@
   }
 
   // "ctrl+k" as Ctrl K, "g o" as g o: one kbd per key.
-  const chords = (seq: string) => seq.split(" ").map((c) => c.split("+").map((p) => (p.length === 1 && c.includes("+") ? p.toUpperCase() : p.length === 1 ? p : p[0].toUpperCase() + p.slice(1))).join(" ")
-    .replace("Arrowdown", "↓").replace("Arrowup", "↑"));
+  const chords = (seq: string) => seq.split(" ").map(label);
 </script>
 
 {#if nav.help}

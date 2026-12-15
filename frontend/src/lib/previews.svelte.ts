@@ -53,15 +53,20 @@ class Previews {
       const set = await P<PreviewSet | null>("Latest", this.seen);
       this.pollError = "";
       if (!set) return;
-      this.seen = set.id;
       if (visit !== this.selection || nav.preview) {
+        this.seen = set.id;
         if (set.id !== this.set?.id) this.incoming = set;
         void this.refreshHistory();
         return;
       }
       const fresh = Date.parse(set.created) >= this.openedAt;
       await this.adopt(set, true, visit);
-      if (visit === this.selection) this.pending = fresh;
+      // Only acknowledge the publication after it loaded. A failed Picks
+      // read must retry the same set on the next poll.
+      if (visit === this.selection) {
+        this.seen = set.id;
+        this.pending = fresh;
+      }
     } catch (e) { this.pollError = errText(e); }
     finally { this.reading = false; }
   }
@@ -100,6 +105,7 @@ class Previews {
     this.mode = position?.mode === "large" || set.items.length === 1 ? "large" : "grid";
     this.views = position?.views ?? {}; this.thumbnails = position?.thumbnails ?? false; this.compareIndex = null;
     this.picks = picks; this.error = positionError;
+    this.failedPicks = new Set();
     this.pickStates.set(set.id, picks);
   }
 
@@ -213,17 +219,29 @@ class Previews {
 
   /** Toggles run one after another, each deciding on/off from the picks the
    * one before it returned, so their answers cannot land out of order. */
+  finishing = $state(false);
+  private failedPicks = new Set<number>();
   private picking: Promise<void> = Promise.resolve();
   private pickStates = new Map<string, number[]>();
   togglePick(i = this.index): Promise<void> {
     const s = this.set;
-    if (!this.reviewing || !s?.pick || s.items[i]?.kind !== "image") return this.picking;
+    if (this.finishing || !this.reviewing || !s?.pick || s.items[i]?.kind !== "image") return this.picking;
+    // A new viewer can replace this one while its queued writes finish.
+    const failed = this.failedPicks;
     this.picking = this.picking.then(async () => {
       try {
         const picks = await P<number[]>("Pick", s.id, i, !(this.pickStates.get(s.id) ?? []).includes(i));
         this.pickStates.set(s.id, picks);
-        if (this.set?.id === s.id) this.picks = picks;
-      } catch (e) { this.error = errText(e); }
+        if (this.set?.id === s.id) {
+          this.picks = picks;
+          if (failed.delete(i) && !failed.size) this.error = "";
+        }
+      } catch (e) {
+        failed.add(i);
+        if (this.set?.id === s.id) {
+          this.error = `Could not save the selection for ${s.items[i].title}: ${errText(e)}. Try picking it again or reopen the review to load the saved choices.`;
+        }
+      }
     });
     return this.picking;
   }
@@ -234,6 +252,7 @@ class Previews {
     this.set = set; this.seen = set.id; this.cache.clear();
     this.reviewing = true;
     if (set.pick && !this.reviews.some(s => s.id === set.id)) this.reviews = [...this.reviews, set];
+    this.failedPicks = new Set();
     this.pickStates.set(set.id, []);
     this.index = 0; this.mode = set.items.length === 1 ? "large" : "grid";
     this.views = {}; this.thumbnails = false; this.compareIndex = null;
@@ -256,13 +275,39 @@ class Previews {
     if (!this.set) void this.refresh();
   }
 
-  close() {
+  // Navigating or clicking outside can dismiss the window, but must never
+  // submit an unfinished selection to a waiting CLI.
+  dismiss() {
+    if (this.finishing) return;
     ++this.selection;
     void this.remember();
-    if (this.screen === "viewer" && this.set && this.reviewing) {
+    this.hide();
+  }
+
+  async close() {
+    if (this.finishing) return;
+    const visit = ++this.selection;
+    void this.remember();
+    if (this.screen === "viewer" && this.set?.pick && this.reviewing) {
       const id = this.set.id;
-      void this.picking.then(() => P("Close", id)).then(() => { this.completed.add(id); this.reviews = this.reviews.filter(s => s.id !== id); }).catch(e => { this.error = `Could not finish preview review: ${errText(e)}`; });
+      const failed = this.failedPicks;
+      this.finishing = true;
+      try {
+        await this.picking;
+        if (failed.size) return;
+        await P("Close", id);
+        this.completed.add(id);
+        this.reviews = this.reviews.filter(s => s.id !== id);
+      } catch (e) {
+        if (visit === this.selection) this.error = `Could not finish preview review: ${errText(e)}`;
+        return;
+      } finally { this.finishing = false; }
+      if (visit !== this.selection) return;
     }
+    this.hide();
+  }
+
+  private hide() {
     this.reviewing = false;
     this.pending = false;
     nav.preview = false;

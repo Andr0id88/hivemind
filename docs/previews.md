@@ -4,12 +4,12 @@ Choose **Previews** in the sidebar or **Browse previews** in the command palette
 The default shortcut is `g p` (`g v` remains an alias); the viewer shows your effective shortcut, including
 personal overrides. `leader v` remains Voice typing.
 
-The library lists saved image and Markdown sets by title, creation time, item
-count and type, with thumbnail covers and All / Images / Markdown filters.
-Filter counts refer to sets, so a mixed set appears in both Images and Markdown.
-Markdown covers and item tiles show a cached excerpt from the saved snapshot;
-image tiles preserve the whole image. Source paths are limited to two lines in
-the gallery, with the full path available on hover and in the item viewer.
+The library shows saved images and documents with searchable titles and paths.
+A wide window fits four large covers at normal scale. Use **Compact** for a
+denser grid. Filters count sets, so a mixed set can appear under both Images
+and Documents. The document filter reads Markdown when all documents are Markdown.
+Document tiles show excerpts from the saved snapshots. Hover over a cover for
+the original paths or use **Info** in the viewer.
 **Reset filters** clears the query and type filter and returns focus to search.
 The library initially shows up to 24 sets; **Show more previews** extends it.
 Search matches titles and the source paths stored with each item.
@@ -18,11 +18,11 @@ The original local preview snapshots remain available after restarting Hivemind.
 There is no automatic purge: saved sets remain until manually removed from
 Hivemind's preview data directory.
 
-Choose a saved set to open its content in a dedicated viewer. A single Markdown
+Choose a saved set to open its content in a dedicated viewer. A single document
 file opens as a reader; a single image opens in an image viewer. Multiple items
 can be browsed as a grid, with **Previous item**, **All items** and **Next item**
 inside the viewer. The saved-set library does not share the reading area.
-**Back to previews** returns to the library and focuses the selected set, keeping
+**Library** returns to the library and focuses the selected set, keeping
 the search query. Hivemind remembers the selected item, grid/detail mode, optional
 thumbnail strip, each document’s scroll/text size and each image’s zoom/center.
 These positions belong to immutable saved item names inside their set and survive
@@ -36,33 +36,71 @@ displays; document content scrolls inside the reader. Close restores focus to th
 
 ## Keyboard navigation
 
-In the library, type into **Find a preview**, then use Up/Down to focus a result
-and Enter to open it. Typing `q`, `f`, `p`, `h`, `j`, `k` or `l` in search edits
-the query; it does not control the viewer.
+Press **?** for shortcuts that apply to the current view, including your configured
+keys. In a small window use **More** to reach secondary controls. Typing in a
+search field edits the query. Escape closes search before leaving the reader.
 
-With focus in the item viewer, arrows move between images or grid tiles, Enter
-opens a tile, and Escape returns from detail to a multi-item grid, then to the
-library. A single item returns directly to the library. Escape in the library
-closes it. **F** toggles
-fullscreen. Images support **+ / −** to zoom, **0** to fit, and **1** for actual
-size (one image pixel per CSS pixel). Drag an enlarged image, or use **Shift +
-arrows**, to pan; unmodified Left/Right still changes items. Toolbar buttons offer
-the same zoom actions and show the current percentage and image dimensions.
-An image starts fitted until you change its view; reopening it restores its own
-zoom and position. Explicit zoom remains stable while the window changes size.
-**Thumbnails** toggles an optional strip; arrow keys move its focus and Enter opens
-the chosen item. On narrow windows, **Shortcuts** expands the keyboard hints.
+| Where | Keys | Action |
+| --- | --- | --- |
+| Library | / | Focus search |
+| Library and grid | Arrows, Home, End, Enter | Move with the grid, jump to an end or open the selection |
+| Viewer | F, M | Toggle fullscreen or hide the toolbars on a single image or document |
+| Item | Left / Right or H / L | Previous or next item |
+| Item | I, Y, O | File details, copy original path, open source folder |
+| Image | + / −, 0, 1 | Zoom, fit or use one CSS pixel per image pixel |
+| Image | W, Z | Fit the width or switch between fit and actual size |
+| Image | Shift + arrows | Pan the enlarged image |
+| Image set | T, C | Toggle thumbnails or choose an image to compare |
+| Comparison | A, B, S, V | Focus either pane, link or unlink pan and zoom, toggle the before/after slider |
+| Document | / or Ctrl/Cmd F | Find literal text |
+| Search | Enter, Shift Enter | Next or previous result |
+| Document | n, Shift N | Continue to the next or previous match outside the search field |
+| Document | J/K, Up/Down, Page Up/Down, Ctrl D/U | Scroll, move a page or move half a page |
+| Document | Home or g g, End or Shift G | Go to the beginning or end |
+| Document | + / −, 0 | Increase, decrease or reset text size |
+| Markdown | T | Show or hide the heading outline |
+| Plain text and code | #, Shift + Left/Right | Toggle line numbers or scroll horizontally |
+| Active review | P | Toggle the focused image |
+| Viewer | Q, Esc | Close or finish explicitly with Q. Use Esc to back up one level without submitting. |
 
-**Copy path** copies the original source location. **Open folder** opens that
-source’s parent directory through the desktop file manager, with visible errors
-if it is unavailable. The retained snapshot can still be read when its original
-file or folder has disappeared; these actions do not recreate or overwrite it.
+Double-click an image to zoom around the pointer. Drag to pan. Fit follows
+the window size. The **Thumbnails** strip also supports arrows and Enter.
+**Copy path** and **Open folder** use the original location. Saved snapshots
+stay readable if a file moves. Neither action recreates a missing original.
 
-Markdown supports **J/K**, Up/Down, Page Up/Down and Home/End for
-scrolling. **Q** closes the viewer. Tab and Shift Tab reach set, item and review
-actions. The footer shows the effective shortcut for reopening Previews.
+### Remapping
 
-## Reading Markdown
+Use the existing `[keys]` section of Hivemind's config.toml. For example, the
+following bindings switch fit width to X, use a sequence for file details and
+disable the open-folder shortcut.
+
+```toml
+[keys]
+"preview.width" = "x"
+"preview.info" = "u i"
+"preview.folder" = ""
+```
+
+The new commands use the `preview.` prefix. They apply inside Previews.
+The image inspector in a terminal also uses the image sizing, first/last
+and shortcut help bindings.
+
+| Group | Command suffixes |
+| --- | --- |
+| Common | help, find, panel, first, last, copy, folder, info, focus |
+| Images | width, zoomToggle, compare, paneA, paneB, sync, wipe |
+| Documents | textLarger, textSmaller, textReset, nextMatch, prevMatch, halfDown, halfUp, lines |
+
+## Reading documents
+
+Publish a report with related files using
+`hive preview report.md app.log config.yaml changes.diff main.go`.
+Documents are limited to 1 MiB each. The reader supports Markdown, plain text,
+logs, JSON, YAML, TOML, diffs and common source files. The
+[extension list](../internal/preview/source.go) includes supported filenames
+such as Dockerfile and Makefile. Source and text files must be UTF-8 without
+NUL bytes. They are displayed literally. Source highlighting covers up to
+256 KiB or 12,000 tokens. The rest remains visible and searchable.
 
 **Contents** shows a collapsible heading outline, capped at 200 headings.
 The desktop toolbar includes an estimated reading time.
@@ -73,16 +111,18 @@ leaving the reader. Search highlights up to 500 matches and reports when capped.
 The reading-size controls range from 80% to 160%; the percentage button resets
 to 100%. Text remains selectable, links retain their normal behavior, and only
 the document scrolls inside its reading surface. These tools do not change the
-stored Markdown snapshot.
+stored snapshot.
 
 ## Comparing images
 
-From an image in a set containing at least two images, choose **Compare images**,
+From an image in a set containing at least two images, choose **Compare**,
 select a second image from that set, then **Open comparison**. This is an explicit
 mode, not a permanent split in normal viewing. Each image has its own controls.
 Linked pan and zoom use image-relative centers; **Unlink pan & zoom** lets you
 inspect each independently. Keyboard zoom/pan acts on the last focused pane.
-The toolbar names that pane, A or B, and its heading border marks it visually.
+Use **Before / after** to align both images on one canvas. Drag the divider
+or focus it and use Left/Right. Press **V** to return to side-by-side viewing.
+The toolbar names the active pane, A or B, and its heading border marks it visually.
 **P** toggles the focused image only during an active picking review. Pick A / B
 buttons provide the same action. Escape or **Exit comparison** returns to the
 single-image viewer without completing a review. Narrow windows stack the panes
@@ -94,7 +134,12 @@ A set published with `hive preview --pick --wait` is an active image review.
 **Pick image** or **P** toggles the current image. **Finish review** or **Q**
 finishes that review after queued picks are saved, allowing its waiting CLI to
 return the selected paths. Back and Escape return to the library without
-finishing the review; closing the library also leaves that review unfinished.
+finishing the review. Closing the library also leaves that review unfinished.
+
+If a selection fails to save, the review stays open. Pick the affected image
+again to retry, or reopen the review to check the last saved choices. A
+finished review keeps the result returned to the CLI, even if another
+window still has it open.
 
 Opening a set from history is read-only: it shows saved picks, but does not
 change them or signal review completion. Unfinished pick requests remain

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PastedImages from "../lib/PastedImages.svelte";
   import TerminalContext from "../lib/TerminalContext.svelte";
   import ReadFailure from "../lib/ui/ReadFailure.svelte";
   import EmptyState from "../lib/ui/EmptyState.svelte";
@@ -115,14 +116,7 @@
   {/if}
   {#if nav.terminalContext}<TerminalContext />{/if}
   {#if paste?.images.length}
-    {@const shown = paste.images}
-    <div class="chips" aria-label="Images pasted into this prompt">
-      {#each shown as p (p)}
-        <span class="chip" title={p.path}>{#if p.url}<img src={p.url} alt="" />{/if}{p.path.split("/").pop()}</span>
-      {/each}
-      <span class="note">{shown.length === 1 ? "goes" : "go"} with the prompt; deleted after a day</span>
-      <button class="x" onclick={() => paste?.clear()} aria-label="Hide pasted images">×</button>
-    </div>
+    {#key paste}<PastedImages {paste} />{/key}
   {/if}
   {#if terminals.closing}
     {@const c = terminals.closing}
@@ -173,7 +167,6 @@
   .wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
   .zoomnote { position: absolute; right: var(--sp-8); bottom: var(--sp-6); padding: var(--sp-2) var(--sp-5); border-radius: var(--r-md);
     background: var(--bg-raised); color: var(--text-dim); border: 1px solid var(--border); font: var(--fs-xs) var(--mono); pointer-events: none; }
-  .chips .x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .start { margin-top: var(--sp-6); }
   .terminal-surface { flex: 1; min-height: 0; position: relative; display: flex; background: var(--term-bg); overflow: hidden; isolation: isolate; }
   .terminal-surface.hidden { display: none; }
@@ -188,11 +181,6 @@
   .host :global(.xterm) { padding: var(--sp-3) 0 0 var(--sp-4); }
   .host.fullscreen :global(.xterm) { padding: 0; }
   .host.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
-  .chips { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; padding: var(--sp-2) var(--sp-5); background: var(--bg-sidebar); border-bottom: 1px solid var(--border-soft); font-size: var(--fs-xs); color: var(--text-dim); }
-  .chip { display: inline-flex; gap: var(--sp-3); align-items: center; background: var(--bg-raised); border: 1px solid var(--border-soft); border-radius: var(--r-md); padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1); font-family: var(--mono); }
-  .chip img { width: calc(28px * var(--ui-scale)); height: calc(28px * var(--ui-scale)); object-fit: cover; border-radius: var(--r-sm); }
-  .chips .note { color: var(--text-faint); }
-  .chips .x { all: unset; cursor: pointer; margin-left: auto; color: var(--text-faint); padding: 0 var(--sp-2); }
   .host :global(.xterm) { height: 100%; }
   .empty { padding: var(--sp-20); color: var(--text-dim); }
   .hint { margin-top: var(--sp-4); color: var(--text-faint); font-size: var(--fs-sm); }

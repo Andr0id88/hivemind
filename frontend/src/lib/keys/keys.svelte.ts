@@ -103,10 +103,10 @@ class Keys {
       }
     }
     // Inside the preview its own Escape handling takes precedence. If focus
-    // escaped to the background, complete the review through the same close path.
+    // escaped to the background, dismiss without submitting an active review.
     if (nav.preview && c === "escape") {
       e.preventDefault();
-      previews.close();
+      previews.dismiss();
       return;
     }
     if (target?.closest?.(".xterm")) {

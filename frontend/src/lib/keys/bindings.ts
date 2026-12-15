@@ -11,10 +11,42 @@ export interface Binding {
   // list has focus; "view": while the view that registers the command is
   // shown, so two views may use the same key. Ctrl chords also work from
   // inside a text field.
-  scope: "global" | "list" | "view";
+  scope: "global" | "list" | "view" | "preview";
+  title?: string;
 }
 
+// Dialog shortcuts share settings with global actions, but are dispatched
+// only by the active viewer. The same key can have different uses by mode.
+const previewKeys: [string, string, string[]][] = [
+  ["help", "Show shortcuts", ["?"]],
+  ["find", "Search", ["/"]],
+  ["panel", "Thumbnails or document contents", ["t"]],
+  ["first", "First item or document start", ["home", "g g"]],
+  ["last", "Last item or document end", ["end", "G"]],
+  ["copy", "Copy source path", ["y"]],
+  ["folder", "Open source folder", ["o"]],
+  ["info", "File information", ["i"]],
+  ["focus", "Focus mode", ["m"]],
+  ["width", "Fit image to width", ["w"]],
+  ["zoomToggle", "Switch between fit and actual size", ["z"]],
+  ["compare", "Compare images", ["c"]],
+  ["paneA", "Focus image A", ["a"]],
+  ["paneB", "Focus image B", ["b"]],
+  ["sync", "Link or unlink pan and zoom", ["s"]],
+  ["wipe", "Toggle before and after slider", ["v"]],
+  ["textLarger", "Increase text size", ["+", "="]],
+  ["textSmaller", "Reduce text size", ["-"]],
+  ["textReset", "Reset text size", ["0"]],
+  ["nextMatch", "Next match", ["n"]],
+  ["prevMatch", "Previous match", ["N"]],
+  ["halfDown", "Half page down", ["ctrl+d"]],
+  ["halfUp", "Half page up", ["ctrl+u"]],
+  ["lines", "Line numbers", ["#"]],
+];
 const BASE_BINDINGS: Binding[] = [
+  ...previewKeys.map(([name, title, keys]): Binding => ({
+    command: "preview." + name, title, keys, scope: "preview", group: "Inside Previews",
+  })),
   { command: "voice.open", keys: ["leader v"], group: "Workspace", scope: "global" },
   { command: "project.choose", keys: ["leader d"], group: "Workspace", scope: "global" },
   { command: "team.start", keys: ["leader r"], group: "Workspace", scope: "global" },
@@ -155,6 +187,7 @@ export function normalize(ch: string): string | null {
 }
 
 function normalizeSeq(seq: string): string | null {
+  if (seq.trim() === "+") return "+";
   const parts = seq.replace(/\s*\+\s*/g, "+").trim().split(/\s+/).filter(Boolean);
   const chords = parts.map((c, i) => i === 0 && c.toLowerCase() === "leader" && parts.length > 1 ? "leader" : normalize(c));
   return chords.length && chords.every((c) => c !== null) ? chords.join(" ") : null;
@@ -182,7 +215,9 @@ export function effective(overrides: Record<string, string[]>, registered: strin
     const keys: string[] = [];
     for (const raw of overrides[b.command]) {
       const n = normalizeSeq(raw);
-      if (n) keys.push(n);
+      if (n && b.scope === "preview" && /(?:^| )(?:leader|escape|tab|shift\+tab|enter|space|(?:ctrl|meta)\+(?:shift\+)?f|[qQpPfF]|arrow(?:down|up|left|right)|shift\+arrow(?:down|up|left|right)|pageup|pagedown)(?: |$)/.test(n)) {
+        problems.push(`[keys] "${b.command}" cannot use reserved dialog key "${raw}"`);
+      } else if (n) keys.push(n);
       else problems.push(`[keys] "${b.command}" = "${raw}": not a key this app can see (write e.g. "ctrl+k", "g o", "G", "enter")`);
     }
     return { ...b, keys };
@@ -202,6 +237,7 @@ export function effective(overrides: Record<string, string[]>, registered: strin
   const all = bindings.flatMap((b) => b.keys.map((k) => ({ k, command: b.command, scope: b.scope })));
   const said = new Set<string>();
   for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) {
+    if ((a.scope === "preview") !== (b.scope === "preview")) continue;
     if (a.command === b.command || (a.scope === "view" && b.scope === "view")) continue;
     const msg = a.k === b.k ? `"${a.k}" is bound to both ${a.command} and ${b.command}; ${a.command} wins`
       : b.k.startsWith(a.k + " ") ? `"${a.k}" (${a.command}) runs before "${b.k}" (${b.command}) can be typed`
@@ -215,7 +251,7 @@ export function effective(overrides: Record<string, string[]>, registered: strin
  *  the first binding in table order wins, as when the sequence is typed. */
 export function completions(bindings: Binding[], prefix: string): { key: string; command: string }[] {
   const out: { key: string; command: string }[] = [];
-  for (const b of bindings) for (const k of b.keys) {
+  for (const b of bindings.filter(b => b.scope !== "preview")) for (const k of b.keys) {
     const rest = k.startsWith(prefix + " ") ? k.slice(prefix.length + 1) : "";
     if (rest && !rest.includes(" ") && !out.some((c) => c.key === rest)) out.push({ key: rest, command: b.command });
   }
@@ -225,5 +261,6 @@ export function completions(bindings: Binding[], prefix: string): { key: string;
 /** How a sequence is shown: "g o" → "g o", "ctrl+k" → "Ctrl K". */
 export function label(seq: string): string {
   // A letter in a chord is the key's own (Ctrl P); one in a sequence is typed (g o).
+  if (seq === "+") return "+";
   return seq.split(" ").map((c) => c.split("+").map((p, _, all) => (p.length === 1 ? (all.length > 1 ? p.toUpperCase() : p) : p[0].toUpperCase() + p.slice(1)).replace("Arrowdown", "↓").replace("Arrowup", "↑")).join(" ")).join(" then ");
 }

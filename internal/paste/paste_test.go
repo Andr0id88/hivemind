@@ -202,3 +202,18 @@ func TestSetTextRefusesMoreThanMaxText(t *testing.T) {
 		t.Error("over MaxText: the tool must not be run")
 	}
 }
+
+func TestClipboardImageReadFailureDoesNotPretendToBeText(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("WAYLAND_DISPLAY", "")
+	for _, command := range []string{"exit 1", "exit 0"} {
+		script := "#!/bin/sh\ncase \"$*\" in *TARGETS*) echo image/png;; *) " + command + ";; esac\n"
+		if err := os.WriteFile(filepath.Join(bin, "xclip"), []byte(script), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := FromClipboard(t.TempDir(), time.Now()); err == nil || err == ErrNoImage {
+			t.Errorf("advertised image was lost (%s): %v", command, err)
+		}
+	}
+}

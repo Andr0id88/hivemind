@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/Andr0id88/hivemind/internal/overview"
@@ -17,8 +16,6 @@ import (
 
 type PreviewService struct {
 	dir string
-	// pickMu serializes Pick: picked.json is read, changed and written back.
-	pickMu sync.Mutex
 }
 
 func NewPreviewService(hub *overview.Hub) *PreviewService {
@@ -41,19 +38,20 @@ func (s *PreviewService) Latest(seen string) (*preview.Set, error) {
 	return set, nil
 }
 
-func (s *PreviewService) item(set string, i int, kind preview.Kind) ([]byte, error) {
+func (s *PreviewService) item(set string, i int, kind preview.Kind) (preview.Item, []byte, error) {
 	st, err := preview.LoadSet(s.dir, set)
 	if err != nil {
-		return nil, err
+		return preview.Item{}, nil, err
 	}
 	if i < 0 || i >= len(st.Items) || st.Items[i].Kind != kind {
-		return nil, fmt.Errorf("no %s %d in this preview", kind, i)
+		return preview.Item{}, nil, fmt.Errorf("no %s %d in this preview", kind, i)
 	}
-	return preview.ReadItem(s.dir, st, i)
+	b, err := preview.ReadItem(s.dir, st, i)
+	return st.Items[i], b, err
 }
 
 func (s *PreviewService) Item(set string, i int) (PreviewData, error) {
-	b, err := s.item(set, i, preview.KindImage)
+	_, b, err := s.item(set, i, preview.KindImage)
 	if err != nil {
 		return PreviewData{}, err
 	}
@@ -90,9 +88,12 @@ func (s *PreviewService) Thumb(set string, i int) (PreviewData, error) {
 }
 
 func (s *PreviewService) Doc(set string, i int) (string, error) {
-	b, err := s.item(set, i, preview.KindDoc)
+	it, b, err := s.item(set, i, preview.KindDoc)
 	if err != nil {
 		return "", err
+	}
+	if it.MIME == "text/plain" {
+		return preview.Source(it.Source, b), nil
 	}
 	return preview.Markdown(b)
 }
@@ -105,9 +106,12 @@ var excerptSlots = make(chan struct{}, 2)
 func (s *PreviewService) Excerpt(set string, i int) (string, error) {
 	excerptSlots <- struct{}{}
 	defer func() { <-excerptSlots }()
-	b, err := s.item(set, i, preview.KindDoc)
+	it, b, err := s.item(set, i, preview.KindDoc)
 	if err != nil {
 		return "", err
+	}
+	if it.MIME == "text/plain" {
+		return preview.TextExcerpt(string(b)), nil
 	}
 	return preview.Excerpt(b), nil
 }
@@ -148,8 +152,6 @@ func (s *PreviewService) OpenFolder(set string, i int) error {
 }
 
 func (s *PreviewService) Pick(set string, i int, on bool) ([]int, error) {
-	s.pickMu.Lock()
-	defer s.pickMu.Unlock()
 	st, err := preview.LoadSet(s.dir, set)
 	if err != nil {
 		return nil, err
@@ -157,10 +159,10 @@ func (s *PreviewService) Pick(set string, i int, on bool) ([]int, error) {
 	return preview.SetPick(s.dir, st, i, on)
 }
 
-func (s *PreviewService) Picks(set string) []int {
+func (s *PreviewService) Picks(set string) ([]int, error) {
 	st, err := preview.LoadSet(s.dir, set)
 	if err != nil {
-		return []int{}
+		return nil, err
 	}
 	return preview.Picks(s.dir, st)
 }

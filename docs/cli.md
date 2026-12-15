@@ -534,19 +534,19 @@ claude "what is wrong in $(hive paste)"
 hive paste --clear
 ```
 
-### `hive preview <image or .md>...`
+### `hive preview <file>...`
 
-Show local images and markdown in Hivemind's viewer; pick images with --pick --wait.
+View local images, Markdown, text, logs, diffs and source files in Hivemind. Pick images with --pick --wait.
 
 - `--json` print JSON, for jq and scripts
 - `--pick` let me pick images; --wait prints the picked paths
 - `--timeout duration` how long --wait waits (default 30m0s)
 - `--title string` title shown in the viewer
-- `--wait` with --pick: wait until the viewer closes
+- `--wait` with --pick: wait for Finish review
 
 ```sh
 hive preview /tmp/screenshot.png
-hive preview notes/design.md
+hive preview notes/design.md app.log main.go
 hive preview --pick --wait out/*.png
 ```
 

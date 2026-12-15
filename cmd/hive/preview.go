@@ -16,13 +16,13 @@ import (
 func setupPreview(fs *flag.FlagSet) func(*call) error {
 	title := fs.String("title", "", "title shown in the viewer")
 	pick := fs.Bool("pick", false, "let me pick images; --wait prints the picked paths")
-	wait := fs.Bool("wait", false, "with --pick: wait until the viewer closes")
+	wait := fs.Bool("wait", false, "with --pick: wait for Finish review")
 	timeout := fs.Duration("timeout", 30*time.Minute, "how long --wait waits")
 	asJSON := jsonFlag(fs)
 	return func(c *call) error {
 		switch {
 		case len(c.args) == 0:
-			return usagef("preview what? hive preview <image or .md>...")
+			return usagef("preview what? hive preview <file>...")
 		case *wait && !*pick:
 			return usagef("--wait waits for a pick: add --pick")
 		case *timeout <= 0:
@@ -47,9 +47,12 @@ func setupPreview(fs *flag.FlagSet) func(*call) error {
 		ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 		defer stop()
 		if !*asJSON {
-			fmt.Fprintln(c.err, "Waiting for the viewer: p picks an image, q closes…")
+			fmt.Fprintln(c.err, "Waiting for the viewer: p picks an image, q finishes the review…")
 		}
-		picked, closed := preview.WaitPicks(ctx, dir, set, 500*time.Millisecond)
+		picked, closed, err := preview.WaitPicks(ctx, dir, set, 500*time.Millisecond)
+		if err != nil {
+			return err
+		}
 		status := "closed"
 		if !closed {
 			status = "timeout"

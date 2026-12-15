@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Andr0id88/hivemind/internal/paste"
 )
@@ -25,8 +27,9 @@ const (
 )
 
 const (
-	MaxDoc   = 1 << 20
-	MaxItems = 24
+	MaxDoc           = 1 << 20
+	MaxItems         = 24
+	maxManifestBytes = 64 << 10
 )
 
 var SetID = regexp.MustCompile(`^set-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`)
@@ -65,13 +68,17 @@ func item(source string) (Item, []byte, error) {
 		return Item{}, nil, fmt.Errorf("%s is not a regular file", source)
 	}
 	it := Item{Source: source, Title: filepath.Base(source)}
-	if strings.EqualFold(filepath.Ext(source), ".md") {
+	if mime := documentMIME(source); mime != "" {
 		b, err := readBounded(source, MaxDoc)
 		if err != nil {
 			return Item{}, nil, err
 		}
-		it.Kind, it.MIME = KindDoc, "text/markdown"
-		if t := docTitle(b); t != "" {
+		it.Kind, it.MIME = KindDoc, mime
+		if mime == "text/plain" {
+			if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
+				return Item{}, nil, fmt.Errorf("%s is not UTF-8 text", source)
+			}
+		} else if t := docTitle(b); t != "" {
 			it.Title = t
 		}
 		return it, b, nil
@@ -82,7 +89,7 @@ func item(source string) (Item, []byte, error) {
 	}
 	it.Kind, it.MIME = KindImage, http.DetectContentType(b)
 	if !imageMIME(it.MIME) {
-		return Item{}, nil, fmt.Errorf("%s is neither an image (PNG, JPEG, GIF, WebP) nor a .md document", source)
+		return Item{}, nil, fmt.Errorf("%s is neither an image (PNG, JPEG, GIF, WebP) nor a supported document (Markdown, text, log, config, diff or source)", source)
 	}
 	return it, b, nil
 }
@@ -91,7 +98,14 @@ func item(source string) (Item, []byte, error) {
 func docTitle(b []byte) string {
 	for _, line := range strings.SplitN(string(b), "\n", 40) {
 		if strings.HasPrefix(line, "#") {
-			return strings.TrimSpace(strings.TrimLeft(line, "#"))
+			title := strings.TrimSpace(strings.TrimLeft(line, "#"))
+			// Keep the full heading in the document, but only a label in the manifest.
+			for i := range title {
+				if i >= 256 {
+					return title[:i] + "…"
+				}
+			}
+			return title
 		}
 	}
 	return ""
@@ -122,6 +136,9 @@ func PublishSet(dir string, sources []string, title string, pick bool, now time.
 	}
 	for i, l := range all {
 		ext := ".md"
+		if l.it.MIME == "text/plain" {
+			ext = ".txt"
+		}
 		if l.it.Kind == KindImage {
 			ext = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[l.it.MIME]
 		}
@@ -139,7 +156,11 @@ func PublishSet(dir string, sources []string, title string, pick bool, now time.
 			s.Title = fmt.Sprintf("%s and %d more", s.Items[0].Title, len(s.Items)-1)
 		}
 	}
-	m, _ := json.Marshal(s)
+	m, err := json.Marshal(s)
+	if err != nil || len(m) > maxManifestBytes {
+		os.RemoveAll(sd)
+		return Set{}, errors.New("preview metadata too large: shorten the title or source paths")
+	}
 	if err := os.WriteFile(filepath.Join(sd, "set.json"), m, 0o600); err != nil {
 		os.RemoveAll(sd)
 		return Set{}, err
@@ -157,7 +178,7 @@ func LoadSet(dir, id string) (Set, error) {
 	if !SetID.MatchString(id) {
 		return Set{}, fmt.Errorf("%q is not a preview set", id)
 	}
-	b, err := readBounded(filepath.Join(dir, id, "set.json"), 64<<10)
+	b, err := readBounded(filepath.Join(dir, id, "set.json"), maxManifestBytes)
 	if err != nil {
 		return Set{}, err
 	}

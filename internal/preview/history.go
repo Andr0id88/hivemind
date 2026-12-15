@@ -115,9 +115,10 @@ type ItemView struct {
 	Image        *ImageView `json:"image,omitempty"`
 }
 type ImageView struct {
-	Zoom float64 `json:"zoom"` // Zero means fit; otherwise an absolute image scale.
-	X    float64 `json:"x"`    // Normalized image centre.
-	Y    float64 `json:"y"`
+	Zoom     float64 `json:"zoom"`               // Zero fits the image, positive values use an absolute image scale.
+	FitWidth bool    `json:"fitWidth,omitempty"` // Only used for fitted images.
+	X        float64 `json:"x"`                  // Normalized image centre.
+	Y        float64 `json:"y"`
 }
 
 const maxPositionBytes = 64 * 1024
@@ -162,6 +163,7 @@ func normalizePosition(s Set, p Position) (Position, error) {
 				image := *view.Image
 				var err error
 				if image.Zoom != 0 {
+					image.FitWidth = false
 					image.Zoom, err = clampPositionNumber(image.Zoom, .05, 32)
 					if err != nil {
 						return Position{}, err

@@ -55,7 +55,7 @@ export function go(view: View) {
   nav.savedPrompts = false;
   nav.promptEditor = null;
   nav.picker = null;
-  if (nav.preview) previews.close();
+  if (nav.preview) previews.dismiss();
   setTimeout(() => {
     // A dialog opened since navigation now owns the keyboard.
     if (visit !== navigation || nav.view !== view || keys.modal) return;
@@ -132,7 +132,7 @@ export function registerGlobal(): () => void {
     { id: "prompts.new", title: "New saved prompt", group: "Workspace", run: () => { nav.promptEditor = { id: "", text: "" }; } },
     { id: "urls.open", title: "Open a URL in Firefox", description: "Find links on screen or in terminal scrollback", group: "Workspace", run: () => { nav.urls = true; } },
     { id: "help.show", title: "Keyboard shortcuts", group: "App", run: () => { nav.help = true; } },
-    { id: "preview.show", title: "Browse previews", description: "Find saved images and Markdown review sets", group: "App", run: () => previews.show() },
+    { id: "preview.show", title: "Browse previews", description: "Find saved images, documents, logs and source files", group: "App", run: () => previews.show() },
     { id: "keys.hints", title: "Open the leader menu", group: "App", run: () => keys.openHints() },
     { id: "view.filter", title: "Search this view", group: "App", palette: false, run: () => {
       const f = document.querySelector<HTMLElement>("main [data-filter]");
@@ -194,6 +194,12 @@ export function registerGlobal(): () => void {
     { id: "hive.run", title: "Workspace tools: single run", group: "Go to", run: () => { nav.hiveMode = "run"; nav.workTab = "tools"; go("hive"); } },
     { id: "hive.pipeline", title: "Workspace tools: pipelines", group: "Go to", run: () => { nav.hiveMode = "pipeline"; nav.workTab = "tools"; go("hive"); } },
     { id: "hive.council", title: "Ask the council: every agent, one question", group: "Go to", run: () => { nav.hiveMode = "council"; nav.workTab = "tools"; go("hive"); } },
+    { id: "paste.inspect", title: "Inspect pasted images", group: "Terminal",
+      available: () => nav.view === "terminals" && !!terminals.paste?.images.length,
+      run: () => {
+        const paste = terminals.paste;
+        if (nav.view === "terminals" && paste?.images.length) paste.inspecting = paste.images[0];
+      } },
     { id: "paste.clear", title: "Clear pasted images", group: "Terminal", run: async () => { await terminals.clearPasted(); } },
     { id: "terminal.next", title: "Next terminal tab", group: "Terminal", run: () => { terminals.step(1); go("terminals"); } },
     { id: "terminal.prev", title: "Previous terminal tab", group: "Terminal", run: () => { terminals.step(-1); go("terminals"); } },

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { previews } from './previews.svelte';
+  import { previewItemLabel } from './preview-library';
   let broken = $state<Record<string, boolean>>({});
   let list: HTMLUListElement | undefined = $state();
   $effect(() => { void previews.index; void tick().then(()=>list?.querySelector('[aria-current="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'})); });
@@ -25,7 +26,7 @@
     <li><button type="button" aria-label={`Open item ${index+1}: ${item.title}`} aria-current={previews.index===index?'true':undefined} onclick={()=>previews.open(index)}>
       {#if item.kind==='image'}
         {#await previews.thumb(index)}<span class="placeholder">Loading…</span>{:then src}{#if broken[identity]}<span class="placeholder">Unavailable image</span>{:else}<img {src} alt="" onerror={() => broken[identity] = true} />{/if}{:catch}<span class="placeholder">Unavailable image</span>{/await}
-      {:else}<span class="placeholder">MD</span>{/if}
+      {:else}<span class="placeholder">{previewItemLabel(item) === 'Markdown' ? 'MD' : 'Text'}</span>{/if}
       <span>{index+1} · {item.title}</span>
       {#if previews.picks.includes(index)}<span class="picked">Picked</span>{/if}
     </button></li>

@@ -26,7 +26,10 @@ func TestPickAndWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	CloseSet(dir, s)
-	got, closed := WaitPicks(context.Background(), dir, s, time.Millisecond)
+	got, closed, err := WaitPicks(context.Background(), dir, s, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !closed || len(got) != 1 || got[0] != s.Items[2].Source {
 		t.Errorf("picks %v closed %v", got, closed)
 	}
@@ -52,12 +55,12 @@ func TestPicksSurviveReopen(t *testing.T) {
 	SetPick(dir, s, 1, true)
 	SetPick(dir, s, 2, true)
 	SetPick(dir, s, 1, false)
-	if p := Picks(dir, s); len(p) != 1 || p[0] != 2 {
+	if p, err := Picks(dir, s); err != nil || len(p) != 1 || p[0] != 2 {
 		t.Errorf("picks %v; want [2]", p)
 	}
 	CloseSet(dir, s)
 	CloseSet(dir, s) // closed twice (reopened with Leader v, closed again)
-	if got, _ := WaitPicks(context.Background(), dir, s, time.Millisecond); len(got) != 1 {
+	if got, _, err := WaitPicks(context.Background(), dir, s, time.Millisecond); err != nil || len(got) != 1 {
 		t.Errorf("picks after a second close: %v", got)
 	}
 }
@@ -66,8 +69,48 @@ func TestWaitPicksTimesOut(t *testing.T) {
 	dir, s := pickSet(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	got, closed := WaitPicks(ctx, dir, s, time.Millisecond)
+	got, closed, err := WaitPicks(ctx, dir, s, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if closed || got == nil {
 		t.Errorf("closed %v, picks %v; want not closed and an empty list", closed, got)
+	}
+}
+
+func TestDamagedPicksCannotBeOverwrittenOrFinished(t *testing.T) {
+	for _, bad := range []string{"[1,", "null", "[0]", "[42]", "[1,null]"} {
+		t.Run(bad, func(t *testing.T) {
+			dir, s := pickSet(t)
+			path := filepath.Join(dir, s.ID, "picked.json")
+			if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := SetPick(dir, s, 2, true); err == nil {
+				t.Error("replaced unreadable picks")
+			}
+			if b, err := os.ReadFile(path); err != nil || string(b) != bad {
+				t.Errorf("picks changed to %q: %v", b, err)
+			}
+			if err := CloseSet(dir, s); err == nil {
+				t.Error("finished review with unreadable picks")
+			}
+			if _, err := os.Stat(filepath.Join(dir, s.ID, "closed")); !os.IsNotExist(err) {
+				t.Error("published invalid result to CLI")
+			}
+		})
+	}
+}
+
+func TestCompletedReviewKeepsTheResultSentToTheCLI(t *testing.T) {
+	dir, s := pickSet(t)
+	if _, err := SetPick(dir, s, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := CloseSet(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetPick(dir, s, 2, true); err == nil {
+		t.Error("a second viewer changed a finished review")
 	}
 }

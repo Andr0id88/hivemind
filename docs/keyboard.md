@@ -403,6 +403,14 @@ tmux's `y`) reaches the clipboard only from the terminal that has the
 keyboard, and a short note says "Copied to clipboard from" that terminal;
 a copy from any other terminal is ignored, with a note saying so.
 
+Paste or drop PNG, JPEG, GIF or WebP images up to 20 MiB each. Hivemind
+inserts local paths into the prompt in order. It does not press Enter.
+Click a thumbnail or use **Ctrl Shift F** and choose **Inspect pasted images**.
+Left and Right move between images. Use `+` and `-` to zoom, `0` to fit,
+`1` for actual size and Shift with the arrow keys to pan. Esc returns to
+the prompt. **Hide** hides thumbnails and keeps the paths in the prompt.
+Remove a path in the terminal to leave that image out of your message.
+
 Typing and Enter wait for a pending paste. If the paste fails or Hivemind
 cannot confirm that a keystroke reached the terminal, input pauses for that
 tab. Check the prompt, then select **Resume input**. Hivemind discards queued
@@ -437,9 +445,15 @@ in `?` and the status bar.
 
 ## Documents and teams
 
-In a Markdown preview: **F** toggles fullscreen, **J/K** or arrows scroll,
-**Page Up/Down** move a page, **Home/End** jump to the ends, and **Q** closes.
-The footer stays visible while the document scrolls.
+In **Previews**, press **?** for the current shortcuts. Use **/** to search,
+**F** for fullscreen, **M** for focus mode and **I** for file details.
+**W** fits an image to the available width. **Z** switches between fit and
+actual size. **C** opens comparison setup and **V** toggles the divider.
+Press **T** for image thumbnails or Markdown contents. For text and code,
+use **#** for line numbers and **Shift + Left/Right** for long lines.
+**Ctrl D/U** scrolls by half a page. **+**, **−** and **0** adjust or reset
+the current image or text. **Q** finishes an active review. **Esc** backs
+out without submitting. See [all viewer keys and overrides](previews.md#keyboard-navigation).
 
 **Ctrl Space → R** opens team roles. Use **Tab** between fields, **Add specialist**
 and **Remove** to adjust the roster, and **Ctrl Enter** to launch. A lead and up to

@@ -1,4 +1,4 @@
-// Package preview publishes local images for Hivemind's preview viewer.
+// Package preview publishes local images and documents for Hivemind's preview viewer.
 // Each publication snapshots the bytes so deleting a source in /tmp does
 // not prevent the user from reopening it later.
 package preview
@@ -9,7 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
+
 	"time"
 )
 
@@ -23,7 +23,7 @@ type Image struct {
 
 // Publish shows one image, as a set of one.
 func Publish(dir, source, title string) (Image, error) {
-	if strings.EqualFold(filepath.Ext(source), ".md") {
+	if documentMIME(source) != "" {
 		return Image{}, errors.New("preview needs an image")
 	}
 	s, err := PublishSet(dir, []string{source}, title, false, time.Now())

@@ -2,9 +2,15 @@
   // Every item of a set side by side: images as thumbnails, documents as a
   // titled tile. The cursor is previews.index; Enter or a click opens it.
   import { previews } from "./previews.svelte";
+  import { previewItemLabel } from "./preview-library";
   let broken = $state<Record<string, boolean>>({});
   let root: HTMLElement | undefined = $state();
-  $effect(() => { void previews.index; root?.querySelector(".tile.cur")?.scrollIntoView({ block: "nearest" }); });
+  $effect(() => {
+    void previews.index;
+    const tile = root?.querySelector<HTMLButtonElement>(".tile.cur");
+    if (root?.contains(document.activeElement)) tile?.focus({preventScroll:true});
+    tile?.scrollIntoView({ block: "nearest" });
+  });
 </script>
 
 <ul class="grid" bind:this={root} aria-label={previews.set?.title}>
@@ -15,11 +21,11 @@
         {#if it.kind === "image"}
           {#await previews.thumb(i)}<span class="ph"></span>{:then src}{#if broken[it.name]}<span class="ph">Image unavailable</span>{:else}<img {src} alt={it.title} loading="lazy" onerror={() => broken[it.name] = true} />{/if}{:catch}<span class="ph">Image unavailable</span>{/await}
         {:else}
-          <span class="doc"><span class="mark">Markdown</span><strong>{it.title}</strong>{#await previews.excerpt(previews.set!,i)}<span class="excerpt">Loading document preview…</span>{:then text}<span class="excerpt">{text || 'No text in this document.'}</span>{:catch}<span class="excerpt">Document preview unavailable</span>{/await}</span>
+          <span class="doc"><span class="mark">{previewItemLabel(it)}</span><strong>{it.title}</strong>{#await previews.excerpt(previews.set!,i)}<span class="excerpt">Loading document preview…</span>{:then text}<span class="excerpt">{text || 'No text in this document.'}</span>{:catch}<span class="excerpt">Document preview unavailable</span>{/await}</span>
         {/if}
         {#if previews.picks.includes(i)}<span class="check" aria-label="Picked">✓</span>{/if}
       </button>
-      <span class="name" title={it.source}>{it.title} · {it.kind === "doc" ? "Markdown" : "Image"}</span>
+      <span class="name" title={it.source}>{it.title} · {previewItemLabel(it)}</span>
     </li>
   {/each}
 </ul>

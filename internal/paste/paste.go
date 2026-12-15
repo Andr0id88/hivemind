@@ -120,6 +120,7 @@ func FromClipboard(dir string, now time.Time) (string, []byte, error) {
 		if hasText(string(out)) {
 			return "", nil, ErrNoImage
 		}
+		var imageErr error
 		for _, typ := range []string{"image/png", "image/jpeg", "image/webp", "image/gif"} {
 			if !strings.Contains(string(out), typ) {
 				continue
@@ -131,11 +132,19 @@ func FromClipboard(dir string, now time.Time) (string, []byte, error) {
 				}
 			}
 			b, err := readBounded(ctx, t.get[0], args...)
-			if err != nil || len(b) == 0 {
+			if err == nil && len(b) == 0 {
+				err = errors.New("empty image")
+			}
+			if err != nil {
+				imageErr = fmt.Errorf("read clipboard image (%s): %w", typ, err)
 				continue
 			}
 			p, err := Save(dir, b, now)
 			return p, b, err
+		}
+		// A failed image transfer must not let a queued Enter submit text alone.
+		if imageErr != nil {
+			return "", nil, imageErr
 		}
 		return "", nil, ErrNoImage
 	}

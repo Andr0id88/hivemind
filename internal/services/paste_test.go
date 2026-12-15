@@ -1,6 +1,11 @@
 package services
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/png"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,5 +27,36 @@ func TestFromClipboardGivesTheText(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if got, err := s.FromClipboard(); err != nil || got.Read {
 		t.Errorf("without a tool = %+v, %v", got, err)
+	}
+}
+
+func TestClipboardLargeScreenshotHasPreview(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in *TARGETS*) echo image/png;; *image/png*) /bin/cat \"$PNG\";; *) exit 1;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "xclip"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("WAYLAND_DISPLAY", "")
+	path := filepath.Join(bin, "screen.png")
+	t.Setenv("PNG", path)
+	// A screenshot with incompressible pixel data below the 20 MiB paste limit.
+	img := image.NewRGBA(image.Rect(0, 0, 2000, 1000))
+	rand.New(rand.NewSource(42)).Read(img.Pix)
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	s := &PasteService{dir: t.TempDir()}
+	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FromClipboard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := base64.StdEncoding.DecodeString(got.Data)
+	if err != nil || !bytes.Equal(b, data.Bytes()) {
+		t.Errorf("got %d of %d bytes for preview: %v", len(b), data.Len(), err)
 	}
 }

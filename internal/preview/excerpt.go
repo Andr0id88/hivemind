@@ -49,7 +49,11 @@ func Excerpt(src []byte) string {
 		}
 		return ast.WalkContinue, nil
 	})
-	value := html.UnescapeString(out.String())
+	return TextExcerpt(html.UnescapeString(out.String()))
+}
+
+// TextExcerpt preserves literal markup and entity names in source files.
+func TextExcerpt(value string) string {
 	value = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.IsSpace(r) {
 			return ' '

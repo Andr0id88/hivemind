@@ -211,7 +211,9 @@ async function measure(twoTabs = false) {
   await page.setViewportSize({ width: 1440, height: 940 });
   await resized;
   assert.equal(sizes.length, count + 1);
+  assert.equal(await chips.getByText('late.png').count(), 1, 'closing a tab with an unsent image');
   await closeTab();
+  await chips.waitFor({ state: 'hidden' });
   await page.getByText('Your workspace is ready', { exact: true }).waitFor();
   assert.equal(fixture.closes, 2);
   assert.deepEqual(errors, []);

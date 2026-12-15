@@ -119,7 +119,8 @@ try {
     assert.ok(geometry.height+1>=geometry.lineHeight*geometry.lines,`${label}: excerpt must fit whole clamped lines: ${JSON.stringify(geometry)}`);
   }
   await excerptGeometry('desktop');
-  assert(await card.locator('.source').evaluate(el=>el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight)*2+1),'long source metadata stays within two lines');
+  assert((await card.getAttribute('title')).includes(active.items[1].source), 'full source available on hover');
+  assert(!(await card.innerText()).includes('/work/'), 'source paths stay out of captions');
   const standalone=library().getByRole('button',{name:new RegExp(single.title)});
   await standalone.getByText('<img src=x onerror=window.previewInjected=true> Literal document text.',{exact:true}).waitFor();
   assert.equal(await standalone.locator('img').count(),0,'excerpt is escaped text, never injected HTML');
@@ -147,7 +148,8 @@ try {
   await library().getByRole('textbox',{name:'Find a preview',exact:true}).fill('Workspace');
   await card.click();
   await dialog().getByRole('article',{name:'Document'}).waitFor();
-  assert.match(await dialog().innerText(),/Item 2 of 2.*Markdown/);
+  await dialog().getByText('2 / 2', { exact: true }).waitFor();
+  await dialog().getByText('Browsing saved preview · Markdown', { exact: true }).waitFor();
   assert.equal(calls.filter(c=>c.method==='PreviewService.Doc').at(-1).args[1],1,'original immutable document index');
   await screenshot('markdown-open');
   await backToLibrary();
@@ -159,15 +161,92 @@ try {
   assert.equal(await imageCard.locator('img').count(),1);
   await imageCard.click();
   await dialog().getByRole('button',{name:'Actual size',exact:true}).waitFor();
-  assert.match(await dialog().innerText(),/Item 2 of 2.*Image/);
+  await dialog().getByText('2 / 2', { exact: true }).waitFor();
+  await dialog().getByRole('region', { name: 'Image canvas', exact: true }).waitFor();
   await screenshot('image-open');
   await backToLibrary();
   await library().getByRole('button',{name:'All previews',exact:true}).click();
   await library().getByRole('button',{name:new RegExp(active.title)}).click();
   await dialog().getByRole('article',{name:'Document'}).waitFor();
-  assert.match(await dialog().innerText(),/Item 2 of 2.*Markdown/,'All restores last selected matching document');
+  await dialog().getByText('2 / 2', { exact: true }).waitFor();
+  await dialog().getByText('Browsing saved preview · Markdown', { exact: true }).waitFor();
+
+  await closeHistory();
+  const source = { ...doc('server.go', 'Source file', '/work/source'), mime: 'text/plain' };
+  sets = Array.from({ length: 8 }, (_, i) => ({
+    ...single, id: 'set-' + i, title: 'Example ' + i,
+    items: i === 1 ? [source] : i % 2 ? [image('design.png', 'Design')] : single.items,
+  }));
+  await page.setViewportSize({ width: 1170, height: 840 });
+  await openLibrary();
+  const results = library().locator('[data-set]');
+  await library().locator('[data-set="set-7"]').waitFor();
+  const columns = () => results.evaluateAll(cards => cards.filter(card => card.offsetTop === cards[0].offsetTop).length);
+  const move = async (key, index) => {
+    await page.keyboard.press(key);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.set), 'set-' + index, key);
+  };
+  assert.equal(await columns(), 3);
+  const completeCard = () => results.first().evaluate(card => {
+    const panel = card.closest('nav').getBoundingClientRect();
+    const rect = card.getBoundingClientRect();
+    return rect.top >= panel.top && rect.bottom <= panel.bottom + 1;
+  });
+  await page.setViewportSize({ width: 812, height: 375 });
+  await screenshot('library-short');
+  assert(await completeCard(), 'short window shows a full result before scrolling');
+  await page.setViewportSize({ width: 1170, height: 840 });
+  await search.fill('Example');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await search.evaluate(input => input.selectionStart), 1, 'search keeps its caret keys');
+  await move('ArrowDown', 0);
+  await move('ArrowRight', 1);
+  await move('ArrowDown', 4);
+  await move('ArrowUp', 1);
+  await move('ArrowLeft', 0);
+  await move('ArrowLeft', 0);
+  await move('End', 7);
+  await move('ArrowUp', 4);
+  await move('ArrowRight', 5);
+  await move('ArrowRight', 5);
+  await move('ArrowDown', 7);
+  await move('Home', 0);
+  await search.focus();
+  await move('ArrowUp', 7);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  assert.equal(await columns(), 4);
+  await move('ArrowUp', 3);
+  await move('ArrowDown', 7);
+  assert(await results.nth(7).evaluate(card => card.matches(':focus-visible') && getComputedStyle(card).outlineStyle !== 'none'));
+  await screenshot('library-keyboard');
+  await page.keyboard.press('Enter');
+  await dialog().getByRole('heading', { name: sets[7].title, exact: true }).waitFor();
+  await backToLibrary();
+  assert(await results.nth(7).evaluate(card => document.activeElement === card));
+  assert.equal(await search.inputValue(), 'Example');
+  const compact = library().getByRole('button', { name: 'Compact', exact: true });
+  const cardHeight = (await results.first().boundingBox()).height;
+  await compact.press('Space');
+  assert.equal(await compact.getAttribute('aria-pressed'), 'true');
+  assert((await results.first().boundingBox()).height < cardHeight);
+  await screenshot('library-compact');
+  await library().getByRole('button', { name: 'Documents', exact: true }).click();
+  await search.fill('/work/source');
+  assert.equal(await results.count(), 1);
+  assert.match(await results.first().innerText(), /Text/);
+  assert.doesNotMatch(await results.first().innerText(), /Markdown/);
+  await library().getByRole('button', { name: 'Reset filters', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 650 });
+  await page.evaluate(() => document.documentElement.style.setProperty('--ui-scale', '1.6'));
+  assert.equal(await columns(), 1);
+  assert(await completeCard(), 'narrow compact library shows a full result at 160%');
+  await move('ArrowDown', 0);
+  await move('ArrowDown', 1);
+  assert(await library().evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await screenshot('library-narrow-zoom');
   assert.equal(calls.some(c=>c.method==='PreviewService.Pick'||c.method==='PreviewService.Close'),false,'browsing never changes reviews');
   assert.deepEqual(errors,[]);
-  console.log('PASS mixed-set type filter covers and immutable item selection');
+  console.log('PASS mixed-set filters, immutable item selection, keyboard grid, responsive covers and compact mode');
 } catch(error) { await screenshot('failure'); throw error; }
 finally { await browser.close(); await new Promise(resolve=>server.close(resolve)); }

@@ -13,6 +13,7 @@
   import { go } from './keys/global';
   import { inbox, type InboxItem } from './inbox.svelte';
   import { project, inProject } from './project.svelte';
+  import { previewItemLabel } from './preview-library';
   import { previews } from './previews.svelte';
   import { terminals } from './terminals.svelte';
   import { popup } from './popups.svelte';
@@ -152,7 +153,7 @@
       <button class="preview-card" aria-disabled={!!opening} onclick={()=>activate(set.id,()=>onpreview(set.id))} aria-label={`Open preview ${set.title}`}>
       {#if item}{@const index=set.items.indexOf(item)}
         {#if item.kind==='image'}{#await previews.thumbnail(set,index)}<div class="thumb-empty">Reading image…</div>{:then src}{#if brokenImages[set.id]}<div class="thumb-empty">Image unavailable</div>{:else}<img {src} alt={`Preview of ${set.title}`} onerror={()=>brokenImages={...brokenImages,[set.id]:true}} />{/if}{:catch}<div class="thumb-empty">Image unavailable</div>{/await}
-        {:else}{#await previews.excerpt(set,index)}<div class="doc-mini">Reading document…</div>{:then excerpt}<div class="doc-mini"><span>MARKDOWN</span>{excerpt||'No excerpt available'}</div>{:catch}<div class="doc-mini">Excerpt unavailable</div>{/await}{/if}
+        {:else}{#await previews.excerpt(set,index)}<div class="doc-mini">Reading document…</div>{:then excerpt}<div class="doc-mini"><span>{previewItemLabel(item).toUpperCase()}</span>{excerpt||'No excerpt available'}</div>{:catch}<div class="doc-mini">Excerpt unavailable</div>{/await}{/if}
       {:else}<div class="thumb-empty">No items</div>{/if}
       <strong>{set.title}</strong><span>{set.items.length} {set.items.length===1?'item':'items'} · {ago(set.created,now)}</span>
     </button>{:else}{#if !loading&&!previews.historyError}<p class="muted">No saved previews yet.</p>{/if}{/each}</div>
