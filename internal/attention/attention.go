@@ -504,29 +504,27 @@ func Collect(st *store.Store, lives map[string]live.Live, now time.Time, full bo
 		if !ok {
 			continue
 		}
+		in := info[key]
+		// A readable transcript can predate its first indexed prompt or
+		// fall outside the recent summaries. A daemon thread may also move.
+		if in.Project == "" || (l.Discovery == "codex-daemon" && l.Cwd != "") {
+			in.Project = l.Cwd
+		}
 		path := st.SessionFile(agentID, id)
 		if path == "" {
 			// Running, but nothing to read yet: a new session before its
 			// first prompt. It is there, waiting for one.
-			project := info[key].Project
-			if project == "" {
-				project = l.Cwd
-			}
 			status := Status{State: Ready, Since: l.Start, Exact: true, Why: "ready, no prompt yet"}
 			if l.Discovery == "codex-daemon" {
 				status = withDaemonStatus(status, l)
 			}
-			out = append(out, Item{Agent: agentID, Session: id, Project: project, PID: l.PID, Pane: l.Pane, StartedAt: l.Start,
+			out = append(out, Item{Agent: agentID, Session: id, Project: in.Project, PID: l.PID, Pane: l.Pane, StartedAt: l.Start,
 				Discovery: l.Discovery, Stale: l.Stale, Status: status})
 			continue
 		}
 		s, ws, err := readSession(agentID, path, full)
 		if err != nil {
 			if l.Discovery == "codex-daemon" {
-				in := info[key]
-				if in.Project == "" {
-					in.Project = l.Cwd
-				}
 				out = append(out, Item{Agent: agentID, Session: id, Project: in.Project, Title: in.Title, PID: l.PID, StartedAt: l.Start,
 					Discovery: l.Discovery, Stale: l.Stale, Status: withDaemonStatus(Status{Since: now, Activity: "Transcript unavailable"}, l)})
 			}
@@ -557,7 +555,6 @@ func Collect(st *store.Store, lives map[string]live.Live, now time.Time, full bo
 			}
 		}
 		plan, running := detail(agentID, path, ws, s, home, l.Start)
-		in := info[key]
 		out = append(out, Item{Agent: agentID, Session: id, Project: in.Project, Title: in.Title, PID: l.PID, Pane: l.Pane, StartedAt: l.Start, Plan: plan, Running: running, Discovery: l.Discovery, Stale: l.Stale, Status: s})
 	}
 	if full {

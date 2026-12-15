@@ -141,7 +141,8 @@ func (s *InboxService) refresh(now time.Time) {
 	} else if !changed {
 		for i, it := range items {
 			prev := s.items[i]
-			if prev.Agent != it.Agent || prev.Session != it.Session || prev.State != it.State || prev.Activity != it.Activity ||
+			if prev.Agent != it.Agent || prev.Session != it.Session || prev.Project != it.Project ||
+				prev.State != it.State || prev.Activity != it.Activity || prev.Discovery != it.Discovery || prev.Stale != it.Stale ||
 				prev.PID != it.PID || !reflect.DeepEqual(prev.Pane, it.Pane) || !reflect.DeepEqual(prev.Context, it.Context) {
 				changed = true
 				break

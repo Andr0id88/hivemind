@@ -62,7 +62,7 @@
       const before = hive.nodes.length;
       let moved = hive.step(dt);
       // A departing node holds its socket until it finishes sinking.
-      if (hive.overflow && hive.nodes.length < before) hive.sync(incoming);
+      if (hive.nodes.length < before) hive.sync(incoming);
       const to = target(), e = Math.min(1, dt * 4);
       if (Math.abs(to.k - f.k) > 1e-4 || Math.abs(to.cx - f.cx) > 0.3 || Math.abs(to.cy - f.cy) > 0.3) {
         f = { k: f.k + (to.k - f.k) * e, cx: f.cx + (to.cx - f.cx) * e, cy: f.cy + (to.cy - f.cy) * e };

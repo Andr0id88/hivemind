@@ -128,7 +128,7 @@ var defs = []Def{
 		Help: "Turn off for a steady cursor and fewer idle redraws. Reduce motion also keeps the cursor steady."},
 	{Key: "terminal.background", Group: "Terminals", Label: "Background", Kind: Enum, Default: "live",
 		Choices: []Choice{{"live", "Live hive"}, {"picture", "Still hive picture"}, {"image", "Your image"}, {"none", "None"}},
-		Help:    "Live hive shows a node for each running agent, with light in its cables while it works; the others stay still."},
+		Help:    "Live hive keeps open agent terminals visible between prompts. Light travels through the cables while an agent works."},
 	// terminal.wallpaper is legacy: read only to choose Background until it is set.
 	{Key: "terminal.wallpaper", Group: "Terminals", Label: "Background illustration", Kind: Bool, Default: true, NoRow: true,
 		Help: "Before Background was a choice: false shows none, until Background is set."},

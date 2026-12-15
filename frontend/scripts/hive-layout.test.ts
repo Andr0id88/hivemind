@@ -118,3 +118,12 @@ test("the bottom worker's cables clear the wordmark", () => {
     if (y > 151 && y < 211) assert.ok(x < -133, "cable runs over the lettering");
   }
 });
+
+test("compact terminals scale the workers to the full artwork area", () => {
+  const slots = [0, 1];
+  // A 450px compact terminal and a 750px wide one each have 450px for art.
+  const compact = fit(slots, 450, 800);
+  const wide = fit(slots, 750, 800);
+  assert.ok(Math.abs(compact.k - wide.k) < 1e-8);
+  assert.ok(Math.abs(wide.k - 0.55) < 1e-8, "desktop proportions stay unchanged");
+});

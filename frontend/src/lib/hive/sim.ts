@@ -28,6 +28,18 @@ export interface Light { slot: number; tube: number; d: number; len: number; spe
 /** Lights at once, at most: a burst of activity stays light. */
 export const MAX_LIGHTS = 48;
 
+// At capacity, prefer requests for permission, then work in progress.
+// Keep existing workers on ties so that inbox reordering never moves them.
+function visibleWorkers(live: Map<string, Session>, nodes: HiveNode[]) {
+  if (live.size <= SLOTS.length) return live;
+  const present = new Set(nodes.filter(n => !n.leaving).map(n => n.session));
+  const priority = (s: Session) => s.state === "permission" ? 2 : busy(s.state) ? 1 : 0;
+  const ranked = [...live.entries()].sort(([idA, a], [idB, b]) =>
+    priority(b) - priority(a) || Number(present.has(idB)) - Number(present.has(idA))
+  );
+  return new Map(ranked.slice(0, SLOTS.length));
+}
+
 export class Hive {
   level: Level = "calm";
   heartbeat = true;
@@ -40,7 +52,7 @@ export class Hive {
   /** The logo's shine: 0..1 while one sweeps, -1 between. */
   shine = -1;
   private rng: () => number;
-  /** Seconds since an agent-wide token change that cannot be assigned to one session. */
+  /** Seconds since activity that cannot be assigned to one visible worker. */
   sharedAge = Infinity;
   private sharedAgents = new Set<string>();
   private shineIn = 2;
@@ -82,8 +94,9 @@ export class Hive {
       if (agents.has(agent)) this.sharedAgents.add(agent);
       agents.add(agent);
     }
+    const visible = visibleWorkers(live, this.nodes);
     for (const n of this.nodes) {
-      const s = live.get(n.session);
+      const s = visible.get(n.session);
       if (!s) { if (!n.leaving) { n.leaving = true; changed = true; } continue; }
       if (n.leaving) { n.leaving = false; changed = true; } // it flapped: it keeps its node
       if (n.state !== s.state || n.project !== s.project || n.agent !== s.agent) changed = true;
@@ -92,8 +105,8 @@ export class Hive {
     if (this.still) changed = this.settle() || changed;
     const used = new Set(this.nodes.map((n) => n.slot));
     const previousOverflow = this.overflow;
-    this.overflow = 0;
-    for (const s of sessions) {
+    this.overflow = live.size - visible.size;
+    for (const s of visible.values()) {
       if (this.nodes.some((n) => n.session === s.session)) continue;
       const kept = this.away.get(s.session);
       this.away.delete(s.session);
@@ -103,7 +116,7 @@ export class Hive {
       const free = (skip: Set<number>) => { let i = 0; while (i < SLOTS.length && (used.has(i) || skip.has(i))) i++; return i; };
       let slot = kept && !used.has(kept.slot) ? kept.slot : free(reserved);
       if (slot >= SLOTS.length) slot = free(new Set());
-      if (slot >= SLOTS.length) { this.overflow++; continue; }
+      if (slot >= SLOTS.length) continue; // a departing worker still holds the socket
       used.add(slot);
       this.nodes.push({ ...s, slot, spawn: this.still ? 1 : 0, leaving: false, flash: 0 });
       changed = true;
@@ -130,10 +143,13 @@ export class Hive {
       if (this.sharedAgents.has(p.agent)) { this.sharedAge = 0; return; }
       const n = this.nodes.find(n => n.agent === p.agent && !n.leaving && n.spawn >= 1);
       if (!n) return;
+      // A standalone screen provides no proof that this token change was its work.
+      if (n.state === "standby") { this.sharedAge = 0; return; }
       this.send(n.slot, p.agent, p.strength, 320 * LEVELS[this.level].speed * (1.4 + p.strength * 0.6));
     } else if (p.kind === "ring") {
-      const n = this.nodes.find((x) => x.session === p.session);
+      const n = this.nodes.find((x) => x.session === p.session && x.agent === p.agent && !x.leaving);
       if (n) n.flash = 1;
+      else this.sharedAge = 0; // anonymous daemon worker or a session beyond the visible sockets
     }
   }
 

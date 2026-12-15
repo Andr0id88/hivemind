@@ -36,14 +36,27 @@ func TestCollectDaemonUsesThreadStatusWithoutSharedProcessInference(t *testing.T
 	}{
 		{"active", false, Working}, {"waitingOnApproval", false, Permission}, {"waitingOnUserInput", false, Idle}, {"waitingOnApproval", true, Pending},
 	} {
-		l := live.Live{PID: os.Getpid(), Start: now.Add(-time.Hour), Discovery: "codex-daemon", RuntimeState: tc.state, Stale: tc.stale}
+		l := live.Live{PID: os.Getpid(), Start: now.Add(-time.Hour), Discovery: "codex-daemon", RuntimeState: tc.state, Stale: tc.stale, Cwd: root}
 		rows := Collect(st, map[string]live.Live{"codex/root": l}, now, false)
 		if len(rows) != 1 || rows[0].State != tc.want || rows[0].Discovery != "codex-daemon" || rows[0].Stale != tc.stale || rows[0].Pane != nil || rows[0].Exact == tc.stale {
 			t.Fatalf("%+v: %+v", tc, rows)
 		}
+		// A session with usage but no indexed prompt has a file and no session summary.
+		if rows[0].Project != root {
+			t.Fatalf("lost daemon project with a readable transcript: got %q, want %q", rows[0].Project, root)
+		}
 		if tc.stale && rows[0].NeedsYou() {
 			t.Fatal("stale daemon metadata could trigger a waiting notification")
 		}
+	}
+	// The current daemon directory follows the thread when its old transcript
+	// summary still points to another project.
+	if err := st.Apply(path, store.FileState{}, []agent.Event{agent.Prompt{Agent: "codex", Key: "old", Session: "root", Project: "/old", At: now, Text: "example"}}); err != nil {
+		t.Fatal(err)
+	}
+	moved := Collect(st, map[string]live.Live{"codex/root": {Discovery: "codex-daemon", RuntimeState: "active", Cwd: root}}, now, false)
+	if len(moved) != 1 || moved[0].Project != root {
+		t.Fatalf("moved daemon thread = %+v", moved)
 	}
 	// A newly discovered active root appears even before transcript ingestion.
 	rows := Collect(st, map[string]live.Live{"codex/new": {Discovery: "codex-daemon", RuntimeState: "active", Cwd: root}}, now, false)

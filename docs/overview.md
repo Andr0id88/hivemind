@@ -130,6 +130,19 @@ its launch arguments, directory or most recent transcript: those can remain
 unchanged while the TUI switches threads. A failed daemon read retains labelled stale
 records and a retry action without hiding independently discovered agents.
 
+Live Hive uses the same workspace screens to keep idle agent terminals visible.
+For shared Codex sessions it counts open screens and active conversations by
+full project path. The larger count sets the number of workers for that project.
+If two terminals share a project and one conversation is active, one worker
+lights up and the other stays on standby. The display does not identify which
+tab owns that conversation. Only active conversations can add work or approval
+signals to these workers. A terminal that stays open between prompts keeps
+its place, and a failed screen refresh retains the last successful list.
+The Hive displays up to twelve workers. When space runs out, approval requests
+take priority, followed by active work. The hub shows how many more workers
+are present. A completion signal goes to the hub when the conversation has
+no identifiable worker.
+
 Unlinked screens cover the app's own tmux workspace. Background discovery
 updates the list when a terminal opens, closes or changes, even when the
 conversation list stays the same. A failed workspace read retains labelled

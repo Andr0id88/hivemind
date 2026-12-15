@@ -134,8 +134,12 @@ export function extent(slots: number[]): [number, number, number, number] {
 export function fit(slots: number[], w: number, h: number): Fit {
   const [x0, y0, x1, y1] = extent(slots);
   const left = w < 600 ? 0 : w * .40;
-  const margin = Math.max(24, Math.min(h, w - left) * .04);
-  const k = Math.max(.02, Math.min((w - left - 2 * margin) / (x1 - x0), (h - 2 * margin) / (y1 - y0), Math.min(w / 1500, h / 940) * 1.1));
+  // The reference scene uses 900px of a 1500px desktop. Compact terminals
+  // already give up the reading column, so use that space for the workers.
+  const width = w - left;
+  const margin = Math.max(24, Math.min(h, width) * .04);
+  const scale = Math.min(width / 900, h / 940) * 1.1;
+  const k = Math.max(.02, Math.min((width - 2 * margin) / (x1 - x0), (h - 2 * margin) / (y1 - y0), scale));
   return { k, cx: (left + w - (x0 + x1) * k) / 2, cy: (h - (y0 + y1) * k) / 2 };
 }
 export const toScreen = (f: Fit, [x, y]: Pt): Pt => [f.cx + x * f.k, f.cy + y * f.k];

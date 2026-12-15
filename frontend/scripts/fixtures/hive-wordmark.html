@@ -6,6 +6,15 @@ const defs=[{key:'terminal.hive_wordmark',group:'Terminals',label:'Hivemind word
 window.fetch=async(input,init)=>{
  if(!String(input).includes('/wails/runtime'))throw Error('Unexpected fixture request: '+input);
  const b=JSON.parse(init?.body||'{}'),method=(b.args?.methodName||'').split('.').slice(-2).join('.'),a=b.args?.args||[];window.fixtureCalls.push(method);let result=null;
+ if(method==='InboxService.Get'||method==='SessionsService.UnlinkedTerminals'){
+  const source=method==='InboxService.Get'?'conversations':'terminals';
+  if(window.fixtureActivity?.fail===source)return new Response('fixture unavailable',{status:500});
+  result=window.fixtureActivity?.[source]??[];
+  if(window.fixtureActivity?.delay===source){
+   window.fixtureActivity.started?.();
+   await new Promise(resolve=>setTimeout(resolve,30));
+  }
+ }
  if(method==='SettingsService.All')result={values,problems:[],path:'/fixture/config.toml'};
  if(method==='SettingsService.Schema')result=defs;
  if(method==='SettingsService.Set')values[a[0]]={value:a[1],source:'ui'};

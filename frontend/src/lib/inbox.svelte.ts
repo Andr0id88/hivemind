@@ -76,12 +76,33 @@ class Inbox {
     if (i.pane.socket) { await terminals.workspace(); go("terminals"); }
   }
 
+  private async refreshActivity() {
+    // Publish one snapshot even if the two calls finish in a different order.
+    // Each failed read retains its last good result and reports its own error.
+    await Promise.all([
+      unlinkedTerminals().then(
+        r => { this.terminals = r ?? []; this.terminalError = ""; },
+        e => { this.terminalError = errText(e); },
+      ),
+      I<InboxItem[] | null>("Get").then(
+        r => { this.all = r ?? []; this.sessionError = ""; },
+        e => { this.sessionError = errText(e); },
+      ),
+    ]);
+    observeInbox(this.all, this.terminals);
+  }
+
   private reading: Promise<void> | null = null;
+  private changedDuringRead = false;
+  private changed() {
+    if (this.reading) this.changedDuringRead = true;
+    else void this.refresh();
+  }
+
   refresh(): Promise<void> {
     if (this.reading) return this.reading;
     this.reading = Promise.all([
-      unlinkedTerminals().then(r=>{this.terminals=r??[];this.terminalError=''},e=>{this.terminalError=errText(e)}),
-      I<InboxItem[] | null>("Get").then(r => { this.all = r ?? []; this.sessionError = ""; observeInbox(this.all); }, e => { this.sessionError = errText(e); }),
+      this.refreshActivity(),
       getBoard().then(b => { this.failures = failedWork(b?.items ?? []); this.workError = ""; }, e => { this.workError = `Could not read failed work: ${errText(e)}`; }),
       getLiveDiscovery().then(r => {
         if (!r || typeof r.error !== "string" || typeof r.observedAt !== "string" || typeof r.stale !== "boolean" || typeof r.limited !== "boolean") {
@@ -91,13 +112,20 @@ class Inbox {
       }).catch(e => {
         this.discovery = { error: `Could not read Codex discovery: ${errText(e)}`, observedAt: this.discovery?.observedAt ?? "", stale: true, limited: this.discovery?.limited ?? false };
       }),
-    ]).then(() => { this.loaded = true; }).finally(() => { this.reading = null; });
+    ]).then(() => { this.loaded = true; }).finally(() => {
+      this.reading = null;
+      // Coalesce changes that arrived after either snapshot was taken.
+      if (this.changedDuringRead) {
+        this.changedDuringRead = false;
+        return this.refresh();
+      }
+    });
     return this.reading;
   }
   constructor() {
     void this.refresh();
-    Events.On("inbox:changed", () => void this.refresh());
-    Events.On("board:changed", () => void this.refresh());
+    Events.On("inbox:changed", () => this.changed());
+    Events.On("board:changed", () => this.changed());
     setInterval(() => void this.refresh(), 30000);
   }
 

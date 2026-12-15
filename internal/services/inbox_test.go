@@ -156,4 +156,7 @@ func TestInboxEmitsWhenTerminalTargetsChange(t *testing.T) {
 	check("moved", 7)
 	items[0].PID = 11
 	check("resumed", 8)
+	items[0].Project = "/new-project"
+	check("updated project", 9)
+	check("same project", 9)
 }

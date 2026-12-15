@@ -51,6 +51,98 @@ try {
     ],
     "each spark uses the latest inbox even within a single frame"
   );
+  // The real Inbox reads conversation activity and physical terminals separately.
+  // Exercise both response orders while the mounted Hive is in still mode.
+  await page.evaluate(() => window.wordmarkFixture.set("terminal.motion", "off"));
+  const snapshots = await page.evaluate(async () => {
+    const { inbox } = await import("/src/lib/inbox.svelte.ts");
+    const { HiveRenderer } = await import("/src/lib/hive/render.ts");
+    await inbox.refresh();
+    const draw = HiveRenderer.prototype.drawScene;
+    let visible = [];
+    HiveRenderer.prototype.drawScene = function (hive, ...args) {
+      visible = hive.nodes.map(({ project, state, slot }) => ({ project, state, slot }));
+      draw.call(this, hive, ...args);
+    };
+    const screens = ["atlas", "index"].map((name, i) => ({
+      id: "screen-" + i,
+      agent: "codex",
+      project: "/example/" + name,
+      pane: { id: "%" + i, socket: "fixture" },
+    }));
+    const active = {
+      agent: "codex",
+      session: "thread",
+      project: screens[0].project,
+      discovery: "codex-daemon",
+      state: "working",
+    };
+    async function refresh(conversations, terminals, delay, fail) {
+      window.fixtureActivity = { conversations, terminals, delay, fail };
+      await inbox.refresh();
+      return visible;
+    }
+    try {
+      return [
+        await refresh([active], screens, "terminals"),
+        await refresh([], screens, "conversations"),
+        await refresh([{ ...active, state: "permission" }], screens),
+        await refresh([], [], undefined, "terminals"),
+        Boolean(inbox.terminalError),
+        await refresh([], screens.slice(1)),
+        Boolean(inbox.terminalError),
+        await refresh([], []),
+      ];
+    } finally {
+      HiveRenderer.prototype.drawScene = draw;
+    }
+  });
+  const [first, idle, resumed, retained, failed, closed, stillFailed, empty] = snapshots;
+  assert.equal(first.length, 2, "one working conversation plus two open Codex terminals should draw two workers");
+  assert.deepEqual(first.map((n) => n.state).sort(), ["standby", "working"]);
+  assert.deepEqual(
+    idle,
+    first.map((n) => ({ ...n, state: "standby" })),
+    "idle terminals keep their slots"
+  );
+  assert.deepEqual(
+    resumed,
+    first.map((n) => (n.project === "atlas" ? { ...n, state: "permission" } : n))
+  );
+  assert.equal(failed, true, "failed terminal discovery is reported");
+  assert.deepEqual(retained, idle, "the last known screens survive a failed read");
+  assert.equal(stillFailed, false, "the next successful read clears the error");
+  assert.deepEqual(
+    closed,
+    idle.filter((n) => n.project === "index")
+  );
+  assert.deepEqual(empty, [], "closing the last terminal removes its worker");
+
+  // A pane can close after a read has started but before the response arrives.
+  // A burst of change events should cause just one additional read.
+  const raced = await page.evaluate(async () => {
+    const { inbox } = await import("/src/lib/inbox.svelte.ts");
+    const { sessions } = await import("/src/lib/pulses.ts");
+    const count = () => window.fixtureCalls.filter((m) => m === "SessionsService.UnlinkedTerminals").length;
+    const before = count();
+    let started;
+    const reading = new Promise((resolve) => {
+      started = resolve;
+    });
+    window.fixtureActivity = {
+      terminals: [{ id: "opening", project: "/example", agent: "codex", pane: { id: "%1" } }],
+      delay: "terminals",
+      started,
+    };
+    const done = inbox.refresh();
+    await reading;
+    window.fixtureActivity = { terminals: [] };
+    for (let i = 0; i < 3; i++) window._wails.dispatchWailsEvent({ name: "inbox:changed", data: {} });
+    await done;
+    return { reads: count() - before, visible: sessions().length };
+  });
+  assert.deepEqual(raced, { reads: 2, visible: 0 }, "a mid-refresh close reaches the hive without a 30s wait");
+
   const runs = await page.evaluate(async () => {
     window.wordmarkFixture.unmount();
     const { HiveRenderer } = await import("/src/lib/hive/render.ts");

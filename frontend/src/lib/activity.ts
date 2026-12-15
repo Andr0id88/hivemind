@@ -3,16 +3,18 @@
 // session waits for permission. Fed the Overview's status and the inbox;
 // each call says what changed since the last.
 
+import type { UnlinkedTerminal } from "./api/terminal-thumbnail";
+import { hiveWorkers, type Conversation } from "./hive/workers.ts";
+
 export type Pulse =
   | { kind: "spark"; agent: string; strength: number } // 0..1, by how many tokens
   | { kind: "ring"; agent: string; session: string }
   | { kind: "wait"; session: string; agent: string; on: boolean };
 
-type Item = { agent: string; session: string; state: string; project?: string };
-
 export class Activity {
   private tokens: Map<string, number> | null = null;
-  private states = new Map<string, Item>();
+  private states = new Map<string, Conversation>();
+  private terminals: readonly UnlinkedTerminal[] = [];
   private seen = false;
 
   status(agents: { id: string; today: { tokens: number } }[]): Pulse[] {
@@ -32,7 +34,8 @@ export class Activity {
     return out;
   }
 
-  inbox(items: Item[]): Pulse[] {
+  inbox(items: Conversation[], terminals: readonly UnlinkedTerminal[] = []): Pulse[] {
+    this.terminals = terminals;
     const out: Pulse[] = [];
     const now = new Map(items.map((i) => [i.session, i]));
     for (const i of items) {
@@ -54,9 +57,9 @@ export class Activity {
     return [...this.states.values()].filter((i) => i.state === "permission").map((i) => ({ session: i.session, agent: i.agent }));
   }
 
-  /** The running sessions, what each is doing, and the project it runs in. */
-  sessions(): { session: string; agent: string; state: string; project: string }[] {
-    return [...this.states.values()].map((i) => ({ session: i.session, agent: i.agent, state: i.state, project: i.project ?? "" }));
+  /** The backdrop also shows physical terminals without a current turn. */
+  sessions() {
+    return hiveWorkers(this.states.values(), this.terminals);
   }
 
   /** Working sessions per agent: how often each one sends a spark across. */

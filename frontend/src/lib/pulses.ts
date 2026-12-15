@@ -1,6 +1,8 @@
 // The app's one Activity: the inbox and the Overview's status feed it, and
 // the terminal background, while it is shown, listens.
 import { Activity, type Pulse } from "./activity";
+import type { Conversation } from "./hive/workers";
+import type { UnlinkedTerminal } from "./api/terminal-thumbnail";
 
 const activity = new Activity();
 const listeners = new Set<(p: Pulse) => void>();
@@ -8,8 +10,8 @@ const emit = (ps: Pulse[]) => { for (const p of ps) for (const l of listeners) l
 
 export const observeStatus = (agents: { id: string; today: { tokens: number } }[]) => emit(activity.status(agents));
 const sessionListeners = new Set<() => void>();
-export const observeInbox = (items: { agent: string; session: string; state: string; project?: string }[]) => {
-  emit(activity.inbox(items));
+export const observeInbox = (items: Conversation[], terminals: readonly UnlinkedTerminal[] = []) => {
+  emit(activity.inbox(items, terminals));
   for (const l of sessionListeners) l();
 };
 
